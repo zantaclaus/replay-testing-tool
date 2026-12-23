@@ -1,0 +1,13 @@
+{
+  "pin" : {
+    "commit" : "7d3c0e5a9b1f4c2d8e6a0b3f5c7d9e1a2b4c6d80",
+    "digest" : "sha256:b7e2d9c4a1f6e3b8d5c0a7f2e9b4d1c6a3f8e5b0d7c2a9f4e1b6d3c8a5f0e7b2"
+  },
+  "tag" : "PR-128",
+  "builtAt" : "2026-12-11T16:02:31Z",
+  "adapterApi" : 1,
+  "handlers" : [
+    "allocate-order",
+    "release-order"
+  ]
+}

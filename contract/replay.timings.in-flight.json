@@ -1,0 +1,18 @@
+{
+  "hours" : [
+    {
+      "hour" : "2026120801",
+      "attempts" : [
+        {
+          "number" : 1,
+          "instance" : "5b0c7e1a-3d2f-4a6b-9c8d-1e2f3a4b5c6d",
+          "claimedAt" : "2026-12-12T18:58:02Z",
+          "claimMillis" : 22010,
+          "imageMillis" : 1790,
+          "jvmStartMillis" : 9540,
+          "waitMillis" : 260
+        }
+      ]
+    }
+  ]
+}

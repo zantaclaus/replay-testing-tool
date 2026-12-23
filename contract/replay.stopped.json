@@ -1,0 +1,346 @@
+{
+  "replay" : {
+    "id" : "9f3e6b21-4a5c-4d7e-b8f9-0a1b2c3d4e5f",
+    "handler" : "allocate-order",
+    "image" : {
+      "commit" : "7d3c0e5a9b1f4c2d8e6a0b3f5c7d9e1a2b4c6d80",
+      "digest" : "sha256:b7e2d9c4a1f6e3b8d5c0a7f2e9b4d1c6a3f8e5b0d7c2a9f4e1b6d3c8a5f0e7b2"
+    },
+    "from" : "2026120800",
+    "to" : "2026120802",
+    "lanes" : 8,
+    "coverage" : true,
+    "status" : "stopped",
+    "requestedAt" : "2026-12-12T18:23:10Z",
+    "startedAt" : "2026-12-12T18:23:12Z",
+    "finishedAt" : "2026-12-12T18:24:40Z",
+    "hours" : {
+      "total" : 3,
+      "queued" : 0,
+      "running" : 0,
+      "finished" : 1,
+      "failed" : 0,
+      "stopped" : 2
+    },
+    "totals" : {
+      "matched" : 41180,
+      "expectedMismatch" : 322,
+      "mismatch" : 44,
+      "couldNotReplay" : 81,
+      "replayErrors" : 6,
+      "runs" : 41627,
+      "errorShare" : 1.441372186321378E-4
+    },
+    "readyToSignOff" : false
+  },
+  "hours" : [
+    {
+      "hour" : "2026120800",
+      "status" : "finished",
+      "attempt" : 1,
+      "runsDone" : 41627,
+      "runsTotal" : 41627,
+      "totals" : {
+        "matched" : 41180,
+        "expectedMismatch" : 322,
+        "mismatch" : 44,
+        "couldNotReplay" : 81,
+        "replayErrors" : 6,
+        "runs" : 41627,
+        "errorShare" : 1.441372186321378E-4
+      },
+      "claimedAt" : "2026-12-12T18:23:12Z",
+      "finishedAt" : "2026-12-12T18:24:15Z"
+    },
+    {
+      "hour" : "2026120801",
+      "status" : "stopped",
+      "attempt" : 1,
+      "runsDone" : 12400,
+      "runsTotal" : 38214,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      },
+      "claimedAt" : "2026-12-12T18:23:12Z",
+      "finishedAt" : "2026-12-12T18:24:31Z"
+    },
+    {
+      "hour" : "2026120802",
+      "status" : "stopped",
+      "attempt" : 0,
+      "runsDone" : 0,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      },
+      "finishedAt" : "2026-12-12T18:24:31Z"
+    }
+  ],
+  "report" : {
+    "totals" : {
+      "matched" : 41180,
+      "expectedMismatch" : 322,
+      "mismatch" : 44,
+      "couldNotReplay" : 81,
+      "replayErrors" : 6,
+      "runs" : 41627,
+      "errorShare" : 1.441372186321378E-4
+    },
+    "groups" : [
+      {
+        "reason" : {
+          "kind" : "approved rules",
+          "detail" : "state:/lines/*/warehouse, state:/lines/*/warehouseId"
+        },
+        "runs" : 322,
+        "share" : 0.007735364066591395,
+        "firstHour" : "2026120800",
+        "lastHour" : "2026120800",
+        "examples" : [
+          {
+            "hour" : "2026120800",
+            "runId" : "run-2026120800-000017"
+          }
+        ],
+        "differences" : {
+          "kept" : [
+            {
+              "path" : "state:/lines/*/warehouse",
+              "kind" : "missing"
+            },
+            {
+              "path" : "state:/lines/*/warehouseId",
+              "kind" : "added"
+            }
+          ],
+          "total" : 2
+        },
+        "verdict" : "expected mismatch"
+      },
+      {
+        "reason" : {
+          "kind" : "out of scope",
+          "detail" : "task type"
+        },
+        "runs" : 75,
+        "share" : 0.0018017152329017224,
+        "firstHour" : "2026120800",
+        "lastHour" : "2026120800",
+        "examples" : [
+          {
+            "hour" : "2026120800",
+            "runId" : "run-2026120800-000102"
+          }
+        ],
+        "verdict" : "couldn't replay"
+      },
+      {
+        "reason" : {
+          "kind" : "difference",
+          "detail" : "state:/lines/*/status"
+        },
+        "runs" : 26,
+        "share" : 6.245946140725972E-4,
+        "firstHour" : "2026120800",
+        "lastHour" : "2026120800",
+        "examples" : [
+          {
+            "hour" : "2026120800",
+            "runId" : "run-2026120800-001204"
+          }
+        ],
+        "differences" : {
+          "kept" : [
+            {
+              "path" : "state:/lines/*/status",
+              "kind" : "changed"
+            }
+          ],
+          "total" : 1
+        },
+        "verdict" : "mismatch"
+      },
+      {
+        "reason" : {
+          "kind" : "difference",
+          "detail" : "state:/lines/*/total"
+        },
+        "runs" : 18,
+        "share" : 4.324116558964134E-4,
+        "firstHour" : "2026120800",
+        "lastHour" : "2026120800",
+        "examples" : [
+          {
+            "hour" : "2026120800",
+            "runId" : "run-2026120800-000850"
+          }
+        ],
+        "differences" : {
+          "kept" : [
+            {
+              "path" : "state:/lines/*/total",
+              "kind" : "changed"
+            }
+          ],
+          "total" : 1
+        },
+        "verdict" : "mismatch"
+      },
+      {
+        "reason" : {
+          "kind" : "bad input",
+          "detail" : "input"
+        },
+        "runs" : 6,
+        "share" : 1.441372186321378E-4,
+        "firstHour" : "2026120800",
+        "lastHour" : "2026120800",
+        "examples" : [
+          {
+            "hour" : "2026120800",
+            "runId" : "run-2026120800-020511"
+          }
+        ],
+        "verdict" : "couldn't replay"
+      }
+    ],
+    "rules" : [
+      {
+        "rule" : {
+          "kind" : "ignore",
+          "pattern" : "call:*.*:request/traceId",
+          "approved" : true,
+          "why" : "A new trace id is generated for every request."
+        },
+        "runs" : 41627
+      },
+      {
+        "rule" : {
+          "kind" : "expected",
+          "pattern" : "state:/lines/*/warehouse",
+          "approved" : true,
+          "why" : "Renamed to warehouseId in v2."
+        },
+        "runs" : 322
+      },
+      {
+        "rule" : {
+          "kind" : "expected",
+          "pattern" : "state:/lines/*/warehouseId",
+          "approved" : true,
+          "why" : "Renamed from warehouse in v2."
+        },
+        "runs" : 322
+      },
+      {
+        "rule" : {
+          "kind" : "expected",
+          "pattern" : "state:/lines/*/total",
+          "approved" : false,
+          "why" : "v2 rounds half-even; waiting for finance to agree."
+        },
+        "runs" : 18
+      }
+    ],
+    "hours" : [
+      {
+        "hour" : "2026120800",
+        "status" : "finished",
+        "attempts" : 1,
+        "totals" : {
+          "matched" : 41180,
+          "expectedMismatch" : 322,
+          "mismatch" : 44,
+          "couldNotReplay" : 81,
+          "replayErrors" : 6,
+          "runs" : 41627,
+          "errorShare" : 1.441372186321378E-4
+        },
+        "replayMillis" : 61020,
+        "startedAt" : "2026-12-12T18:23:12Z",
+        "finishedAt" : "2026-12-12T18:24:15Z"
+      },
+      {
+        "hour" : "2026120801",
+        "status" : "stopped",
+        "attempts" : 1,
+        "totals" : {
+          "matched" : 0,
+          "expectedMismatch" : 0,
+          "mismatch" : 0,
+          "couldNotReplay" : 0,
+          "replayErrors" : 0,
+          "runs" : 0,
+          "errorShare" : 0.0
+        },
+        "startedAt" : "2026-12-12T18:23:12Z",
+        "finishedAt" : "2026-12-12T18:24:31Z"
+      },
+      {
+        "hour" : "2026120802",
+        "status" : "stopped",
+        "attempts" : 0,
+        "totals" : {
+          "matched" : 0,
+          "expectedMismatch" : 0,
+          "mismatch" : 0,
+          "couldNotReplay" : 0,
+          "replayErrors" : 0,
+          "runs" : 0,
+          "errorShare" : 0.0
+        },
+        "finishedAt" : "2026-12-12T18:24:31Z"
+      }
+    ],
+    "coverage" : {
+      "status" : "not measured"
+    },
+    "signOff" : {
+      "checks" : [
+        {
+          "finished" : 1,
+          "total" : 3,
+          "check" : "every hour finished",
+          "passed" : false
+        },
+        {
+          "share" : 1.441372186321378E-4,
+          "atMost" : 0.01,
+          "check" : "error share",
+          "passed" : true
+        },
+        {
+          "days" : 0,
+          "atLeast" : 3,
+          "check" : "full days",
+          "passed" : false
+        },
+        {
+          "measured" : false,
+          "check" : "coverage measured",
+          "passed" : false
+        },
+        {
+          "atMost" : 20,
+          "check" : "coverage gaps",
+          "passed" : false
+        }
+      ],
+      "ready" : false
+    },
+    "warnings" : [
+      "not every hour finished with coverage data"
+    ]
+  }
+}

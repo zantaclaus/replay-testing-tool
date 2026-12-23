@@ -1,0 +1,9 @@
+{
+  "id" : "c2d87a15-6e4f-4b0a-9c1d-2e3f4a5b6c7d",
+  "source" : "warehouse",
+  "hour" : "2026120800",
+  "status" : "running",
+  "requestedAt" : "2026-12-12T03:12:00Z",
+  "steps" : [
+  ]
+}

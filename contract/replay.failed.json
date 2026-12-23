@@ -1,0 +1,201 @@
+{
+  "replay" : {
+    "id" : "2b6d9e14-8c3a-4f5b-a6d7-9e0f1a2b3c4d",
+    "handler" : "allocate-order",
+    "image" : {
+      "commit" : "7d3c0e5a9b1f4c2d8e6a0b3f5c7d9e1a2b4c6d80",
+      "digest" : "sha256:b7e2d9c4a1f6e3b8d5c0a7f2e9b4d1c6a3f8e5b0d7c2a9f4e1b6d3c8a5f0e7b2"
+    },
+    "from" : "2026110100",
+    "to" : "2026110101",
+    "lanes" : 4,
+    "coverage" : true,
+    "status" : "failed",
+    "failure" : "no hour finished",
+    "requestedAt" : "2026-12-11T09:30:00Z",
+    "startedAt" : "2026-12-11T09:30:02Z",
+    "finishedAt" : "2026-12-11T09:30:09Z",
+    "hours" : {
+      "total" : 2,
+      "queued" : 0,
+      "running" : 0,
+      "finished" : 0,
+      "failed" : 2,
+      "stopped" : 0
+    },
+    "totals" : {
+      "matched" : 0,
+      "expectedMismatch" : 0,
+      "mismatch" : 0,
+      "couldNotReplay" : 0,
+      "replayErrors" : 0,
+      "runs" : 0,
+      "errorShare" : 0.0
+    },
+    "readyToSignOff" : false
+  },
+  "hours" : [
+    {
+      "hour" : "2026110100",
+      "status" : "failed",
+      "failure" : "no export",
+      "attempt" : 1,
+      "runsDone" : 0,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      },
+      "claimedAt" : "2026-12-11T09:30:02Z",
+      "finishedAt" : "2026-12-11T09:30:06Z"
+    },
+    {
+      "hour" : "2026110101",
+      "status" : "failed",
+      "failure" : "no export",
+      "attempt" : 1,
+      "runsDone" : 0,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      },
+      "claimedAt" : "2026-12-11T09:30:02Z",
+      "finishedAt" : "2026-12-11T09:30:06Z"
+    }
+  ],
+  "report" : {
+    "totals" : {
+      "matched" : 0,
+      "expectedMismatch" : 0,
+      "mismatch" : 0,
+      "couldNotReplay" : 0,
+      "replayErrors" : 0,
+      "runs" : 0,
+      "errorShare" : 0.0
+    },
+    "groups" : [
+    ],
+    "rules" : [
+      {
+        "rule" : {
+          "kind" : "ignore",
+          "pattern" : "call:*.*:request/traceId",
+          "approved" : true,
+          "why" : "A new trace id is generated for every request."
+        },
+        "runs" : 0
+      },
+      {
+        "rule" : {
+          "kind" : "expected",
+          "pattern" : "state:/lines/*/warehouse",
+          "approved" : true,
+          "why" : "Renamed to warehouseId in v2."
+        },
+        "runs" : 0
+      },
+      {
+        "rule" : {
+          "kind" : "expected",
+          "pattern" : "state:/lines/*/warehouseId",
+          "approved" : true,
+          "why" : "Renamed from warehouse in v2."
+        },
+        "runs" : 0
+      },
+      {
+        "rule" : {
+          "kind" : "expected",
+          "pattern" : "state:/lines/*/total",
+          "approved" : false,
+          "why" : "v2 rounds half-even; waiting for finance to agree."
+        },
+        "runs" : 0
+      }
+    ],
+    "hours" : [
+      {
+        "hour" : "2026110100",
+        "status" : "failed",
+        "failure" : "no export",
+        "attempts" : 1,
+        "totals" : {
+          "matched" : 0,
+          "expectedMismatch" : 0,
+          "mismatch" : 0,
+          "couldNotReplay" : 0,
+          "replayErrors" : 0,
+          "runs" : 0,
+          "errorShare" : 0.0
+        },
+        "startedAt" : "2026-12-11T09:30:02Z",
+        "finishedAt" : "2026-12-11T09:30:06Z"
+      },
+      {
+        "hour" : "2026110101",
+        "status" : "failed",
+        "failure" : "no export",
+        "attempts" : 1,
+        "totals" : {
+          "matched" : 0,
+          "expectedMismatch" : 0,
+          "mismatch" : 0,
+          "couldNotReplay" : 0,
+          "replayErrors" : 0,
+          "runs" : 0,
+          "errorShare" : 0.0
+        },
+        "startedAt" : "2026-12-11T09:30:02Z",
+        "finishedAt" : "2026-12-11T09:30:06Z"
+      }
+    ],
+    "coverage" : {
+      "status" : "not measured"
+    },
+    "signOff" : {
+      "checks" : [
+        {
+          "finished" : 0,
+          "total" : 2,
+          "check" : "every hour finished",
+          "passed" : false
+        },
+        {
+          "share" : 0.0,
+          "atMost" : 0.01,
+          "check" : "error share",
+          "passed" : true
+        },
+        {
+          "days" : 0,
+          "atLeast" : 3,
+          "check" : "full days",
+          "passed" : false
+        },
+        {
+          "measured" : false,
+          "check" : "coverage measured",
+          "passed" : false
+        },
+        {
+          "atMost" : 20,
+          "check" : "coverage gaps",
+          "passed" : false
+        }
+      ],
+      "ready" : false
+    },
+    "warnings" : [
+      "not every hour finished with coverage data"
+    ]
+  }
+}

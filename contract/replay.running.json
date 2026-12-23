@@ -1,0 +1,102 @@
+{
+  "replay" : {
+    "id" : "5c1d9e0b-7a2f-4b3c-9d4e-6f8a0b1c2d3e",
+    "handler" : "allocate-order",
+    "image" : {
+      "commit" : "7d3c0e5a9b1f4c2d8e6a0b3f5c7d9e1a2b4c6d80",
+      "digest" : "sha256:b7e2d9c4a1f6e3b8d5c0a7f2e9b4d1c6a3f8e5b0d7c2a9f4e1b6d3c8a5f0e7b2"
+    },
+    "from" : "2026120800",
+    "to" : "2026120803",
+    "lanes" : 8,
+    "coverage" : true,
+    "status" : "running",
+    "requestedAt" : "2026-12-12T18:57:40Z",
+    "startedAt" : "2026-12-12T18:58:02Z",
+    "hours" : {
+      "total" : 4,
+      "queued" : 1,
+      "running" : 2,
+      "finished" : 1,
+      "failed" : 0,
+      "stopped" : 0
+    },
+    "totals" : {
+      "matched" : 41180,
+      "expectedMismatch" : 322,
+      "mismatch" : 44,
+      "couldNotReplay" : 81,
+      "replayErrors" : 6,
+      "runs" : 41627,
+      "errorShare" : 1.441372186321378E-4
+    }
+  },
+  "hours" : [
+    {
+      "hour" : "2026120800",
+      "status" : "finished",
+      "attempt" : 1,
+      "runsDone" : 41627,
+      "runsTotal" : 41627,
+      "totals" : {
+        "matched" : 41180,
+        "expectedMismatch" : 322,
+        "mismatch" : 44,
+        "couldNotReplay" : 81,
+        "replayErrors" : 6,
+        "runs" : 41627,
+        "errorShare" : 1.441372186321378E-4
+      },
+      "claimedAt" : "2026-12-12T18:58:02Z",
+      "finishedAt" : "2026-12-12T18:59:31Z"
+    },
+    {
+      "hour" : "2026120801",
+      "status" : "running",
+      "attempt" : 1,
+      "runsDone" : 31200,
+      "runsTotal" : 50140,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      },
+      "claimedAt" : "2026-12-12T18:58:02Z"
+    },
+    {
+      "hour" : "2026120802",
+      "status" : "running",
+      "attempt" : 2,
+      "runsDone" : 9700,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      },
+      "claimedAt" : "2026-12-12T19:01:44Z"
+    },
+    {
+      "hour" : "2026120803",
+      "status" : "queued",
+      "attempt" : 0,
+      "runsDone" : 0,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      }
+    }
+  ]
+}

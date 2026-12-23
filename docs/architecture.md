@@ -102,8 +102,11 @@ One Parquet row is one run.
 - `recording.RunReader` opens a file through a Parquet `InputFile` backed by ranged S3 GETs
   (`ParquetFileReader.open(InputFile, ParquetReadOptions)`), never a Hadoop `FileSystem`. It reads one row group at a
   time, can start at a row inside a row group and read a given count, and holds one row group in memory. Compression
-  is ZSTD. If parquet-java still needs Hadoop classes, `hadoop-common` is added with its transitive dependencies
-  excluded; a build check fails when `hadoop-aws`, `hadoop-hdfs` or `hadoop-mapreduce` reach a class path.
+  is ZSTD, decoded by our own codec. parquet-java cannot be used without Hadoop classes: `hadoop-common` and
+  `hadoop-mapreduce-client-core` are on the class path with every transitive dependency excluded. A build check fails
+  when `hadoop-aws`, `hadoop-hdfs` or any other `hadoop-mapreduce` jar reaches a class path.
+- Parquet footers hold each column's smallest and largest value and every reader fetches the footer, so the writer
+  turns statistics off for the personal columns.
 - `recording` has no write or delete call. Writing Parquet lives in `mock-data`. A build check fails when the `tool` or
   `engine` class path references `PutObject`, `DeleteObject` or multipart upload, and the tool's bucket user is
   read-only.

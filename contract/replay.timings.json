@@ -1,0 +1,77 @@
+{
+  "hours" : [
+    {
+      "hour" : "2026120800",
+      "attempts" : [
+        {
+          "number" : 1,
+          "instance" : "5b0c7e1a-3d2f-4a6b-9c8d-1e2f3a4b5c6d",
+          "claimedAt" : "2026-12-12T02:12:03Z",
+          "endedAt" : "2026-12-12T02:13:05Z",
+          "cause" : "saved",
+          "claimMillis" : 3020,
+          "imageMillis" : 1840,
+          "jvmStartMillis" : 9650,
+          "waitMillis" : 310,
+          "replayMillis" : 60480,
+          "saveMillis" : 420
+        }
+      ]
+    },
+    {
+      "hour" : "2026120801",
+      "attempts" : [
+        {
+          "number" : 1,
+          "instance" : "9a8b7c6d-5e4f-4321-8fed-cba987654321",
+          "claimedAt" : "2026-12-12T02:12:03Z",
+          "endedAt" : "2026-12-12T02:13:01Z",
+          "cause" : "saved",
+          "claimMillis" : 3040,
+          "imageMillis" : 12,
+          "jvmStartMillis" : 9810,
+          "waitMillis" : 280,
+          "replayMillis" : 56120,
+          "saveMillis" : 390
+        }
+      ]
+    },
+    {
+      "hour" : "2026120802",
+      "attempts" : [
+        {
+          "number" : 1,
+          "instance" : "5b0c7e1a-3d2f-4a6b-9c8d-1e2f3a4b5c6d",
+          "claimedAt" : "2026-12-12T02:12:04Z",
+          "endedAt" : "2026-12-12T02:12:39Z",
+          "cause" : "hour failed",
+          "failure" : "bucket unreachable",
+          "claimMillis" : 4010,
+          "imageMillis" : 0,
+          "jvmStartMillis" : 0,
+          "waitMillis" : 120
+        },
+        {
+          "number" : 2,
+          "instance" : "9a8b7c6d-5e4f-4321-8fed-cba987654321",
+          "claimedAt" : "2026-12-12T02:13:02Z",
+          "endedAt" : "2026-12-12T02:13:50Z",
+          "cause" : "jvm lost",
+          "claimMillis" : 23100,
+          "imageMillis" : 0,
+          "jvmStartMillis" : 0
+        },
+        {
+          "number" : 3,
+          "instance" : "5b0c7e1a-3d2f-4a6b-9c8d-1e2f3a4b5c6d",
+          "claimedAt" : "2026-12-12T02:14:40Z",
+          "endedAt" : "2026-12-12T02:15:44Z",
+          "cause" : "lease lost",
+          "claimMillis" : 50200,
+          "imageMillis" : 0,
+          "jvmStartMillis" : 9700
+        }
+      ]
+    }
+  ]
+}

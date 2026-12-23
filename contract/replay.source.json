@@ -1,0 +1,4 @@
+{
+  "path" : "com/example/allocation/LineAllocator.scala",
+  "text" : "package com.example.allocation\n\nfinal class LineAllocator(inventory: InventoryClient):\n\n  def allocate(line: OrderLine): AllocatedLine =\n    val stock = inventory.lookup(StockQuery(line.sku))\n    if stock.available >= line.quantity then AllocatedLine.allocated(line, stock.warehouse)\n    else AllocatedLine.backOrdered(line)\n"
+}

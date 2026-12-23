@@ -1,0 +1,76 @@
+{
+  "speedTests" : [
+    {
+      "id" : "c2d87a15-6e4f-4b0a-9c1d-2e3f4a5b6c7d",
+      "source" : "warehouse",
+      "hour" : "2026120800",
+      "status" : "running",
+      "requestedAt" : "2026-12-12T03:12:00Z",
+      "steps" : [
+      ]
+    },
+    {
+      "id" : "6e0a4c82-9b1d-4f3e-a5c7-8d9e0f1a2b3c",
+      "source" : "s3",
+      "hour" : "2026120800",
+      "status" : "done",
+      "requestedAt" : "2026-12-12T03:10:00Z",
+      "finishedAt" : "2026-12-12T03:10:09Z",
+      "rows" : 41627,
+      "bytes" : 187321500,
+      "steps" : [
+        {
+          "step" : "list",
+          "millis" : 41
+        },
+        {
+          "step" : "download",
+          "millis" : 6120
+        },
+        {
+          "step" : "decode",
+          "millis" : 2480
+        }
+      ]
+    },
+    {
+      "id" : "0b44d1f8-3c5e-4a7b-8d9f-1e2a3b4c5d6e",
+      "source" : "warehouse",
+      "hour" : "2026120800",
+      "status" : "done",
+      "requestedAt" : "2026-12-12T03:08:00Z",
+      "finishedAt" : "2026-12-12T03:08:31Z",
+      "rows" : 41627,
+      "bytes" : 187321500,
+      "steps" : [
+        {
+          "step" : "connect",
+          "millis" : 85
+        },
+        {
+          "step" : "query",
+          "millis" : 1290
+        },
+        {
+          "step" : "fetch",
+          "millis" : 29840
+        }
+      ]
+    },
+    {
+      "id" : "7a1f3c5e-0d2b-4c6e-8f9a-3b4c5d6e7f80",
+      "source" : "s3",
+      "hour" : "2026120800",
+      "status" : "failed",
+      "failure" : "file larger than memory budget (SPEED_TEST_MEMORY_BUDGET)",
+      "requestedAt" : "2026-12-12T03:05:00Z",
+      "finishedAt" : "2026-12-12T03:05:02Z",
+      "steps" : [
+        {
+          "step" : "list",
+          "millis" : 38
+        }
+      ]
+    }
+  ]
+}

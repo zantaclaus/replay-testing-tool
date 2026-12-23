@@ -1,0 +1,304 @@
+{
+  "replay" : {
+    "id" : "d4e8f1a3-2b5c-4d6e-8f70-1a2b3c4d5e6f",
+    "handler" : "allocate-order",
+    "image" : {
+      "commit" : "81c4a9d2e07b5f3a6c1d9e4b2a7f0c8d5e3b1a69",
+      "digest" : "sha256:4f1c6a0e9d2b7c35a8e1f0d4b6c9a2e7f3d5b8c1a0e6f9d2b4c7a5e8f1d3b6c9"
+    },
+    "from" : "2026120800",
+    "to" : "2026120802",
+    "lanes" : 8,
+    "coverage" : true,
+    "status" : "done",
+    "requestedAt" : "2026-12-12T17:40:11Z",
+    "startedAt" : "2026-12-12T17:40:13Z",
+    "finishedAt" : "2026-12-12T17:44:52Z",
+    "hours" : {
+      "total" : 3,
+      "queued" : 0,
+      "running" : 0,
+      "finished" : 3,
+      "failed" : 0,
+      "stopped" : 0
+    },
+    "totals" : {
+      "matched" : 116791,
+      "expectedMismatch" : 0,
+      "mismatch" : 0,
+      "couldNotReplay" : 0,
+      "replayErrors" : 0,
+      "runs" : 116791,
+      "errorShare" : 0.0
+    },
+    "readyToSignOff" : true
+  },
+  "hours" : [
+    {
+      "hour" : "2026120800",
+      "status" : "finished",
+      "attempt" : 1,
+      "runsDone" : 41627,
+      "runsTotal" : 41627,
+      "totals" : {
+        "matched" : 41627,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 41627,
+        "errorShare" : 0.0
+      },
+      "claimedAt" : "2026-12-12T17:40:13Z",
+      "finishedAt" : "2026-12-12T17:41:39Z"
+    },
+    {
+      "hour" : "2026120801",
+      "status" : "finished",
+      "attempt" : 1,
+      "runsDone" : 38214,
+      "runsTotal" : 38214,
+      "totals" : {
+        "matched" : 38214,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 38214,
+        "errorShare" : 0.0
+      },
+      "claimedAt" : "2026-12-12T17:40:13Z",
+      "finishedAt" : "2026-12-12T17:41:30Z"
+    },
+    {
+      "hour" : "2026120802",
+      "status" : "finished",
+      "attempt" : 1,
+      "runsDone" : 36950,
+      "runsTotal" : 36950,
+      "totals" : {
+        "matched" : 36950,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 36950,
+        "errorShare" : 0.0
+      },
+      "claimedAt" : "2026-12-12T17:41:31Z",
+      "finishedAt" : "2026-12-12T17:42:44Z"
+    }
+  ],
+  "report" : {
+    "totals" : {
+      "matched" : 116791,
+      "expectedMismatch" : 0,
+      "mismatch" : 0,
+      "couldNotReplay" : 0,
+      "replayErrors" : 0,
+      "runs" : 116791,
+      "errorShare" : 0.0
+    },
+    "groups" : [
+    ],
+    "rules" : [
+      {
+        "rule" : {
+          "kind" : "ignore",
+          "pattern" : "call:*.*:request/traceId",
+          "approved" : true,
+          "why" : "A new trace id is generated for every request."
+        },
+        "runs" : 116791
+      }
+    ],
+    "hours" : [
+      {
+        "hour" : "2026120800",
+        "status" : "finished",
+        "attempts" : 1,
+        "totals" : {
+          "matched" : 41627,
+          "expectedMismatch" : 0,
+          "mismatch" : 0,
+          "couldNotReplay" : 0,
+          "replayErrors" : 0,
+          "runs" : 41627,
+          "errorShare" : 0.0
+        },
+        "replayMillis" : 84210,
+        "startedAt" : "2026-12-12T17:40:13Z",
+        "finishedAt" : "2026-12-12T17:41:39Z"
+      },
+      {
+        "hour" : "2026120801",
+        "status" : "finished",
+        "attempts" : 1,
+        "totals" : {
+          "matched" : 38214,
+          "expectedMismatch" : 0,
+          "mismatch" : 0,
+          "couldNotReplay" : 0,
+          "replayErrors" : 0,
+          "runs" : 38214,
+          "errorShare" : 0.0
+        },
+        "replayMillis" : 75530,
+        "startedAt" : "2026-12-12T17:40:13Z",
+        "finishedAt" : "2026-12-12T17:41:30Z"
+      },
+      {
+        "hour" : "2026120802",
+        "status" : "finished",
+        "attempts" : 1,
+        "totals" : {
+          "matched" : 36950,
+          "expectedMismatch" : 0,
+          "mismatch" : 0,
+          "couldNotReplay" : 0,
+          "replayErrors" : 0,
+          "runs" : 36950,
+          "errorShare" : 0.0
+        },
+        "replayMillis" : 71980,
+        "startedAt" : "2026-12-12T17:41:31Z",
+        "finishedAt" : "2026-12-12T17:42:44Z"
+      }
+    ],
+    "coverage" : {
+      "lines" : {
+        "covered" : 219,
+        "partlyCovered" : 2,
+        "missed" : 3
+      },
+      "classes" : 5,
+      "files" : [
+        {
+          "path" : "com/example/allocation/AllocateOrderHandler.scala",
+          "lines" : {
+            "covered" : 58,
+            "partlyCovered" : 0,
+            "missed" : 0
+          },
+          "gaps" : [
+          ],
+          "coveredLines" : [
+            {
+              "first" : 12,
+              "last" : 31
+            },
+            {
+              "first" : 35,
+              "last" : 72
+            }
+          ]
+        },
+        {
+          "path" : "com/example/allocation/LineAllocator.scala",
+          "lines" : {
+            "covered" : 41,
+            "partlyCovered" : 2,
+            "missed" : 3
+          },
+          "gaps" : [
+            {
+              "lines" : {
+                "first" : 27,
+                "last" : 27
+              },
+              "kind" : "partly covered"
+            },
+            {
+              "lines" : {
+                "first" : 28,
+                "last" : 30
+              },
+              "kind" : "missed"
+            },
+            {
+              "lines" : {
+                "first" : 44,
+                "last" : 44
+              },
+              "kind" : "partly covered"
+            }
+          ],
+          "coveredLines" : [
+            {
+              "first" : 9,
+              "last" : 26
+            },
+            {
+              "first" : 33,
+              "last" : 43
+            },
+            {
+              "first" : 45,
+              "last" : 56
+            }
+          ]
+        },
+        {
+          "path" : "com/example/allocation/generated/Codecs.scala",
+          "lines" : {
+            "covered" : 120,
+            "partlyCovered" : 0,
+            "missed" : 0
+          },
+          "gaps" : [
+          ],
+          "coveredLines" : [
+            {
+              "first" : 5,
+              "last" : 124
+            }
+          ],
+          "sourceSkipped" : "not under sources"
+        }
+      ],
+      "skippedSources" : [
+        {
+          "reason" : "not under sources",
+          "files" : 1
+        }
+      ],
+      "status" : "measured"
+    },
+    "signOff" : {
+      "checks" : [
+        {
+          "finished" : 3,
+          "total" : 3,
+          "check" : "every hour finished",
+          "passed" : true
+        },
+        {
+          "share" : 0.0,
+          "atMost" : 0.01,
+          "check" : "error share",
+          "passed" : true
+        },
+        {
+          "days" : 0,
+          "atLeast" : 0,
+          "check" : "full days",
+          "passed" : true
+        },
+        {
+          "measured" : true,
+          "check" : "coverage measured",
+          "passed" : true
+        },
+        {
+          "longestGap" : 3,
+          "atMost" : 20,
+          "check" : "coverage gaps",
+          "passed" : true
+        }
+      ],
+      "ready" : true
+    },
+    "warnings" : [
+    ]
+  }
+}

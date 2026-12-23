@@ -1,0 +1,10 @@
+{
+  "database" : "ok",
+  "registry" : "slow",
+  "bucket" : "ok",
+  "queue" : {
+    "workers" : 4,
+    "busy" : 3,
+    "waiting" : 17
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id" : "6e0a4c82-9b1d-4f3e-a5c7-8d9e0f1a2b3c",
+  "source" : "s3",
+  "hour" : "2026120800",
+  "status" : "done",
+  "requestedAt" : "2026-12-12T03:10:00Z",
+  "finishedAt" : "2026-12-12T03:10:09Z",
+  "rows" : 41627,
+  "bytes" : 187321500,
+  "steps" : [
+    {
+      "step" : "list",
+      "millis" : 41
+    },
+    {
+      "step" : "download",
+      "millis" : 6120
+    },
+    {
+      "step" : "decode",
+      "millis" : 2480
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id" : "7a1f3c5e-0d2b-4c6e-8f9a-3b4c5d6e7f80",
+  "source" : "s3",
+  "hour" : "2026120800",
+  "status" : "failed",
+  "failure" : "file larger than memory budget (SPEED_TEST_MEMORY_BUDGET)",
+  "requestedAt" : "2026-12-12T03:05:00Z",
+  "finishedAt" : "2026-12-12T03:05:02Z",
+  "steps" : [
+    {
+      "step" : "list",
+      "millis" : 38
+    }
+  ]
+}

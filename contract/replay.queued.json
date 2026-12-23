@@ -1,0 +1,81 @@
+{
+  "replay" : {
+    "id" : "e7a24c90-1f3b-4d5c-8a6e-7b9c0d1e2f3a",
+    "handler" : "allocate-order",
+    "image" : {
+      "commit" : "7d3c0e5a9b1f4c2d8e6a0b3f5c7d9e1a2b4c6d80",
+      "digest" : "sha256:b7e2d9c4a1f6e3b8d5c0a7f2e9b4d1c6a3f8e5b0d7c2a9f4e1b6d3c8a5f0e7b2"
+    },
+    "from" : "2026120800",
+    "to" : "2026120802",
+    "lanes" : 8,
+    "coverage" : true,
+    "status" : "queued",
+    "requestedAt" : "2026-12-12T19:13:04Z",
+    "queuePosition" : 3,
+    "hours" : {
+      "total" : 3,
+      "queued" : 3,
+      "running" : 0,
+      "finished" : 0,
+      "failed" : 0,
+      "stopped" : 0
+    },
+    "totals" : {
+      "matched" : 0,
+      "expectedMismatch" : 0,
+      "mismatch" : 0,
+      "couldNotReplay" : 0,
+      "replayErrors" : 0,
+      "runs" : 0,
+      "errorShare" : 0.0
+    }
+  },
+  "hours" : [
+    {
+      "hour" : "2026120800",
+      "status" : "queued",
+      "attempt" : 0,
+      "runsDone" : 0,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      }
+    },
+    {
+      "hour" : "2026120801",
+      "status" : "queued",
+      "attempt" : 0,
+      "runsDone" : 0,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      }
+    },
+    {
+      "hour" : "2026120802",
+      "status" : "queued",
+      "attempt" : 0,
+      "runsDone" : 0,
+      "totals" : {
+        "matched" : 0,
+        "expectedMismatch" : 0,
+        "mismatch" : 0,
+        "couldNotReplay" : 0,
+        "replayErrors" : 0,
+        "runs" : 0,
+        "errorShare" : 0.0
+      }
+    }
+  ]
+}
