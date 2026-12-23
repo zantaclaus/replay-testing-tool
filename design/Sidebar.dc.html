@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sidebar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.ni{height:44px;border-radius:8px;padding:4px 8px 4px 12px;display:flex;align-items:center;gap:16px;font-size:14px;font-weight:500;color:#637381;box-sizing:border-box;text-decoration:none}
+.ni:hover{background:rgba(145,158,171,0.08);text-decoration:none}
+.li{min-height:52px;border-radius:8px;padding:6px 8px 6px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;box-sizing:border-box;text-decoration:none;color:#1C252E}
+.li:hover{background:rgba(145,158,171,0.08);text-decoration:none}
+.sec{font-size:11px;line-height:18px;font-weight:700;letter-spacing:0.08em;color:#637381;padding:16px 12px 8px}
+.lbl{display:inline-flex;align-items:center;height:22px;padding:0 7px;border-radius:6px;font-size:11.5px;font-weight:700;white-space:nowrap}
+</style>
+</helmet>
+<aside aria-label="Navigation" style="width: 279px; min-height: 1140px; box-sizing: border-box; padding: 20px 16px 24px; display: flex; flex-direction: column; gap: 4px; font-family: 'Public Sans', Inter, system-ui, sans-serif; color: #1C252E; font-size: 14px; line-height: 22px; background: #F9FAFB">
+<a href="List.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 4px 12px 12px; color: #1C252E; text-decoration: none"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="8" fill="{{logoLight}}" opacity="0.35"></circle><path d="M26 16a10 10 0 1 1-2.93-7.07" fill="none" stroke="{{logoFill}}" stroke-width="2.6" stroke-linecap="round"></path><path d="M18.3 8.93h4.77V4.16" fill="none" stroke="{{logoFill}}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path><path d="M14 12.2v7.6l6-3.8z" fill="{{logoFill}}"></path></svg><span style="font-size: 20px; font-weight: 800; letter-spacing: -0.02em">Replay Tool</span></a>
+<div class="sec">OVERVIEW</div>
+<a href="List.dc.html" class="ni" aria-current="{{listCur}}" style="background: {{listBg}}; color: {{listFg}}; font-weight: {{listW}}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><rect x="3" y="4" width="18" height="16" rx="4" fill="currentColor" opacity="0.32"></rect><path d="M7.5 9h9M7.5 12h9M7.5 15h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg><span style="flex: 1">Replays</span><span class="lbl" style="background: #F1F5F9; color: #314158">20</span></a>
+<a href="New.dc.html" class="ni" aria-current="{{newCur}}" style="background: {{newBg}}; color: {{newFg}}; font-weight: {{newW}}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><circle cx="12" cy="12" r="9" fill="currentColor" opacity="0.32"></circle><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></path></svg><span style="flex: 1">New replay</span></a>
+<a href="Service.dc.html" class="ni" aria-current="{{svcCur}}" style="background: {{svcBg}}; color: {{svcFg}}; font-weight: {{svcW}}"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><rect x="3.5" y="4" width="17" height="7" rx="2.5" fill="currentColor" opacity="0.32"></rect><rect x="3.5" y="13" width="17" height="7" rx="2.5" fill="currentColor"></rect><circle cx="7.5" cy="16.5" r="1.2" fill="#ffffff"></circle></svg><span style="flex: 1">Service</span><span style="width: 8px; height: 8px; border-radius: 50%; background: #009966"></span></a>
+<div class="sec">LATEST REPLAYS</div>
+<sc-for list="{{items}}" as="it" hint-placeholder-count="8">
+<a href="{{it.href}}" class="li" aria-current="{{it.current}}" style="background: {{it.bg}}"><span style="min-width: 0"><span style="display: block; font-weight: {{it.w}}; color: {{it.fg}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.handler}}</span><span style="display: block; font-size: 12px; line-height: 18px; color: #637381; white-space: nowrap"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px">{{it.commit}}</span> · {{it.hours}}</span></span><span class="lbl" style="background: {{it.lb}}; color: {{it.lf}}">{{it.state}}</span></a>
+</sc-for>
+<a href="List.dc.html" style="padding: 8px 12px; font-size: 13px; font-weight: 600; color: #637381; text-decoration: none">All 20 replays</a>
+</aside>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"current":{"editor":"text","default":"list"},"accent":{"editor":"enum","options":["Slate","Emerald","Teal","Sky","Blue","Indigo","Violet","Purple","Amber","Red"],"default":"Slate","section":"Theme"},"$preview":{"width":279,"height":1140}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cur = this.props.current ?? 'list';
+    const P = { Slate: ['#020617', '#020617', '2,6,23', '#CBD5E1', '2,6,23'], Emerald: ['#009966', '#006045', '0,153,102', '#5EE9B5', '0,167,111'], Teal: ['#009689', '#005F5A', '0,150,137', '#46ECD5', '7,141,238'], Sky: ['#0084D1', '#00598A', '0,132,209', '#74D4FF', '0,132,209'], Violet: ['#7F22FE', '#5D0EC0', '127,34,254', '#C4B4FF', '118,53,220'], Purple: ['#9810FA', '#6E11B0', '152,16,250', '#DAB2FF', '152,16,250'], Blue: ['#155DFC', '#193CB8', '21,93,252', '#8EC5FF', '32,101,209'], Indigo: ['#4F39F6', '#372AAC', '79,57,246', '#A3B3FF', '79,57,246'], Amber: ['#E17100', '#973C00', '225,113,0', '#FFD230', '224,123,0'], Red: ['#E7000B', '#9F0712', '231,0,11', '#FFA2A2', '229,40,43'] };
+    const pal = P[this.props.accent] || P.Slate;
+    const soft = 'rgba(' + pal[4] + ',0.08)', txt = pal[1];
+    const g = ['rgba(145,158,171,0.16)', '#454F5B'], info = ['rgba(0,184,217,0.16)', '#005F5A'], warn = ['rgba(255,171,0,0.16)', '#973C00'],
+      pur = ['rgba(142,51,255,0.16)', '#7008E7'], grn = ['rgba(0,167,111,0.16)', '#006045'], red = ['rgba(255,86,48,0.16)', '#C10007'];
+    const rows = [
+      { key: 'q3', handler: 'PricingAgent', commit: '7d3c0e5a', hours: '168 h', state: 'Queued, 3rd', c: g, href: 'Queued.dc.html' },
+      { key: 'q1', handler: 'AvailabilityAgent', commit: '7d3c0e5a', hours: '24 h', state: 'Next', c: g, href: 'Queued.dc.html' },
+      { key: 'run', handler: 'QuoteAgent', commit: 'a91f04c2', hours: '24 h', state: '5/24 h', c: info, href: 'Replaying.dc.html' },
+      { key: 'stop', handler: 'PricingAgent', commit: '7d3c0e5a', hours: '48 h', state: 'Stopping', c: warn, href: 'Replaying.dc.html' },
+      { key: 'fin', handler: 'CancellationPolicyAgent', commit: 'b03e1f77', hours: '12 h', state: 'Finalizing', c: pur, href: 'Replaying.dc.html' },
+      { key: 'ready', handler: 'PricingAgent', commit: '81c4a9d2', hours: '24 h', state: 'Ready', c: grn, href: 'Overview.dc.html' },
+      { key: 'main', handler: 'PricingAgent', commit: '7d3c0e5a', hours: '24 h', state: 'Not ready', c: red, href: 'Overview.dc.html' },
+      { key: 'failed', handler: 'InventorySyncHandler', commit: '4e9a0c13', hours: '200 h', state: 'Failed', c: red, href: 'Failed.dc.html' }
+    ];
+    const items = rows.map((r) => {
+      const on = r.key === cur;
+      return Object.assign({}, r, { current: on ? 'page' : 'false', bg: on ? soft : 'transparent', fg: on ? txt : '#1C252E', w: on ? 700 : 600, lb: r.c[0], lf: r.c[1] });
+    });
+    const nav = (on, p) => ({ [p + 'Cur']: on ? 'page' : 'false', [p + 'Bg']: on ? soft : 'transparent', [p + 'Fg']: on ? txt : '#637381', [p + 'W']: on ? 600 : 500 });
+    return Object.assign({ items: items, logoFill: pal[0], logoLight: pal[3] }, nav(cur === 'list', 'list'), nav(cur === 'new', 'new'), nav(cur === 'service', 'svc'));
+  }
+}
+</script>
+</body>
+</html>

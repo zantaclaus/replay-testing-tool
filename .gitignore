@@ -1,0 +1,14 @@
+target/
+.bsp/
+.metals/
+.bloop/
+.idea/
+.vscode/
+node_modules/
+dist/
+*.log
+.DS_Store
+/web/test-results/
+/e2e/test-results/
+/e2e/playwright-report/
+/.playground/

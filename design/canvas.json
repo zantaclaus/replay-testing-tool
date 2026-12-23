@@ -1,0 +1,210 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-13T19:28:20Z"
+  },
+  "title": "redesign Replay Tool v3",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "List.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1270,
+      "title": "1. Replays list",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Overview.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1680,
+      "title": "2. Replay done, Overview",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Replaying.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 1320,
+      "title": "3. Replaying, live",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Sidebar.dc.html": {
+      "x": 0,
+      "y": 8140,
+      "w": 279,
+      "h": 1140,
+      "title": "Component: Sidebar"
+    },
+    "Topbar.dc.html": {
+      "x": 359,
+      "y": 8140,
+      "w": 1160,
+      "h": 72,
+      "title": "Component: Top bar"
+    },
+    "New.dc.html": {
+      "x": 0,
+      "y": 2100,
+      "w": 1440,
+      "h": 1250,
+      "title": "4. Replay again",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Queued.dc.html": {
+      "x": 1520,
+      "y": 2100,
+      "w": 1440,
+      "h": 980,
+      "title": "5. Queued",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "NotAMatch.dc.html": {
+      "x": 0,
+      "y": 3770,
+      "w": 1440,
+      "h": 1370,
+      "title": "6. Not a Match",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Coverage.dc.html": {
+      "x": 1520,
+      "y": 3770,
+      "w": 1440,
+      "h": 1360,
+      "title": "7. Coverage, files and source (needs API)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "CoverageGaps.dc.html": {
+      "x": 3040,
+      "y": 3770,
+      "w": 1440,
+      "h": 1600,
+      "title": "8. Coverage, gap list (works today)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Rules.dc.html": {
+      "x": 4560,
+      "y": 3770,
+      "w": 1440,
+      "h": 880,
+      "title": "9. Rules",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Hours.dc.html": {
+      "x": 6080,
+      "y": 3770,
+      "w": 1440,
+      "h": 1440,
+      "title": "10. Hours",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Failed.dc.html": {
+      "x": 0,
+      "y": 6440,
+      "w": 1440,
+      "h": 1280,
+      "title": "11. Failed, partial report",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Service.dc.html": {
+      "x": 1520,
+      "y": 6440,
+      "w": 1440,
+      "h": 920,
+      "title": "12. Service",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Dropdown.dc.html": {
+      "x": 1599,
+      "y": 8140,
+      "w": 560,
+      "h": 600,
+      "title": "Component: Task handler dropdown, open"
+    }
+  },
+  "order": [
+    "List.dc.html",
+    "Overview.dc.html",
+    "Replaying.dc.html",
+    "Sidebar.dc.html",
+    "Topbar.dc.html",
+    "New.dc.html",
+    "Queued.dc.html",
+    "NotAMatch.dc.html",
+    "Coverage.dc.html",
+    "CoverageGaps.dc.html",
+    "Rules.dc.html",
+    "Hours.dc.html",
+    "Failed.dc.html",
+    "Service.dc.html",
+    "Dropdown.dc.html"
+  ],
+  "notes": {
+    "v3-t1": {
+      "x": 0,
+      "y": -300,
+      "text": "redesign Replay Tool v3",
+      "kind": "title1",
+      "maxW": 4480,
+      "w": 240
+    },
+    "v3-t2": {
+      "x": 0,
+      "y": 7840,
+      "text": "Shared components",
+      "kind": "title1",
+      "maxW": 1520,
+      "w": 240
+    },
+    "v3-t3": {
+      "x": 0,
+      "y": 1800,
+      "text": "Start a replay and wait",
+      "kind": "title1",
+      "maxW": 2960,
+      "w": 240
+    },
+    "v3-t4": {
+      "x": 0,
+      "y": 3470,
+      "text": "Review the report, including code coverage",
+      "kind": "title1",
+      "maxW": 7520,
+      "w": 240
+    },
+    "v3-t5": {
+      "x": 0,
+      "y": 6140,
+      "text": "When a replay fails, and the service",
+      "kind": "title1",
+      "maxW": 2960,
+      "w": 240
+    }
+  },
+  "noteOrder": [
+    "v3-t1",
+    "v3-t2",
+    "v3-t3",
+    "v3-t4",
+    "v3-t5"
+  ],
+  "designSystems": []
+}
