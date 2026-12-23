@@ -1,0 +1,80 @@
+package replay.tool.report
+
+import cats.effect.IO
+import cats.syntax.all.*
+import doobie.Transactor
+import doobie.implicits.*
+import org.typelevel.log4cats.slf4j.Slf4jLogger
+import replay.domain.Description
+import replay.tool.settings.{QueueSettings, SignOffSettings}
+
+import java.util.UUID
+
+/** Ends replays whose hours have all ended: builds the report and stores it with the replay's last status.
+  *
+  * Finalize is claimed like an hour, with a lease that is renewed while the report is built, so exactly one instance
+  * builds it at a time and any instance takes over from one that died. A build that fails is tried again when its lease
+  * has run out, at most [[Finalize.MaxAttempts]] times; then the replay ends `finalize failed`.
+  */
+final class Finalize private[report] (
+    transactor: Transactor[IO],
+    instance: UUID,
+    queue: QueueSettings,
+    build: FinalizeClaim => IO[Report]
+):
+
+  private val logger = Slf4jLogger.getLogger[IO]
+
+  /** Finalizes one replay if one can be claimed. For every instance's poll.
+    *
+    * @return
+    *   whether there was anything to do
+    */
+  val finalizeOne: IO[Boolean] =
+    for
+      givenUp <- FinalizeLease.giveUp(queue.lease, Finalize.MaxAttempts).transact(transactor)
+      claimed <- FinalizeLease.claim(instance, queue.lease, Finalize.MaxAttempts).transact(transactor)
+      _ <- claimed.traverse_(attempt)
+    yield givenUp > 0 || claimed.isDefined
+
+  private def attempt(claim: FinalizeClaim): IO[Unit] =
+    val stored = build(claim).flatMap: report =>
+      FinalizeLease.store(claim, instance, report, ReplayEnd.of(claim, report.hours)).transact(transactor)
+    stored
+      .race(leaseLost(claim))
+      .flatMap:
+        case Left(true) => logger.info(s"replay ${claim.replay} finalized")
+        case _ => logger.warn(s"replay ${claim.replay}: finalize lease lost, nothing written")
+      .onCancel(FinalizeLease.release(claim, instance).transact(transactor).void)
+      // The message of an error may hold what a query or a parser read; only its class is kept.
+      .handleErrorWith: error =>
+        logger.warn(
+          s"replay ${claim.replay}: finalize attempt ${claim.attempt} of ${Finalize.MaxAttempts} failed: " +
+            error.getClass.getName
+        )
+
+  /** Renews the lease until it is no longer this claim's. */
+  private def leaseLost(claim: FinalizeClaim): IO[Unit] =
+    (IO.sleep(queue.heartbeat) *> FinalizeLease.renew(claim, instance).transact(transactor)).iterateWhile(identity).void
+
+object Finalize:
+
+  val MaxAttempts = 3
+
+  /** @param description
+    *   the cached description of a handler of an image, by image digest and handler; none when the image was never
+    *   described. Its rules are the rules of the report
+    * @param coverage
+    *   the coverage of a replay that was started with coverage on, by replay id
+    */
+  def apply(
+      transactor: Transactor[IO],
+      instance: UUID,
+      queue: QueueSettings,
+      signOff: SignOffSettings,
+      examplesPerGroup: Int,
+      description: (String, String) => IO[Option[Description]],
+      coverage: UUID => IO[CoverageOutcome]
+  ): Finalize =
+    val report = ReportBuilder(transactor, signOff, examplesPerGroup, description, coverage)
+    new Finalize(transactor, instance, queue, report.build)
