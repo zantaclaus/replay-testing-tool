@@ -93,7 +93,7 @@ def sampleImage(handler: Project, pullRequest: Int) = Def.task {
 }
 
 lazy val tool = project
-  .dependsOn(protocol, recording)
+  .dependsOn(protocol, recording % "compile->compile;test->test")
   .settings(
     scalaModule,
     readOnlyBucketCheck,
