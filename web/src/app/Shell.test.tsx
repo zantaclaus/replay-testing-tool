@@ -1,0 +1,96 @@
+import { screen, within } from '@testing-library/react';
+import { answer, fakeApi, sampleRoutes } from '../test/fakeApi';
+import { sample } from '../test/contract';
+import { renderApp } from '../test/renderApp';
+
+const navigation = () => within(screen.getByRole('complementary', { name: 'Navigation' }));
+
+it('marks the page on screen in the navigation', async () => {
+  fakeApi();
+
+  renderApp('/service');
+
+  expect(navigation().getByRole('link', { name: /^Service/ })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  expect(await navigation().findByRole('link', { name: 'Replays 6' })).not.toHaveAttribute(
+    'aria-current',
+  );
+});
+
+it('lists the latest replays in the sidebar, each with where it stands', async () => {
+  fakeApi();
+
+  renderApp('/service');
+
+  expect(await navigation().findByText('Queued, 3rd')).toBeVisible();
+  expect(navigation().getByText('1/4 h')).toBeVisible();
+  expect(navigation().getByText('Ready')).toBeVisible();
+  expect(navigation().getByText('Not ready')).toBeVisible();
+  expect(navigation().getByRole('link', { name: 'All 6 replays' })).toHaveAttribute(
+    'href',
+    '/replays',
+  );
+});
+
+it('marks the replay on screen in the sidebar', async () => {
+  fakeApi();
+
+  renderApp('/replays/d4e8f1a3-2b5c-4d6e-8f70-1a2b3c4d5e6f/overview');
+
+  const ready = (await navigation().findByText('Ready')).closest('a');
+  expect(ready).toHaveAttribute('aria-current', 'page');
+});
+
+it('opens the Overview tab for a replay address without a tab', async () => {
+  fakeApi();
+
+  const { address } = renderApp('/replays/d4e8f1a3-2b5c-4d6e-8f70-1a2b3c4d5e6f');
+
+  expect(await screen.findByRole('heading', { name: 'Replay d4e8f1a3' })).toBeVisible();
+  expect(address()).toBe('/replays/d4e8f1a3-2b5c-4d6e-8f70-1a2b3c4d5e6f/overview');
+});
+
+it('says in the top bar that the service is slow when a dependency is', async () => {
+  fakeApi();
+
+  renderApp('/replays');
+
+  expect(await screen.findByText('Service slow')).toBeVisible();
+});
+
+it('says in the top bar that the service is OK when every dependency is', async () => {
+  const readiness = { ...(sample('service.readiness') as object), registry: 'ok' };
+  fakeApi({ ...sampleRoutes(), 'GET /service/readiness': readiness });
+
+  renderApp('/replays');
+
+  expect(await screen.findByText('Service OK')).toBeVisible();
+});
+
+it('says in the top bar that the service is down when readiness cannot be asked', async () => {
+  fakeApi({ ...sampleRoutes(), 'GET /service/readiness': answer(503, { error: 'not ready' }) });
+
+  renderApp('/replays');
+
+  expect(await screen.findByText('Service down')).toBeVisible();
+});
+
+it('goes to the search of the Replays list from "Search replays" in the top bar', async () => {
+  fakeApi();
+  const { user, address } = renderApp('/service');
+
+  await user.click(screen.getByRole('button', { name: /Search replays/ }));
+
+  expect(address()).toBe('/replays');
+  expect(screen.getByRole('searchbox', { name: 'Search replays' })).toHaveFocus();
+});
+
+it('says so when an address leads to no page', () => {
+  fakeApi();
+
+  renderApp('/nowhere');
+
+  expect(screen.getByRole('heading', { name: 'No such page' })).toBeVisible();
+});

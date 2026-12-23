@@ -1,0 +1,123 @@
+package replay.engine.fixture
+
+import replay.domain.{Hour, NonMatchRun}
+import replay.engine.Engine
+import replay.engine.hour.HourRuns
+import replay.engine.image.Adapters
+import replay.engine.lanes.EngineThreads
+import replay.protocol.{AttemptId, FromEngine, ToEngine}
+import replay.recording.{ExportFailure, PositionedRun, RecordedRun}
+
+import java.util.UUID
+import scala.annotation.tailrec
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.{CopyOnWriteArrayList, LinkedBlockingQueue, TimeUnit}
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
+import scala.jdk.CollectionConverters.*
+
+/** An engine on the scripted handler, in this JVM: its hours come from memory, its frames go to a queue, and a halt is
+  * only noted.
+  *
+  * @param source
+  *   opens an hour, as the export would
+  */
+final class EngineHarness(
+    lanes: Int,
+    source: Hour => Either[ExportFailure, HourRuns],
+    coverage: () => Option[Array[Byte]]
+):
+
+  val adaptersMade = new AtomicInteger
+  val replays = new AtomicInteger
+  private val frames = new LinkedBlockingQueue[FromEngine]
+  private val halts = new CopyOnWriteArrayList[Int]
+
+  private val adapter = Adapters
+    .load(getClass.getClassLoader, classOf[ScriptedAdapter].getName)
+    .fold(fault => throw new AssertionError(fault), identity)
+    .copy(make = () =>
+      adaptersMade.incrementAndGet()
+      new ScriptedAdapter(replays))
+
+  private val engine =
+    Engine.start(
+      adapter,
+      lanes,
+      source,
+      frames.put,
+      coverage,
+      new EngineThreads(halts.add(_): Unit),
+      halts.add(_): Unit
+    )
+
+  def halted: List[Int] = halts.asScala.toList
+
+  def start(attempt: AttemptId, runTimeLimit: FiniteDuration = 30.seconds, maxNonMatchRuns: Int = 10_000): Unit =
+    engine.handle(ToEngine.StartHour(attempt, runTimeLimit, maxNonMatchRuns))
+
+  def cancel(attempt: AttemptId): Unit = engine.handle(ToEngine.CancelHour(attempt))
+
+  def shutdown(): Unit = engine.handle(ToEngine.Shutdown)
+
+  /** The frames up to and including the first one `last` accepts. */
+  def framesUntil(last: PartialFunction[FromEngine, Boolean], within: FiniteDuration = 60.seconds): List[FromEngine] =
+    val deadline = System.nanoTime() + within.toNanos
+    @tailrec def collect(seen: List[FromEngine]): List[FromEngine] =
+      val frame = Option(frames.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS))
+        .getOrElse(throw new AssertionError(s"no such frame within $within, only ${seen.reverse}"))
+      if last.applyOrElse(frame, _ => false) then (frame :: seen).reverse else collect(frame :: seen)
+    collect(Nil)
+
+  /** Replays an hour to its end and returns the frames about it. */
+  def replay(
+      attempt: AttemptId,
+      runTimeLimit: FiniteDuration = 30.seconds,
+      maxNonMatchRuns: Int = 10_000
+  ): EngineHarness.Replayed =
+    start(attempt, runTimeLimit, maxNonMatchRuns)
+    EngineHarness.Replayed(
+      framesUntil(EngineHarness.ends(attempt)).filter(EngineHarness.attemptOf(_).contains(attempt))
+    )
+
+object EngineHarness:
+
+  def apply(lanes: Int, hours: Map[Hour, Vector[Vector[RecordedRun]]]): EngineHarness =
+    new EngineHarness(lanes, hour => hours.get(hour).map(inMemory).toRight(ExportFailure.NoExport), () => None)
+
+  /** An hour whose data files each hold the given runs, read in row groups of 500. */
+  def inMemory(files: Vector[Vector[RecordedRun]]): HourRuns =
+    val rowGroups = files.zipWithIndex.flatMap((runs, file) => Runs.positioned(file, runs).grouped(500))
+    HourRuns(
+      files.map(_.size.toLong).sum,
+      rowGroups.iterator.map(Right[ExportFailure, Vector[PositionedRun]](_)),
+      () => ()
+    )
+
+  def hour(text: String): Hour = Hour.parse(text).get
+
+  def attempt(hourText: String, number: Int = 1): AttemptId =
+    AttemptId(UUID.fromString("7f3c2a10-5b1e-4c1d-9a55-0d2f6f1f3b01"), hour(hourText), number)
+
+  def attemptOf(frame: FromEngine): Option[AttemptId] = frame match
+    case FromEngine.Progress(attempt, _, _) => Some(attempt)
+    case FromEngine.NonMatchRuns(attempt, _) => Some(attempt)
+    case FromEngine.Coverage(attempt, _) => Some(attempt)
+    case done: FromEngine.HourDone => Some(done.attempt)
+    case FromEngine.HourFailed(attempt, _) => Some(attempt)
+    case FromEngine.HourCancelled(attempt) => Some(attempt)
+    case FromEngine.Ready(_, _) | FromEngine.StartFailed(_) => None
+
+  /** Accepts the frame that ends the attempt. */
+  def ends(attempt: AttemptId): PartialFunction[FromEngine, Boolean] =
+    case done: FromEngine.HourDone => done.attempt == attempt
+    case FromEngine.HourFailed(`attempt`, _) => true
+    case FromEngine.HourCancelled(`attempt`) => true
+
+  /** The frames of one attempt, in the order they were sent. */
+  final case class Replayed(frames: List[FromEngine]):
+
+    def done: FromEngine.HourDone = frames
+      .collectFirst { case done: FromEngine.HourDone => done }
+      .getOrElse(throw new AssertionError(s"the hour was not done: ${frames.lastOption}"))
+
+    def nonMatchRuns: List[NonMatchRun] = frames.collect { case FromEngine.NonMatchRuns(_, runs) => runs }.flatten

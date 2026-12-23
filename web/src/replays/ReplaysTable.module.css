@@ -1,0 +1,78 @@
+.replay {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.words {
+  min-width: 0;
+}
+
+.avatar {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: var(--radius-large);
+  background: var(--tint);
+  color: var(--ink);
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.handler {
+  font-weight: 600;
+}
+
+.commit {
+  color: var(--color-text-muted);
+}
+
+.id {
+  font-size: 12px;
+}
+
+.nowrap {
+  display: block;
+  white-space: nowrap;
+}
+
+.detail {
+  display: block;
+  margin-top: 4px;
+}
+
+.progress {
+  display: block;
+  margin: 4px 0 6px;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bar {
+  display: block;
+  width: 120px;
+  margin: 8px 0 2px;
+}
+
+.mismatch {
+  color: var(--tone-red-text);
+  font-weight: 600;
+}
+
+.table .actions {
+  width: 56px;
+  padding: 0 12px 0 0;
+  text-align: right;
+}
+
+.table .empty {
+  text-align: center;
+  color: var(--color-text-muted);
+}

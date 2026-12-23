@@ -1,0 +1,18 @@
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.source {
+  width: 180px;
+}
+
+.date {
+  width: 168px;
+}
+
+.hour {
+  width: 116px;
+}

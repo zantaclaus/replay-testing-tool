@@ -1,0 +1,39 @@
+.track {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: 10px;
+  background: var(--color-line-soft);
+}
+
+.segment {
+  flex: 1;
+  height: 32px;
+  border-radius: var(--radius-medium);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.segment:hover {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.current {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-key);
+}
+
+.count {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}

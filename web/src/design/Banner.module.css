@@ -1,0 +1,56 @@
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 16px 20px;
+  border-radius: var(--radius-card);
+}
+
+.info {
+  background: #e6f8fc;
+  color: #022f2e;
+  --mark: var(--tone-info-fill);
+}
+
+.warn {
+  background: #fff5e0;
+  color: #7a2e00;
+  --mark: var(--tone-warn-fill);
+}
+
+.red {
+  background: #ffede8;
+  color: #82181a;
+  --mark: #e7000b;
+}
+
+.icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--mark);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.words {
+  flex: 1 1 360px;
+  display: flex;
+  flex-direction: column;
+}
+
+.title {
+  font-size: 16px;
+  line-height: 26px;
+  font-weight: 700;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}

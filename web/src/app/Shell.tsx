@@ -1,0 +1,51 @@
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect } from 'react';
+import { Outlet, useMatch, useNavigate } from 'react-router';
+import { replaysQuery, serviceReadinessQuery } from '../api/queries';
+import { Sidebar } from '../design/Sidebar';
+import { Topbar } from '../design/Topbar';
+import { sidebarReplays } from '../replays/sidebarReplays';
+import { serviceState } from '../service/serviceState';
+import { paths } from './paths';
+import styles from './Shell.module.css';
+
+/** The frame of every page: navigation on the left, the top bar, and the page itself. */
+export function Shell() {
+  const replays = useQuery(replaysQuery);
+  const readiness = useQuery(serviceReadinessQuery);
+  const service = serviceState(readiness);
+  const replayOnScreen = useMatch('/replays/:id/:tab')?.params.id;
+  const navigate = useNavigate();
+
+  const searchReplays = useCallback(() => {
+    void navigate(paths.replays, { state: { focusSearch: true } });
+  }, [navigate]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'k' || !(event.metaKey || event.ctrlKey)) return;
+      event.preventDefault();
+      searchReplays();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [searchReplays]);
+
+  return (
+    <div className={styles.shell}>
+      <Sidebar
+        replays={replays.data && sidebarReplays(replays.data.replays)}
+        serviceTone={service?.tone}
+        currentReplayId={replayOnScreen}
+      />
+      <div className={styles.content}>
+        <Topbar onSearch={searchReplays} service={service} />
+        <main className={styles.main}>
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  );
+}

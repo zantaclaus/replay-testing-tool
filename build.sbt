@@ -42,12 +42,55 @@ lazy val recording = project
   )
 
 lazy val engine = project
-  .dependsOn(`adapter-api`, protocol, recording)
-  .settings(scalaModule, readOnlyBucketCheck)
+  .dependsOn(`adapter-api`, protocol, recording % "compile->compile;test->test")
+  .settings(
+    scalaModule,
+    readOnlyBucketCheck,
+    libraryDependencies ++= slf4jNop +:
+      (jacocoAgent +: (hadoopForParquetWriter ++ testcontainers ++ minioContainer)).map(_ % Test)
+  )
+
+lazy val pushSampleImages =
+  inputKey[Unit]("Pushes the three sample handler images: pushSampleImages <registry url> <repository>")
 
 lazy val `image-build` = project
-  .dependsOn(engine)
-  .settings(scalaModule, libraryDependencies ++= commonsCompress +: testcontainers.map(_ % Test))
+  .dependsOn(engine % "compile->compile;test->test")
+  .settings(
+    scalaModule,
+    libraryDependencies ++= commonsCompress +: testcontainers.map(_ % Test),
+    // The command runs from the repository root, because source roots are named relative to the working directory.
+    run / fork := true,
+    run / baseDirectory := (ThisBuild / baseDirectory).value,
+    pushSampleImages := {
+      val Seq(registry, repository) = complete.DefaultParsers.spaceDelimited("<registry url> <repository>").parsed
+      val images = Seq(
+        sampleImage(`sample-handler-v1`, pullRequest = 1).value,
+        sampleImage(`sample-handler-v2`, pullRequest = 2).value,
+        sampleImage(`sample-handler-v2-approved`, pullRequest = 3).value
+      )
+      val command = (Compile / run / runner).value
+      val classPath = (Runtime / fullClasspath).value.map(_.data)
+      val log = streams.value.log
+      images.foreach { image =>
+        val arguments = Seq("--registry", registry, "--repository", repository) ++ image
+        command.run("replay.imagebuild.Main", classPath, arguments, log).get
+      }
+    }
+  )
+
+/** The image-build arguments a CI job of the sample handler would pass. */
+def sampleImage(handler: Project, pullRequest: Int) = Def.task {
+  val root = (ThisBuild / baseDirectory).value.toPath
+  val handlerJars = (handler / Runtime / fullClasspathAsJars).value.map(_.data)
+  val testJar = (handler / Test / packageBin).value
+  val contractJar = (`adapter-api` / Compile / packageBin).value
+  val sourceRoots = (handler / Compile / unmanagedSourceDirectories).value.filter(_.isDirectory)
+  // The three variants live at one git commit, so each gets a commit of its own: the SHA-1 of its jars.
+  val commit = Hash.toHex(Hash((handlerJars :+ testJar).flatMap(jar => Hash(jar)).toArray))
+  val sources = sourceRoots.flatMap(folder => Seq("--source-root", root.relativize(folder.toPath).toString))
+  Seq("--commit", commit, "--pull-request", pullRequest.toString, "--test-jar", testJar.toString) ++ sources ++
+    Seq("--class-path", (handlerJars :+ contractJar).mkString(java.io.File.pathSeparator))
+}
 
 lazy val tool = project
   .dependsOn(protocol, recording)
@@ -74,18 +117,40 @@ lazy val tool = project
     )
   )
 
-lazy val sampleHandler = scalaModule ++ Seq(libraryDependencies ++= Seq(circeCore, circeGeneric, circeParser))
+lazy val sampleHandler = scalaModule ++ Seq(libraryDependencies ++= Seq(circeCore, circeParser))
 
 lazy val `sample-handler-v1` = project.dependsOn(`adapter-api` % Provided).settings(sampleHandler)
 lazy val `sample-handler-v2` = project.dependsOn(`adapter-api` % Provided).settings(sampleHandler)
-lazy val `sample-handler-v2-approved` = project.dependsOn(`adapter-api` % Provided).settings(sampleHandler)
+
+// The code of v2 with other rules: it compiles v2's sources, all but the rules file, next to a rules file of its own.
+lazy val `sample-handler-v2-approved` = project
+  .dependsOn(`adapter-api` % Provided)
+  .settings(
+    sampleHandler,
+    Compile / unmanagedSourceDirectories += (`sample-handler-v2` / Compile / scalaSource).value,
+    Compile / unmanagedResourceDirectories += (`sample-handler-v2` / Compile / resourceDirectory).value,
+    Compile / unmanagedSources / excludeFilter := {
+      val rulesOfV2 = (`sample-handler-v2` / Compile / scalaSource).value.toPath.resolve(
+        "com/example/allocation/AllocateOrderRules.scala"
+      )
+      HiddenFileFilter || new SimpleFileFilter(_.toPath == rulesOfV2)
+    }
+  )
 
 lazy val `mock-data` = project
-  .dependsOn(`sample-handler-v1`, recording)
+  .dependsOn(`sample-handler-v1`, recording, `adapter-api` % Test)
   .settings(
     scalaModule,
     libraryDependencies ++= (mysql +: hadoopForParquetWriter) ++
-      (testcontainers ++ mysqlContainer ++ minioContainer).map(_ % Test)
+      (testcontainers ++ mysqlContainer ++ minioContainer).map(_ % Test),
+    // The loader runs in a JVM of its own, small enough to show that its memory does not grow with an hour, and
+    // from the repository root, so a relative --planted path lands where the caller expects.
+    run / fork := true,
+    run / javaOptions += "-Xmx768m",
+    run / baseDirectory := (ThisBuild / baseDirectory).value,
+    // One test holds the oracle's triggers against v2 itself. v2 shares its class names with v1, so it cannot be on
+    // the class path and is loaded from its folder.
+    Test / javaOptions += s"-Dreplay.sampleHandlerV2=${(`sample-handler-v2` / Compile / products).value.head}"
   )
 
 lazy val JacocoAgent = config("jacocoAgent").hide

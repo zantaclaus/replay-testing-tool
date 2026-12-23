@@ -1,0 +1,21 @@
+.summary {
+  flex: 4 1 320px;
+  max-width: 400px;
+  position: sticky;
+  top: var(--space-6);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 14px 12px;
+}
+
+.commit {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.rule {
+  border-top: 1px dashed var(--color-line);
+}

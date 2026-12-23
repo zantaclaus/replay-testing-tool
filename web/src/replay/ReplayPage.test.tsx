@@ -1,0 +1,274 @@
+import { screen, within } from '@testing-library/react';
+import { answer, fakeApi, replayRoutes, sampleRoutes } from '../test/fakeApi';
+import { renderApp } from '../test/renderApp';
+
+const card = async (name: string) => within(await screen.findByRole('region', { name }));
+const list = (name: string) => within(screen.getByRole('list', { name }));
+
+function open(name: string, tab = 'overview', changes: Record<string, unknown> = {}) {
+  const { id, routes } = replayRoutes(name);
+  const api = fakeApi({ ...routes, ...changes });
+  return { id, api, ...renderApp(`/replays/${id}/${tab}`) };
+}
+
+it('says the replay is loading until the tool answers', () => {
+  open('done-ready');
+
+  expect(screen.getByRole('status', { name: 'Loading the replay' })).toBeVisible();
+});
+
+it('says so when the replay is not known', async () => {
+  const id = '00000000-0000-4000-8000-000000000000';
+  fakeApi({ ...sampleRoutes(), [`GET /replays/${id}`]: answer(404, { error: 'unknown replay' }) });
+
+  renderApp(`/replays/${id}/overview`);
+
+  expect(await screen.findByText('There is no such replay.')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Replay 00000000' })).toBeVisible();
+});
+
+it('a tab the page does not have is not found', async () => {
+  const { id, routes } = replayRoutes('done-ready');
+  fakeApi(routes);
+
+  renderApp(`/replays/${id}/latency`);
+
+  expect(await screen.findByRole('heading', { name: 'No such page' })).toBeVisible();
+});
+
+it('a queued replay shows its place in the queue and its hours waiting', async () => {
+  open('queued');
+
+  expect(await screen.findByRole('heading', { name: 'Waiting for a free worker' })).toBeVisible();
+  expect(
+    screen.getByText('Position 3 in the queue: 2 replays are ahead of this one.'),
+  ).toBeVisible();
+  expect(list('Queue').getAllByRole('listitem')).toHaveLength(3);
+  expect(
+    within(list('Steps').getAllByRole('listitem')[0] as HTMLElement).getByText('Position 3'),
+  ).toBeVisible();
+  expect(screen.getByRole('img', { name: '3 hours: 3 queued' })).toBeVisible();
+  expect(screen.queryByRole('navigation', { name: 'Report' })).not.toBeInTheDocument();
+});
+
+it('a running replay shows hours ended, runs done and the verdicts so far', async () => {
+  open('running');
+
+  const progress = await card('Progress');
+  expect(await progress.findByText('82,527')).toBeVisible();
+  expect(progress.getByRole('progressbar', { name: 'Hours ended' })).toHaveAttribute(
+    'aria-valuenow',
+    '25',
+  );
+  expect(progress.getByText('2 running, 1 queued')).toBeVisible();
+  expect(
+    progress.getByText('The total is known once every hour has counted its runs: 2 of 4 have.'),
+  ).toBeVisible();
+  expect(progress.getByText('41,180')).toBeVisible();
+  expect(progress.getByText('98.92%')).toBeVisible();
+  expect(screen.getByText(/^Live\. Updates every 3 s, last at \d\d:\d\d:\d\d\.$/)).toBeVisible();
+});
+
+it('a running replay lists the hours in progress with their runs and attempt', async () => {
+  open('running');
+
+  const [counted, counting] = (await card('Hours in progress')).getAllByRole('row').slice(1);
+  expect(counted).toHaveTextContent('8 Dec 01:00');
+  expect(counted).toHaveTextContent('31,200 of 50,140 runs');
+  expect(counting).toHaveTextContent('9,700 (total not counted yet)');
+  expect(
+    within(counted as HTMLElement).getByRole('progressbar', { name: 'Runs done of 8 Dec 01:00' }),
+  ).toHaveAttribute('aria-valuenow', '62');
+});
+
+it('Stop asks first, and Keep running leaves the replay alone', async () => {
+  const { api, user } = open('running');
+
+  await user.click(await screen.findByRole('button', { name: 'Stop' }));
+  const confirm = within(screen.getByRole('alertdialog', { name: 'Stop this replay?' }));
+  expect(confirm.getByText(/This cannot be undone\./)).toBeVisible();
+  expect(confirm.getByRole('button', { name: 'Keep running' })).toHaveFocus();
+  await user.click(confirm.getByRole('button', { name: 'Keep running' }));
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(api.sent.filter((request) => request.method === 'POST')).toEqual([]);
+});
+
+it('Escape closes the question without stopping', async () => {
+  const { api, user } = open('running');
+
+  await user.click(await screen.findByRole('button', { name: 'Stop' }));
+  await user.keyboard('{Escape}');
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(api.sent.filter((request) => request.method === 'POST')).toEqual([]);
+});
+
+it('Stop replay stops the replay once confirmed', async () => {
+  const { id, routes } = replayRoutes('running');
+  const api = fakeApi({
+    ...routes,
+    [`POST /replays/${id}/stop`]: answer(202, routes[`GET /replays/${id}`]),
+  });
+  const { user } = renderApp(`/replays/${id}/overview`);
+
+  await user.click(await screen.findByRole('button', { name: 'Stop' }));
+  await user.click(screen.getByRole('button', { name: 'Stop replay' }));
+
+  expect(api.sent).toContainEqual({ method: 'POST', path: `/replays/${id}/stop`, body: undefined });
+});
+
+it('says so when the replay could not be stopped', async () => {
+  const { user } = open('running');
+
+  await user.click(await screen.findByRole('button', { name: 'Stop' }));
+  await user.click(screen.getByRole('button', { name: 'Stop replay' }));
+
+  expect(await screen.findByText(/^Could not stop the replay\./)).toBeVisible();
+});
+
+it('a replay that has ended cannot be stopped and can be replayed again with coverage on', async () => {
+  open('done-not-ready.coverage-off');
+
+  const again = await screen.findByRole('link', { name: 'Replay again' });
+  const query = new URLSearchParams(again.getAttribute('href')?.split('?')[1]);
+  expect(Object.fromEntries(query)).toMatchObject({
+    handler: 'allocate-order',
+    from: '2026120800',
+    to: '2026120802',
+    lanes: '8',
+  });
+  expect(query.has('coverage')).toBe(false);
+  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+});
+
+it('Copy link puts the address of the page on the clipboard and says so', async () => {
+  const { user } = open('done-ready');
+
+  await user.click(await screen.findByRole('button', { name: 'Copy link' }));
+
+  expect(await screen.findByRole('button', { name: 'Link copied' })).toBeVisible();
+  expect(await navigator.clipboard.readText()).toBe(window.location.href);
+});
+
+it('a replay that is ready shows every check passing and no banner', async () => {
+  open('done-ready');
+
+  expect(await screen.findByRole('heading', { name: 'Ready to sign off' })).toBeVisible();
+  expect(screen.getByText('All 5 checks pass.')).toBeVisible();
+  expect(list('Sign-off checks').getAllByRole('listitem')).toHaveLength(5);
+  expect(screen.getByRole('heading', { name: '100% Match' })).toBeVisible();
+  expect(screen.queryByText(/^Partial report/)).not.toBeInTheDocument();
+});
+
+it('a replay that is not ready shows each check with its threshold and what it got', async () => {
+  open('done-not-ready.coverage-off');
+
+  expect(await screen.findByRole('heading', { name: 'Not ready to sign off' })).toBeVisible();
+  const [everyHour, errorShare, fullDays] = list('Sign-off checks').getAllByRole('listitem');
+  expect(everyHour).toHaveTextContent('Every hour finished');
+  expect(everyHour).toHaveTextContent('2 of 3 finished');
+  expect(errorShare).toHaveTextContent('Error share at most 1%');
+  expect(errorShare).toHaveTextContent('0.013%');
+  expect(fullDays).toHaveTextContent('At least 3 full days replayed');
+  expect(screen.getByText('Partial report: 1 of 3 hours failed')).toBeVisible();
+});
+
+it('the overview shows the Match share and the runs of each other verdict', async () => {
+  open('done-not-ready.coverage-off');
+
+  const verdicts = await card('98.90% Match');
+  expect(verdicts.getByText(/of 79,841 runs$/)).toHaveTextContent('78,970 of 79,841 runs');
+  expect(verdicts.getByText('871 runs are not a Match')).toBeVisible();
+  expect(verdicts.getByText(/96 runs · 0\.12% · 3 groups/)).toBeVisible();
+  expect(verdicts.getByText(/623 runs · 0\.78% · 1 group/)).toBeVisible();
+});
+
+it('a check leads to the tab that explains it', async () => {
+  const { id, user, address } = open('done-not-ready.coverage-off');
+
+  await user.click(await screen.findByRole('link', { name: /Coverage measured/ }));
+
+  expect(address()).toBe(`/replays/${id}/coverage`);
+  expect(await screen.findByRole('heading', { name: 'Coverage off' })).toBeVisible();
+});
+
+it('the overview charts the runs that are not a Match per hour', async () => {
+  open('done-not-ready.coverage-off');
+
+  expect(await screen.findByRole('heading', { name: 'Not a Match per hour' })).toBeVisible();
+  expect(
+    screen.getByRole('img', {
+      name: 'Runs that are not a Match per hour: at most 447 runs in one hour.',
+    }),
+  ).toBeVisible();
+});
+
+it('a replay with coverage off offers to replay again with coverage', async () => {
+  open('done-not-ready.coverage-off');
+
+  const coverage = await card('Coverage');
+  expect(await coverage.findByText('Off')).toBeVisible();
+  expect(coverage.getByRole('link', { name: 'Replay again with coverage' })).toBeVisible();
+});
+
+it('the overview sums up measured coverage and names the files with gaps', async () => {
+  open('done-ready');
+
+  const coverage = await card('Coverage');
+  expect(await coverage.findByText('97.76%')).toBeVisible();
+  expect(coverage.getByText('LineAllocator.scala')).toBeVisible();
+});
+
+it('a failed replay names its failure above a report without runs', async () => {
+  open('failed');
+
+  expect(await screen.findByText('Replay failed: no hour finished')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'No runs replayed' })).toBeVisible();
+  expect(screen.getByText('Warning: not every hour finished with coverage data.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'See the hours' })).toBeVisible();
+});
+
+it('a failed replay without a report shows how far its hours got', async () => {
+  const { id, routes } = replayRoutes('failed');
+  const { replay, hours } = routes[`GET /replays/${id}`] as { replay: object; hours: unknown };
+  fakeApi({
+    ...routes,
+    [`GET /replays/${id}`]: { replay: { ...replay, failure: 'finalize failed' }, hours },
+  });
+
+  renderApp(`/replays/${id}/overview`);
+
+  expect(await screen.findByText('Replay failed: finalize failed')).toBeVisible();
+  expect(screen.getByRole('img', { name: '2 hours: 2 failed' })).toBeVisible();
+  expect(screen.queryByRole('navigation', { name: 'Report' })).not.toBeInTheDocument();
+});
+
+it('a stopped replay says how far it got and reports the hours that finished', async () => {
+  open('stopped');
+
+  expect(await screen.findByText('Stopped: 1 of 3 hours finished')).toBeVisible();
+  expect(
+    screen.getByText('The report speaks for the hours that finished before Stop.'),
+  ).toBeVisible();
+  expect((await card('Coverage')).getByText('Not measured')).toBeVisible();
+});
+
+it('the tabs carry what each holds, and the open one is marked', async () => {
+  open('done-not-ready.coverage-off', 'rules');
+
+  const tabs = within(await screen.findByRole('navigation', { name: 'Report' }));
+  expect(tabs.getByRole('link', { name: /^Rules/ })).toHaveAttribute('aria-current', 'page');
+  expect(tabs.getByRole('link', { name: 'Not a Match 6' })).not.toHaveAttribute('aria-current');
+  expect(tabs.getByRole('link', { name: 'Coverage Off' })).toBeVisible();
+  expect(tabs.getByRole('link', { name: 'Hours 1 failed' })).toBeVisible();
+});
+
+it('a tab opens at an address of its own', async () => {
+  const { id, user, address } = open('done-not-ready.coverage-off');
+
+  await user.click(await screen.findByRole('link', { name: 'Hours 1 failed' }));
+
+  expect(address()).toBe(`/replays/${id}/hours`);
+  expect(await screen.findByRole('heading', { name: 'Every hour' })).toBeVisible();
+});

@@ -1,0 +1,31 @@
+import react from '@vitejs/plugin-react';
+import type { ProxyOptions } from 'vite';
+import { defineConfig } from 'vitest/config';
+import { mockApi } from './mock/mockApi.ts';
+
+const tool = process.env.TOOL_URL ?? 'http://localhost:8081';
+const apiPaths = ['/replays', '/images', '/pull-tests', '/service'];
+
+// Pages and API share paths: a browser navigation asks for text/html and gets the page,
+// the API client asks for application/json and reaches the tool.
+const toTool: ProxyOptions = {
+  target: tool,
+  bypass: (request) => (request.headers.accept?.includes('text/html') ? '/index.html' : undefined),
+};
+
+export default defineConfig({
+  plugins: [react(), ...(process.env.MOCK_API ? [mockApi(apiPaths)] : [])],
+  server: {
+    proxy: Object.fromEntries(apiPaths.map((path) => [path, toTool])),
+    fs: { allow: ['..'] },
+  },
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: ['src/test/setup.ts'],
+    css: { modules: { classNameStrategy: 'non-scoped' } },
+    restoreMocks: true,
+    unstubGlobals: true,
+    unstubEnvs: true,
+  },
+});

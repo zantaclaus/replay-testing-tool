@@ -1,0 +1,11 @@
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  align-items: flex-start;
+}
+
+.settings {
+  flex: 7 1 560px;
+  overflow: visible;
+}

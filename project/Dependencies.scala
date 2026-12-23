@@ -24,6 +24,7 @@ object Dependencies {
     val mysql = "26.10.0"
     val parquet = "1.18.2"
     val postgresql = "42.7.15"
+    val slf4j = "1.7.36"
     val testcontainers = "2.0.5"
     val testcontainersScala = "0.44.1"
     val woodstox = "5.4.0"
@@ -60,6 +61,10 @@ object Dependencies {
     "com.fasterxml.woodstox" % "woodstox-core" % V.woodstox,
     "org.apache.commons" % "commons-collections4" % V.commonsCollections
   )
+
+  // The replay JVM logs nothing: what parquet and the AWS SDK would log goes nowhere, and SLF4J prints no notice about
+  // a missing binding. The version is that of the slf4j-api those libraries bring.
+  val slf4jNop = "org.slf4j" % "slf4j-nop" % V.slf4j
 
   val commonsCompress = "org.apache.commons" % "commons-compress" % V.commonsCompress
   val mysql = "com.mysql" % "mysql-connector-j" % V.mysql

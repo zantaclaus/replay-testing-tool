@@ -1,0 +1,126 @@
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 64px repeat(24, minmax(0, 1fr));
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.ticks,
+.day {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.day {
+  font-size: 13px;
+}
+
+.cell {
+  position: relative;
+  height: 32px;
+  border-radius: var(--radius-small);
+  overflow: hidden;
+  display: flex;
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    background-color var(--duration-base) var(--ease-out);
+}
+
+.cell:hover {
+  transform: scale(1.08);
+}
+
+.queued {
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-field-line);
+}
+
+.running {
+  background: #e6f8fc;
+  box-shadow: inset 0 0 0 2px var(--tone-info-fill);
+  animation: breathe 1.6s ease-in-out infinite alternate;
+}
+
+.finished {
+  background: #454f5b;
+}
+
+.failed {
+  background: var(--tone-red-fill);
+}
+
+.stopped {
+  background: var(--tone-warn-tint);
+  box-shadow: inset 0 0 0 1px var(--tone-warn-fill);
+}
+
+.done {
+  background: rgba(0, 150, 191, 0.32);
+  transition: width 600ms var(--ease-out);
+}
+
+.attempts {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.running .attempts,
+.queued .attempts,
+.stopped .attempts {
+  color: var(--color-text);
+}
+
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.key {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  animation: none;
+}
+
+@keyframes breathe {
+  from {
+    box-shadow: inset 0 0 0 2px var(--tone-info-fill);
+  }
+  to {
+    box-shadow:
+      inset 0 0 0 2px var(--tone-info-fill),
+      0 0 0 4px var(--tone-info-tint);
+  }
+}

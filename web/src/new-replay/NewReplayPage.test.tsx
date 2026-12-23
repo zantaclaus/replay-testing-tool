@@ -1,0 +1,208 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { sample } from '../test/contract';
+import { answer, fakeApi, sampleRoutes } from '../test/fakeApi';
+import { renderApp } from '../test/renderApp';
+
+const PR_128_PIN =
+  '7d3c0e5a9b1f4c2d8e6a0b3f5c7d9e1a2b4c6d80@sha256:b7e2d9c4a1f6e3b8d5c0a7f2e9b4d1c6a3f8e5b0d7c2a9f4e1b6d3c8a5f0e7b2';
+const STARTED = '3f9c2a71-6b1d-4e0a-9c57-2d8e4f6a1b03';
+const ONE_DAY = '/replays/new?from=2026120800&to=2026120823';
+
+const summary = () => within(screen.getByRole('region', { name: 'Summary' }));
+const startButton = () => screen.getByRole('button', { name: 'Start replay' });
+const imageField = () => screen.getByRole('textbox', { name: 'Commit, PR tag or pin' });
+const handlerField = () => screen.getByRole('combobox', { name: 'Handler' });
+const pickPr128 = async () => screen.findByRole('button', { name: /PR-128/ });
+
+it('opens with coverage on, Start off, and the first missing thing named', async () => {
+  fakeApi();
+
+  renderApp('/replays/new');
+
+  expect(screen.getByRole('heading', { name: 'New replay' })).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: /Measure coverage/ })).toBeChecked();
+  expect(startButton()).toBeDisabled();
+  expect(summary().getByText('Type a commit or pick an image.')).toBeVisible();
+  expect(handlerField()).toBeDisabled();
+  expect(await pickPr128()).toHaveAttribute('aria-pressed', 'false');
+});
+
+it('finds a picked pull request image and offers its handlers', async () => {
+  fakeApi();
+  const { user } = renderApp('/replays/new');
+
+  await user.click(await pickPr128());
+
+  expect(await screen.findByText('Image of 7d3c0e5a found, 2 handlers.')).toBeVisible();
+  expect(imageField()).toHaveValue('PR-128');
+  expect(within(handlerField()).getAllByRole('option', { hidden: true })).toHaveLength(3);
+  expect(summary().getByText('Pick a handler.')).toBeVisible();
+});
+
+it('starts a replay of the pinned image over the hours picked, then opens it', async () => {
+  const { sent } = fakeApi({
+    ...sampleRoutes(),
+    'POST /replays': answer(202, sample('replays.start.response')),
+  });
+  const { user, address } = renderApp(ONE_DAY);
+
+  await user.click(await pickPr128());
+  await screen.findByText('Image of 7d3c0e5a found, 2 handlers.');
+  await user.selectOptions(handlerField(), 'release-order');
+  await user.type(screen.getByRole('spinbutton', { name: 'Lanes' }), '4');
+  expect(summary().getByText('8 Dec 00:00 - 9 Dec 00:00')).toBeVisible();
+  expect(summary().getByText('24 hours, Asia/Bangkok')).toBeVisible();
+  await user.click(startButton());
+
+  await waitFor(() => {
+    expect(address()).toBe(`/replays/${STARTED}/overview`);
+  });
+  expect(sent).toContainEqual({
+    method: 'POST',
+    path: '/replays',
+    body: {
+      image: PR_128_PIN,
+      handler: 'release-order',
+      from: '2026120800',
+      to: '2026120823',
+      lanes: 4,
+      coverage: true,
+    },
+  });
+});
+
+it('sends coverage off when "Measure coverage" is unticked, and leaves lanes to the instance', async () => {
+  const { sent } = fakeApi({
+    ...sampleRoutes(),
+    'POST /replays': answer(202, sample('replays.start.response')),
+  });
+  const { user } = renderApp(`${ONE_DAY}&image=PR-128&handler=allocate-order`);
+  await screen.findByText('Image of 7d3c0e5a found, 2 handlers.');
+
+  await user.click(screen.getByRole('checkbox', { name: /Measure coverage/ }));
+  expect(summary().getByText('Off, cannot be signed off')).toBeVisible();
+  await user.click(startButton());
+
+  await waitFor(() => {
+    expect(sent.find((request) => request.method === 'POST')?.body).toEqual({
+      image: PR_128_PIN,
+      handler: 'allocate-order',
+      from: '2026120800',
+      to: '2026120823',
+      coverage: false,
+    });
+  });
+});
+
+it('refuses a typed reference that is not one without asking the tool', async () => {
+  const { sent } = fakeApi();
+  const { user } = renderApp('/replays/new');
+
+  await user.type(imageField(), 'main');
+
+  expect(imageField()).toBeInvalid();
+  expect(imageField()).toHaveAccessibleDescription(
+    'An image is a commit of 8 to 40 hex characters, a PR-<n> tag or a pin.',
+  );
+  expect(sent.filter((request) => request.path.startsWith('/images/'))).toEqual([]);
+});
+
+it('says so when the registry has no image for a typed commit', async () => {
+  fakeApi({ ...sampleRoutes(), 'GET /images/0123abcd': answer(404, { error: 'unknown image' }) });
+  const { user } = renderApp('/replays/new');
+
+  await user.type(imageField(), '0123abcd');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The registry has no image for this reference.',
+  );
+  expect(startButton()).toBeDisabled();
+  expect(summary().getByText('Waiting for the image.')).toBeVisible();
+});
+
+it('lets a commit be typed when the pull request images cannot be listed', async () => {
+  fakeApi({
+    ...sampleRoutes(),
+    'GET /images': answer(502, { error: 'registry failed' }),
+    'GET /images/81c4a9d2': sample('image'),
+  });
+  const { user } = renderApp('/replays/new');
+
+  expect(await screen.findByText(/pull request images could not be listed/)).toBeVisible();
+  await user.type(imageField(), '81c4a9d2');
+
+  expect(await screen.findByText('Image of 81c4a9d2 found, 2 handlers.')).toBeVisible();
+});
+
+it('refuses hours that end before they start', async () => {
+  fakeApi();
+
+  renderApp('/replays/new?image=PR-128&handler=allocate-order&from=2026120805&to=2026120802');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The end must be after the start.');
+  expect(screen.getByLabelText('End date')).toBeInvalid();
+  expect(startButton()).toBeDisabled();
+});
+
+it('refuses lanes outside 1 to 64', async () => {
+  fakeApi();
+  const { user } = renderApp(`${ONE_DAY}&image=PR-128&handler=allocate-order`);
+  await screen.findByText('Image of 7d3c0e5a found, 2 handlers.');
+  expect(startButton()).toBeEnabled();
+
+  await user.type(screen.getByRole('spinbutton', { name: 'Lanes' }), '65');
+
+  expect(screen.getByRole('spinbutton', { name: 'Lanes' })).toHaveAccessibleDescription(
+    'Lanes must be a whole number from 1 to 64.',
+  );
+  expect(startButton()).toBeDisabled();
+});
+
+it('is filled from the replay it repeats on "Replay again"', async () => {
+  const again = '3f9c2a71-6b1d-4e0a-9c57-2d8e4f6a1b03';
+  const commit = '7d3c0e5a9b1f4c2d8e6a0b3f5c7d9e1a2b4c6d80';
+  fakeApi({ ...sampleRoutes(), [`GET /images/${commit}`]: sample('images.latest') });
+
+  renderApp(
+    `/replays/new?image=${commit}&handler=release-order&from=2026120800&to=2026120802&lanes=8&again=${again}`,
+  );
+
+  expect(screen.getByRole('heading', { name: 'Replay again' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'release-order on 7d3c0e5a' })).toHaveAttribute(
+    'href',
+    `/replays/${again}/overview`,
+  );
+  expect(await screen.findByText('Image of 7d3c0e5a found, 2 handlers.')).toBeVisible();
+  expect(handlerField()).toHaveValue('release-order');
+  expect(screen.getByText('Kept')).toBeVisible();
+  expect(screen.getByLabelText('Start date')).toHaveValue('2026-12-08');
+  expect(screen.getByLabelText('End hour')).toHaveValue('3');
+  expect(screen.getByRole('spinbutton', { name: 'Lanes' })).toHaveValue(8);
+  expect(screen.getByRole('checkbox', { name: /Measure coverage/ })).toBeChecked();
+  expect(summary().getByText('Ready. It joins the queue when you start it.')).toBeVisible();
+});
+
+it('shows the commit of the earlier replay when "Replay again" moves to another image', async () => {
+  fakeApi();
+  const { user } = renderApp(
+    '/replays/new?image=81c4a9d2e07b5f3a6c1d9e4b2a7f0c8d5e3b1a69&handler=allocate-order&again=d4e8f1a3-2b5c-4d6e-8f70-1a2b3c4d5e6f',
+  );
+
+  await user.click(await pickPr128());
+
+  expect(await summary().findByText('was 81c4a9d2')).toBeVisible();
+});
+
+it('says why when the tool refuses to start the replay, and can be tried again', async () => {
+  fakeApi({ ...sampleRoutes(), 'POST /replays': answer(502, { error: 'registry failed' }) });
+  const { user, address } = renderApp(`${ONE_DAY}&image=PR-128&handler=allocate-order`);
+  await screen.findByText('Image of 7d3c0e5a found, 2 handlers.');
+
+  await user.click(startButton());
+
+  expect(await summary().findByRole('alert')).toHaveTextContent(
+    'The image registry did not answer the tool.',
+  );
+  expect(startButton()).toBeEnabled();
+  expect(address()).toContain('/replays/new');
+});

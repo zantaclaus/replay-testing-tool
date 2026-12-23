@@ -1,0 +1,73 @@
+:root {
+  --font-sans: 'Public Sans', Inter, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --color-page: #f9fafb;
+  --color-surface: #ffffff;
+  --color-text: #1c252e;
+  --color-text-muted: #637381;
+  --color-text-faint: #919eab;
+  --color-line: rgba(145, 158, 171, 0.3);
+  --color-line-soft: rgba(145, 158, 171, 0.12);
+  --color-field-line: #848f9b;
+  --color-table-head: #f4f6f8;
+  --color-hover: rgba(145, 158, 171, 0.08);
+  --color-active: rgba(145, 158, 171, 0.16);
+
+  --accent-fill: #020617;
+  --accent-text: #020617;
+  --accent-soft: rgba(2, 6, 23, 0.08);
+  --accent-tint: rgba(2, 6, 23, 0.16);
+  --accent-light: #cbd5e1;
+
+  --tone-grey-tint: rgba(145, 158, 171, 0.16);
+  --tone-grey-text: #454f5b;
+  --tone-grey-fill: #919eab;
+  --tone-green-tint: rgba(0, 167, 111, 0.16);
+  --tone-green-text: #006045;
+  --tone-green-fill: #009966;
+  --tone-info-tint: rgba(0, 184, 217, 0.16);
+  --tone-info-text: #005f5a;
+  --tone-info-fill: #009689;
+  --tone-warn-tint: rgba(255, 171, 0, 0.16);
+  --tone-warn-text: #973c00;
+  --tone-warn-fill: #e17100;
+  --tone-red-tint: rgba(255, 86, 48, 0.16);
+  --tone-red-text: #c10007;
+  --tone-red-fill: #fb2c36;
+  --tone-purple-tint: rgba(142, 51, 255, 0.16);
+  --tone-purple-text: #7008e7;
+  --tone-purple-fill: #8e51ff;
+
+  --verdict-match: #009966;
+  --verdict-expected-mismatch: #8e51ff;
+  --verdict-mismatch: #fb2c36;
+  --verdict-could-not-replay: #e17100;
+
+  --radius-small: 6px;
+  --radius-medium: 8px;
+  --radius-large: 12px;
+  --radius-card: 16px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 0 2px 0 rgba(145, 158, 171, 0.2), 0 12px 24px -4px rgba(145, 158, 171, 0.12);
+  --shadow-popover:
+    0 0 2px 0 rgba(145, 158, 171, 0.24), -20px 20px 40px -4px rgba(145, 158, 171, 0.24);
+  --shadow-key: 0 1px 2px rgba(145, 158, 171, 0.32);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-10: 40px;
+
+  --sidebar-width: 280px;
+  --topbar-height: 72px;
+  --page-width: 1200px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 120ms;
+  --duration-base: 220ms;
+}

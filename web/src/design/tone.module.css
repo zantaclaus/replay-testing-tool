@@ -1,0 +1,35 @@
+.grey {
+  --tint: var(--tone-grey-tint);
+  --ink: var(--tone-grey-text);
+  --fill: var(--tone-grey-fill);
+}
+
+.green {
+  --tint: var(--tone-green-tint);
+  --ink: var(--tone-green-text);
+  --fill: var(--tone-green-fill);
+}
+
+.info {
+  --tint: var(--tone-info-tint);
+  --ink: var(--tone-info-text);
+  --fill: var(--tone-info-fill);
+}
+
+.warn {
+  --tint: var(--tone-warn-tint);
+  --ink: var(--tone-warn-text);
+  --fill: var(--tone-warn-fill);
+}
+
+.red {
+  --tint: var(--tone-red-tint);
+  --ink: var(--tone-red-text);
+  --fill: var(--tone-red-fill);
+}
+
+.purple {
+  --tint: var(--tone-purple-tint);
+  --ink: var(--tone-purple-text);
+  --fill: var(--tone-purple-fill);
+}

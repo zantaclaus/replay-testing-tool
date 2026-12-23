@@ -57,9 +57,9 @@ Inputs, requests, answers and outputs cross the boundary as JSON text, in the sh
 
 ## The sample adapter
 
-The adapter of the sample handler `allocate-order` (v2). The handler takes three clients in its constructor,
-`InventoryClient.lookup`, `QuotaClient.reserve` and `PricingClient.quote`, each a trait with one method, and has circe
-codecs for its own types.
+The adapter of the sample handler `allocate-order` (v2), as it stands in `sample-handler-v2`. The handler takes four
+clients in its constructor, `InventoryClient.lookup`, `QuotaClient.reserve`, `PricingClient.quote` and
+`FraudClient.screen`, each a trait with one method, and has circe codecs for its own types.
 
 ```scala
 package com.example.allocation
@@ -73,7 +73,7 @@ final class AllocateOrderReplay extends ReplayAdapter[Order]:
 
   def handler: String = "allocate-order"
 
-  def states: java.util.Set[String] = java.util.Set.of("ALLOCATED", "PARTIALLY_ALLOCATED", "REJECTED")
+  def states: java.util.Set[String] = java.util.Set.of("ALLOCATED", "PARTIALLY_ALLOCATED", "BACKORDERED", "REJECTED")
 
   def input(recordedInput: String): Order = decode[Order](recordedInput).toTry.get
 
@@ -82,13 +82,26 @@ final class AllocateOrderReplay extends ReplayAdapter[Order]:
       decode[B](calls.answer(service, operation, request.asJson.noSpaces)).toTry.get
 
     AllocateOrderHandler(
-      inventory = request => recorded("inventory", "lookup")(request),
-      quota = request => recorded("quota", "reserve")(request),
-      pricing = request => recorded("pricing", "quote")(request)
+      inventory = recorded("inventory", "lookup")(_),
+      quota = recorded("quota", "reserve")(_),
+      pricing = recorded("pricing", "quote")(_),
+      fraud = recorded("fraud", "screen")(_)
     ).handle(order).asJson.noSpaces
 
-  override def rules: java.util.List[Rule] = java.util.List.of(
-    Rule.ignore("call:*.*:request/traceId").approved("a trace id is generated per run"),
+  override def rules: java.util.List[Rule] = AllocateOrderRules.all
+```
+
+its rules, in a file of their own next to it:
+
+```scala
+package com.example.allocation
+
+import replay.adapter.Rule
+
+object AllocateOrderRules:
+
+  val all: java.util.List[Rule] = java.util.List.of(
+    Rule.ignore("call:*.*:request/traceId").approved("a trace id is generated per call"),
     Rule.expected("state:/lines/*/warehouse").approved("v2 renames warehouse to warehouseId"),
     Rule.expected("state:/lines/*/warehouseId").approved("v2 renames warehouse to warehouseId"),
     Rule.expected("state:/lines/*/total").proposed("v2 rounds half-even, waiting for finance")
@@ -102,7 +115,9 @@ com.example.allocation.AllocateOrderReplay
 ```
 
 Four members are required. `rules` is optional and used here. `taskTypes` (the task type `allocate-order`) and
-`coverage` (`com.example.allocation.*` without this class) are defaulted and not written.
+`coverage` (`com.example.allocation.*` without this class) are defaulted and not written. The image's second handler,
+`release-order`, lives in the package `com.example.release` with an adapter of its own, so each handler's default
+coverage scope is its own code.
 
 ## What the tool does with an adapter
 
@@ -200,8 +215,8 @@ Exception messages, causes and stack traces are never read. What the handler pri
 
 The requirement (section 5) asks for eight outcomes. Each one decided a part of the shape.
 
-1. **Onboarding is small.** One class with four required members and one registration line. The sample adapter is 18
-   lines of code after its imports. Nothing is generated and no build plugin is needed.
+1. **Onboarding is small.** One class with four required members and one registration line. The sample adapter is 14
+   lines of code after its imports, and its rules are one line each. Nothing is generated and no build plugin is needed.
 2. **The tool can replay a run.** `input` and `replay` are the two steps of a replay. They are separate methods so that
    the tool knows which step failed: a throw from `input` is `bad input`, a replay error; a throw from `replay` is a
    `new-path error`, a Mismatch. Nobody has to remember to throw a special exception for malformed input.
@@ -302,21 +317,61 @@ adapter is unit-tested by passing a lambda.
 4. **Start with no rules.** Replay, read the Not a Match tab, and add a rule for each difference that is known and
    agreed: `proposed` first, to see in the Rules tab how many runs it would explain, then `approved`.
 
-5. **Build the image in CI.** After the build has made the jars, run the tool's `image-build` step with the class path
-   in order, the test jars, the source roots, the commit and the pull request number. It checks the adapters (see
-   "Image build" above) and pushes the image under the commit and under `PR-<n>`. The command line is in `README.md`.
+5. **Build the image in CI.** After the build has made the jars, run the tool's `image-build` command from the
+   repository root. It checks the adapters (see "Image build" above), builds the image and pushes it under the commit
+   and under `PR-<n>`, with plain registry HTTP and no Docker daemon.
+
+   ```
+   java -cp <image-build class path> replay.imagebuild.Main \
+     --commit "$(git rev-parse HEAD)" \
+     --built-at "$(git show -s --format=%cI HEAD)" \
+     --class-path "$RUNTIME_CLASS_PATH" \
+     --test-jar target/orders-tests.jar \
+     --source-root src/main/scala \
+     --registry https://registry.example.com \
+     --repository replay/orders \
+     --pull-request "$PR_NUMBER"
+   ```
+
+   | Option | |
+   |---|---|
+   | `--commit` | the 40 hex characters of the commit; always pushed as a tag |
+   | `--class-path` | the handler's jars in loading order, separated like any Java class path. Jars only, each with a file name of its own |
+   | `--test-jar` | a jar the image holds but no replay loads or measures; may be repeated. It may also be on `--class-path` |
+   | `--source-root` | a folder of sources, relative to the working directory; may be repeated. The Coverage tab shows a file from the first root that has it |
+   | `--registry`, `--repository` | where to push |
+   | `--pull-request` | optional; also pushes `PR-<n>`, which the New replay page lists |
+   | `--built-at` | optional; the time the image says it was built at. Default: now |
+
+   - **The contract jar.** Put `replay-adapter-api` on `--class-path` if the build has it at hand: the image then
+     records the version the handler was compiled against. Without it, the image records the version of the
+     `image-build` in use. Either way the jar itself is left out of the image.
+   - **The same build gives the same image.** Layers are written without times or owners, so the sources and jars
+     layers of an unchanged build have the same digest every time. The first layer holds the build time: pass the
+     commit's time as `--built-at`, as above, and a re-run of the same commit pushes the same image digest; leave it
+     out and each run pushes a new image under the same commit tag, which replays already started do not follow,
+     because a replay stores the digest it resolved.
+   - **Exit status.** `0` pushed; the tags and the image digest are printed. `1` not pushed: one line per thing to fix
+     on standard error, an adapter's fault as its fixed words and the class, such as
+     `no public no-argument constructor: com.example.orders.OrdersReplay`. `64` the command line is wrong.
+
+   The image is an OCI image (`application/vnd.oci.image.manifest.v1+json`) with a config
+   (`application/vnd.oci.image.config.v1+json`) and three `application/vnd.oci.image.layer.v1.tar+gzip` layers:
+   `manifest.json`, `sources/<source root>/…`, `jars/<file name>`.
 
 6. **Unit-test the adapter** in the handler repository. `RecordedCalls` has one method, so a lambda stands in for the
    recording and no test kit is needed:
 
    ```scala
    test("an order with stock, quota and a price is allocated"):
-     val adapter = AllocateOrderReplay()
      val order = adapter.input(recordedInput)
 
      val output = adapter.replay(order, (service, operation, _) => recordedAnswers(s"$service.$operation"))
 
      assertEquals(output, recordedOutput)
    ```
+
+   `recordedInput`, `recordedAnswers` (a `Map` from `"inventory.lookup"` and the like to the answer) and
+   `recordedOutput` are JSON text copied from one recorded run; see `AllocateOrderReplaySpec` in the sample handler.
 
 7. **Replay.** Open New replay, pick the `PR-<n>` image and the handler, pick the hours.
