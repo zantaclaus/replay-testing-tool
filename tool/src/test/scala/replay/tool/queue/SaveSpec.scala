@@ -1,0 +1,254 @@
+package replay.tool.queue
+
+import cats.effect.IO
+import cats.syntax.all.*
+import doobie.implicits.*
+import doobie.postgres.implicits.*
+import io.circe.parser.decode
+import replay.domain.*
+import replay.protocol.{AttemptId, HourGroup, HourTimings}
+import replay.tool.queue.Columns.given
+
+import scala.concurrent.duration.DurationInt
+
+class SaveSpec extends QueueSuite:
+
+  private val totalDiffers = Reason(ReasonKind.Difference, "state:/lines/*/total")
+  private val traceIdIgnored =
+    Rule(RuleKind.Ignore, RulePattern.parse("call:*.*:request/traceId").get, approved = true, "generated")
+
+  private def nonMatch(row: Long, reason: Reason): NonMatchRun =
+    val differences = Differences.of(List(Difference(Path.parse("state:/lines/*/total").get, DifferenceKind.Changed)))
+    NonMatchRun(Position(file = 0, row), s"run-$row", reason, differences)
+
+  private val result = HourResult(
+    counts = VerdictCounts(matched = 7, expectedMismatch = 0, mismatch = 2, couldNotReplay = 1, replayErrors = 1),
+    groups = List(
+      HourGroup(totalDiffers, runs = 2, first = Position(file = 0, row = 3)),
+      HourGroup(Reason.badInput, runs = 1, first = Position(file = 0, row = 5))
+    ),
+    nonMatchRuns = List(nonMatch(3, totalDiffers), nonMatch(5, Reason.badInput), nonMatch(8, totalDiffers)),
+    ruleHits = RuleHits.oneRun(List(traceIdIgnored)),
+    coverage = HourCoverage.Recorded(Array[Byte](1, 2, 3))
+  )
+
+  private val anotherResult = HourResult(
+    counts = VerdictCounts(matched = 1, expectedMismatch = 0, mismatch = 0, couldNotReplay = 1, replayErrors = 1),
+    groups = List(HourGroup(Reason.timeout, runs = 1, first = Position(file = 1, row = 0))),
+    nonMatchRuns = List(NonMatchRun(Position(file = 1, row = 0), "run-late", Reason.timeout, Differences.none)),
+    ruleHits = RuleHits.none,
+    coverage = HourCoverage.Off
+  )
+
+  private val noSteps = AttemptSteps.none
+
+  private def storedGroups(attempt: AttemptId): IO[List[HourGroup]] =
+    sql"""SELECT reason_kind, reason_detail, runs, first_file, first_row
+          FROM hour_group WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour} ORDER BY seq"""
+      .query[(String, String, Long, Int, Long)]
+      .to[List]
+      .transact(transactor)
+      .map(_.map((kind, detail, runs, file, row) => HourGroup(reasonOf(kind, detail), runs, Position(file, row))))
+
+  private def storedNonMatchRuns(attempt: AttemptId): IO[List[NonMatchRun]] =
+    sql"""SELECT position_file, position_row, run_id, reason_kind, reason_detail, differences::text
+          FROM non_match_run WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour}
+          ORDER BY position_file, position_row"""
+      .query[(Int, Long, String, String, String, String)]
+      .to[List]
+      .transact(transactor)
+      .map(_.map: (file, row, runId, kind, detail, differences) =>
+        NonMatchRun(Position(file, row), runId, reasonOf(kind, detail), decode[Differences](differences).toTry.get))
+
+  private def reasonOf(kind: String, detail: String): Reason =
+    Reason(ReasonKind.values.find(_.word == kind).get, detail)
+
+  private def storedCounts(attempt: AttemptId): IO[VerdictCounts] =
+    sql"""SELECT matched, expected_mismatch, mismatch, could_not_replay, replay_errors
+          FROM replay_hour WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour}"""
+      .query[VerdictCounts]
+      .unique
+      .transact(transactor)
+
+  private def storedCoverage(attempt: AttemptId): IO[(Option[List[Byte]], Option[String])] =
+    sql"""SELECT coverage, coverage_failure
+          FROM replay_hour WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour}"""
+      .query[(Option[Array[Byte]], Option[String])]
+      .unique
+      .transact(transactor)
+      .map((data, failure) => (data.map(_.toList), failure))
+
+  test("saving an hour finishes it and stores its counts, its progress and its rule hits"):
+    val queue = queueOf()
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      saved <- queue.save(claimed.attempt, result, noSteps)
+      row <- hourRow(claimed.attempt)
+      counts <- storedCounts(claimed.attempt)
+      progress <- sql"SELECT runs_done, runs_total FROM replay_hour WHERE replay_id = ${claimed.attempt.replay}"
+        .query[(Long, Option[Long])]
+        .unique
+        .transact(transactor)
+      ruleHits <- sql"SELECT rule_hits::text FROM replay_hour WHERE replay_id = ${claimed.attempt.replay}"
+        .query[String]
+        .unique
+        .transact(transactor)
+    yield
+      assert(saved)
+      assertEquals(row, HourRow("finished", None, holder = None, attempt = 1, failedAttempts = 0, solo = false))
+      assertEquals(counts, result.counts)
+      assertEquals(progress, (10L, Some(10L)))
+      assertEquals(decode[RuleHits](ruleHits), Right(result.ruleHits))
+
+  test("saving an hour stores its groups in the order sent and its non-Match runs by position"):
+    val queue = queueOf()
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      _ <- queue.save(claimed.attempt, result, noSteps)
+      groups <- storedGroups(claimed.attempt)
+      runs <- storedNonMatchRuns(claimed.attempt)
+    yield
+      assertEquals(groups, result.groups)
+      assertEquals(runs, result.nonMatchRuns)
+
+  test("the attempt that saved the hour ends as saved, with its steps and the time the save took"):
+    val queue = queueOf()
+    val steps = AttemptSteps(Some(1200.millis), Some(0.millis), Some(HourTimings(300.millis, 40.seconds)))
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      _ <- queue.save(claimed.attempt, result, steps)
+      attempts <- attemptRows(claimed.attempt)
+      timed <- sql"""SELECT image_millis, jvm_start_millis, wait_millis, replay_millis
+                     FROM hour_attempt WHERE replay_id = ${claimed.attempt.replay}"""
+        .query[(Long, Long, Long, Long)]
+        .unique
+        .transact(transactor)
+      saveMillis <- sql"SELECT save_millis FROM hour_attempt WHERE replay_id = ${claimed.attempt.replay}"
+        .query[Option[Long]]
+        .unique
+        .transact(transactor)
+    yield
+      assertEquals(attempts.map(_.cause), List(Some("saved")))
+      assertEquals(timed, (1200L, 0L, 300L, 40000L))
+      assert(saveMillis.exists(_ >= 0), saveMillis)
+
+  test("the coverage data an hour recorded is stored as it came"):
+    val queue = queueOf()
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      _ <- queue.save(claimed.attempt, result, noSteps)
+      coverage <- storedCoverage(claimed.attempt)
+    yield assertEquals(coverage, (Some(List[Byte](1, 2, 3)), None))
+
+  test("an hour that recorded no coverage is saved with the word that says why"):
+    val queue = queueOf()
+    val withoutCoverage = result.copy(coverage = HourCoverage.NotRecorded(CoverageFailure.AgentUnreadable))
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      _ <- queue.save(claimed.attempt, withoutCoverage, noSteps)
+      coverage <- storedCoverage(claimed.attempt)
+    yield assertEquals(coverage, (None, Some("agent unreadable")))
+
+  test("an hour of a replay without coverage is saved with no coverage data and no failure"):
+    val queue = queueOf()
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      _ <- queue.save(claimed.attempt, result.copy(coverage = HourCoverage.Off), noSteps)
+      coverage <- storedCoverage(claimed.attempt)
+    yield assertEquals(coverage, (None, None))
+
+  test("an hour whose runs all match is saved with no group and no non-Match run"):
+    val queue = queueOf()
+    val allMatch = HourResult(
+      VerdictCounts.none.copy(matched = 10),
+      groups = Nil,
+      nonMatchRuns = Nil,
+      RuleHits.none,
+      HourCoverage.Off
+    )
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      saved <- queue.save(claimed.attempt, allMatch, noSteps)
+      counts <- storedCounts(claimed.attempt)
+      groups <- storedGroups(claimed.attempt)
+    yield
+      assert(saved)
+      assertEquals(counts, allMatch.counts)
+      assertEquals(groups, Nil)
+
+  test("a save from an attempt that lost its lease writes nothing"):
+    val queue = queueOf()
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      _ <- expireLease(claimed.attempt)
+      _ <- reaper.reap
+      saved <- queue.save(claimed.attempt, result, noSteps)
+      row <- hourRow(claimed.attempt)
+      counts <- storedCounts(claimed.attempt)
+      groups <- storedGroups(claimed.attempt)
+      runs <- storedNonMatchRuns(claimed.attempt)
+      attempts <- attemptRows(claimed.attempt)
+    yield
+      assert(!saved)
+      assertEquals(row.status, "queued")
+      assertEquals(counts, VerdictCounts.none)
+      assertEquals(groups, Nil)
+      assertEquals(runs, Nil)
+      assertEquals(attempts.map(_.cause), List(Some("lease lost")))
+
+  test("two saves for one hour from different attempts leave exactly one set of rows"):
+    val late = queueOf()
+    val taker = queueOf()
+    for
+      _ <- replayOf("2026120800")
+      lost <- claimBy(late)
+      _ <- expireLease(lost.attempt)
+      _ <- reaper.reap
+      taken <- claimBy(taker)
+      saved <- (late.save(lost.attempt, anotherResult, noSteps), taker.save(taken.attempt, result, noSteps)).parTupled
+      counts <- storedCounts(taken.attempt)
+      groups <- storedGroups(taken.attempt)
+      runs <- storedNonMatchRuns(taken.attempt)
+      attempts <- attemptRows(taken.attempt)
+    yield
+      assertEquals(saved, (false, true))
+      assertEquals(counts, result.counts)
+      assertEquals(groups, result.groups)
+      assertEquals(runs, result.nonMatchRuns)
+      assertEquals(attempts.map(_.cause), List(Some("lease lost"), Some("saved")))
+
+  test("an hour is saved once: a second save by the same attempt writes nothing"):
+    val queue = queueOf()
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      first <- queue.save(claimed.attempt, result, noSteps)
+      second <- queue.save(claimed.attempt, anotherResult, noSteps)
+      runs <- storedNonMatchRuns(claimed.attempt)
+    yield
+      assertEquals((first, second), (true, false))
+      assertEquals(runs, result.nonMatchRuns)
+
+  test("a save that cannot store one of its runs stores nothing, fails without naming a run, and leaves the hour held"):
+    val queue = queueOf()
+    val sameRunTwice = result.copy(nonMatchRuns = result.nonMatchRuns :+ result.nonMatchRuns.head)
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      refused <- queue.save(claimed.attempt, sameRunTwice, noSteps).attempt
+      row <- hourRow(claimed.attempt)
+      groups <- storedGroups(claimed.attempt)
+      runs <- storedNonMatchRuns(claimed.attempt)
+    yield
+      assertEquals(refused.left.map(_.getMessage), Left("hour not saved (SQL state 23505)"))
+      assertEquals(row.status, "running")
+      assertEquals(groups, Nil)
+      assertEquals(runs, Nil)
