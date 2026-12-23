@@ -50,7 +50,7 @@ lazy val `image-build` = project
   .settings(scalaModule, libraryDependencies ++= commonsCompress +: testcontainers.map(_ % Test))
 
 lazy val tool = project
-  .dependsOn(protocol, recording)
+  .dependsOn(protocol, recording % "compile->compile;test->test")
   .settings(
     scalaModule,
     readOnlyBucketCheck,
