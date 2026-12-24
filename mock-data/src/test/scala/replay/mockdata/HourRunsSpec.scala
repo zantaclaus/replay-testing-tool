@@ -43,7 +43,7 @@ class HourRunsSpec extends FunSuite:
   test("every run is recorded inside its hour, in the order of the rows"):
     val recordedAt = runsOf(afternoon).map(_.row.run.recordedAt)
 
-    assert(recordedAt.forall(Hour.at(_) == afternoon))
+    assert(recordedAt.forall(at => !at.isBefore(afternoon.start) && at.isBefore(afternoon.next.start)))
     assertEquals(recordedAt, recordedAt.sorted)
 
   test("run ids are unique within an hour"):

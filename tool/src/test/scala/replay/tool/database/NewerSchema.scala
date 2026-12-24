@@ -1,4 +1,4 @@
-package replay.tool.queue
+package replay.tool.database
 
 import cats.syntax.all.*
 import doobie.*
@@ -6,7 +6,7 @@ import doobie.*
 /** A rolling deploy seen from the previous version: a newer instance has migrated the database, and every table has
   * gained a nullable column and a defaulted one.
   */
-trait NewerSchema extends QueueSuite:
+trait NewerSchema extends PostgresSuite:
 
   private val tables = List(
     "replay",

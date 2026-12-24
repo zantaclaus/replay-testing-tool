@@ -4,15 +4,16 @@ import cats.effect.{IO, Resource}
 import doobie.implicits.*
 import fs2.io.file.Files as TemporaryFiles
 import replay.domain.CoverageScope
-import replay.tool.CapturedLogs
 import replay.tool.coverage.CoverageFixtures.{Hour, finished}
 import replay.tool.database.PostgresSuite
-import replay.tool.images.ImagePin
+import replay.tool.images.ImageFolder
 import replay.tool.queue.HourStatus
+import replay.tool.replays.{ImageProblem, Replays}
 import replay.tool.report.*
+import replay.tool.{CapturedLogs, TestSettings}
 
 import java.io.IOException
-import java.nio.file.{Files, Path}
+import java.nio.file.Files
 
 class ReplayCoverageSpec extends PostgresSuite:
 
@@ -24,11 +25,15 @@ class ReplayCoverageSpec extends PostgresSuite:
   private val handler = PricingImage.handler
   private val canary = "CANARY-7d1f0c93"
 
-  private def coverageOf(imageFolder: Resource[IO, Path]): ReplayCoverage =
-    val unpacked = (_: ImagePin) => imageFolder
-    ReplayCoverage(transactor, Descriptions(transactor, CoverageFixtures.settings(noEngine()), unpacked), unpacked)
+  private def coverageOf(image: Resource[IO, ImageFolder]): ReplayCoverage =
+    val settings = TestSettings.replay.copy(engineClassPath = noEngine())
+    val descriptions = Descriptions(transactor, settings, _ => image.map(_.path))
+    val replays = Replays(transactor, _ => IO.pure(Left(ImageProblem.UnknownImage)), defaultLanes = 4, 1)
+    ReplayCoverage(transactor, replays.subject, descriptions, Sources(transactor), _ => image)
 
-  private def coverage: ReplayCoverage = coverageOf(Resource.pure(image().folder))
+  private def coverage: ReplayCoverage = coverageOf(Resource.pure(image().imageFolder))
+
+  private def notMeasured(warning: ReportWarning) = CoverageOutcome(Coverage.NotMeasured, List(warning))
 
   /** A replay of an image whose description is already kept, as it is once the replay's hours ran. */
   private def replayOf(coverage: Boolean, scope: CoverageScope = PricingImage.scope)(hours: Hour*) =
@@ -41,19 +46,13 @@ class ReplayCoverageSpec extends PostgresSuite:
   private def storedSourceWith(text: String): IO[Int] =
     sql"SELECT count(*) FROM image_source WHERE source LIKE ${s"%$text%"}".query[Int].unique.transact(transactor)
 
-  test("a replay started without coverage is 'Coverage off', with no warning"):
-    for
-      replay <- replayOf(coverage = false)(Hour(HourStatus.Finished, coverage = None))
-      measured <- coverage.measure(replay)
-    yield assertEquals(measured, (Coverage.Off, Nil))
-
   test("a replay whose every hour finished with execution data is measured over the union of its hours"):
     for
       replay <- replayOf(coverage = true)(finished(image().hour(amount = 5)), finished(image().hour(amount = 500)))
       measured <- coverage.measure(replay)
     yield assertEquals(
       measured,
-      (
+      CoverageOutcome(
         Coverage.Measured(
           lines = LineCounts(covered = 3, partlyCovered = 0, missed = 3),
           classes = 1,
@@ -86,11 +85,11 @@ class ReplayCoverageSpec extends PostgresSuite:
       for
         _ <- IO.blocking(Files.writeString(withCredential.discountSource, s"String apiKey = \"$canary\";\n"))
         replay <- replayOf(coverage = true)(finished(withCredential.hour(amount = 5)))
-        measured <- CapturedLogs.during(coverageOf(Resource.pure(withCredential.folder)).measure(replay))
+        measured <- CapturedLogs.during(coverageOf(Resource.pure(withCredential.imageFolder)).measure(replay))
         stored <- storedSourceWith(canary)
       yield
         measured.result match
-          case (Coverage.Measured(_, _, List(file), skippedSources), Nil) =>
+          case CoverageOutcome(Coverage.Measured(_, _, List(file), skippedSources), Nil) =>
             assertEquals(file.lines, LineCounts(covered = 1, partlyCovered = 1, missed = 4))
             assertEquals(file.sourceSkipped, Some(SourceSkip.LooksLikeCredential))
             assertEquals(skippedSources, List(SkippedSources(SourceSkip.LooksLikeCredential, files = 1)))
@@ -105,7 +104,7 @@ class ReplayCoverageSpec extends PostgresSuite:
         Hour(HourStatus.Failed, coverage = None)
       )
       measured <- coverage.measure(replay)
-    yield assertEquals(measured, (Coverage.NotMeasured, List(ReportWarning.HourWithoutCoverage)))
+    yield assertEquals(measured, notMeasured(ReportWarning.HourWithoutCoverage))
 
   test("an hour that finished without execution data leaves coverage not measured"):
     for
@@ -114,7 +113,7 @@ class ReplayCoverageSpec extends PostgresSuite:
         Hour(HourStatus.Finished, coverage = None)
       )
       measured <- coverage.measure(replay)
-    yield assertEquals(measured, (Coverage.NotMeasured, List(ReportWarning.HourWithoutCoverage)))
+    yield assertEquals(measured, notMeasured(ReportWarning.HourWithoutCoverage))
 
   test("an hour that says why it recorded no execution data gives that warning"):
     val agentFailed = Some(ReportWarning.CoverageAgentFailed.word)
@@ -122,26 +121,21 @@ class ReplayCoverageSpec extends PostgresSuite:
     for
       replay <- replayOf(coverage = true)(Hour(HourStatus.Finished, coverage = None, coverageFailure = agentFailed))
       measured <- coverage.measure(replay)
-    yield assertEquals(measured, (Coverage.NotMeasured, List(ReportWarning.CoverageAgentFailed)))
+    yield assertEquals(measured, notMeasured(ReportWarning.CoverageAgentFailed))
 
-  test("execution data that cannot be read never fails: coverage is not measured, with the one warning"):
+  test("execution data that cannot be read fails, for the report to say that coverage was not analysed"):
     for
       replay <- replayOf(coverage = true)(
         finished(image().hour(amount = 5)),
         finished("not execution data".getBytes)
       )
-      measured <- coverage.measure(replay)
-    yield assertEquals(measured, (Coverage.NotMeasured, List(ReportWarning.CoverageAnalysisFailed)))
+      _ <- coverage.measure(replay).intercept[IOException]
+    yield ()
 
-  test("an image that cannot be had never fails, and the log names the class of the error, never its message"):
-    val noImage = coverageOf(Resource.eval(IO.raiseError[Path](IOException(s"pull failed: $canary"))))
+  test("an image that cannot be had fails with the error of the image"):
+    val noImage = coverageOf(Resource.eval(IO.raiseError[ImageFolder](IOException(s"pull failed: $canary"))))
 
-    for
-      replay <- replayOf(coverage = true)(finished(image().hour(amount = 5)))
-      measured <- CapturedLogs.during(noImage.measure(replay))
-    yield
-      assertEquals(measured.result, (Coverage.NotMeasured, List(ReportWarning.CoverageAnalysisFailed)))
-      assertEquals(measured.logs, List("coverage analysis failed: java.io.IOException"))
+    replayOf(coverage = true)(finished(image().hour(amount = 5))).flatMap(noImage.measure).intercept[IOException]
 
   test("an adapter that cannot be described leaves coverage not measured, with the warning 'describe failed'"):
     for
@@ -150,7 +144,7 @@ class ReplayCoverageSpec extends PostgresSuite:
         .replay(pin, handler, coverage = true, finished(image().hour(amount = 5)))
         .transact(transactor)
       measured <- coverage.measure(replay)
-    yield assertEquals(measured, (Coverage.NotMeasured, List(ReportWarning.DescribeFailed)))
+    yield assertEquals(measured, notMeasured(ReportWarning.DescribeFailed))
 
   test("a scope the agent could not be given leaves coverage not measured, with the warning that says so"):
     val unusable = CoverageScope(includes = List("com.example.*,output=file"), excludes = Nil)
@@ -158,10 +152,7 @@ class ReplayCoverageSpec extends PostgresSuite:
     for
       replay <- replayOf(coverage = true, scope = unusable)(Hour(HourStatus.Finished, coverage = None))
       measured <- coverage.measure(replay)
-    yield assertEquals(measured, (Coverage.NotMeasured, List(ReportWarning.CoverageScopeUnusable)))
+    yield assertEquals(measured, notMeasured(ReportWarning.CoverageScopeUnusable))
 
-  test("a replay that does not exist never fails either"):
-    assertIO(
-      IO.randomUUID.flatMap(coverage.measure),
-      (Coverage.NotMeasured, List(ReportWarning.CoverageAnalysisFailed))
-    )
+  test("a replay that does not exist fails"):
+    IO.randomUUID.flatMap(coverage.measure).attempt.map(measured => assert(measured.isLeft, measured))

@@ -1,6 +1,6 @@
 package com.example.allocation
 
-import java.util.UUID
+import com.example.tracing.TraceId
 
 final class AllocateOrderHandler(
     inventory: InventoryClient,
@@ -11,9 +11,9 @@ final class AllocateOrderHandler(
 
   def handle(order: Order): OrderAllocation =
     val inStock = order.lines.map: line =>
-      LineAllocation.fromStock(line, inventory.lookup(StockQuery(traceId(), line.sku, order.shippingRegion)))
-    val reservation = quota.reserve(QuotaRequest(traceId(), order.member.id, inStock.map(_.quantity).sum))
-    val quote = pricing.quote(PriceRequest(traceId(), order.shippingRegion, order.lines.map(_.sku)))
+      LineAllocation.fromStock(line, inventory.lookup(StockQuery(TraceId.next(), line.sku, order.shippingRegion)))
+    val reservation = quota.reserve(QuotaRequest(TraceId.next(), order.member.id, inStock.map(_.quantity).sum))
+    val quote = pricing.quote(PriceRequest(TraceId.next(), order.shippingRegion, order.lines.map(_.sku)))
 
     val lines = LineAllocation
       .withinQuota(inStock, reservation)
@@ -24,9 +24,7 @@ final class AllocateOrderHandler(
 
   private def held(order: Order, total: BigDecimal): Boolean =
     total > AllocateOrderHandler.screenedAbove &&
-      fraud.screen(FraudScreening(traceId(), order.orderId, order.member.id, total)).decision == FraudDecision.Hold
-
-  private def traceId(): String = UUID.randomUUID().toString
+      fraud.screen(FraudScreening(TraceId.next(), order.orderId, order.member.id, total)).decision == FraudDecision.Hold
 
 object AllocateOrderHandler:
   val screenedAbove: BigDecimal = BigDecimal("5000.00")

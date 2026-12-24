@@ -6,5 +6,10 @@
     "workers" : 4,
     "busy" : 3,
     "waiting" : 17
+  },
+  "memory" : {
+    "heapUsedBytes" : 187432960,
+    "heapMaxBytes" : 1073741824,
+    "nonHeapUsedBytes" : 96468992
   }
 }

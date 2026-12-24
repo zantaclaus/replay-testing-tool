@@ -13,6 +13,9 @@ enum FakeScript:
   /** Hours stay in flight after one `Progress`. */
   case HoldsHours
 
+  /** Hours stay in flight after one `Progress` that says their runs are not counted yet. */
+  case NotCountedYet
+
   /** Holds its first hour. Once that is cancelled, it sends frames for the cancelled attempt before and after the
     * acknowledgement, in between the frames of the hours it then replays.
     */
@@ -41,7 +44,9 @@ enum FakeScript:
     */
   case GoesSilent
 
-  /** Holds its first hour after one `Progress`. Its second hour moves for two seconds, and then both are replayed. */
+  /** Holds its first hour after one `Progress`. Its second hour moves for `FakeEngine.secondHourMoves`, and then both
+    * are replayed.
+    */
   case MovesSecondHour
 
   /** Halts after an hour's first `Progress`. */

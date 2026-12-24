@@ -2,7 +2,9 @@ package replay.engine.lanes
 
 import replay.adapter.{RecordedCalls, ReplayAdapter}
 import replay.engine.calls.RunCalls
+import replay.engine.EngineThreads
 import replay.engine.compare.Rules
+import replay.engine.hour.Batch
 import replay.engine.image.LoadedAdapter
 import replay.engine.verdict.{Outcome, ReplayableRun, RunResult, RunVerdict}
 
@@ -18,6 +20,7 @@ private[engine] final class Lane(
     adapter: LoadedAdapter,
     threads: EngineThreads
 ):
+  import Lane.ThreadFate
 
   private val rules = new Rules(adapter.description.rules)
   private val current = new AtomicReference(Option.empty[RunInFlight])
@@ -48,43 +51,48 @@ private[engine] final class Lane(
         try Some(adapter.make())
         catch case _: Throwable => None
       var cursor = resume.getOrElse(Cursor(work.take(), 0))
-      while finished(instance, cursor) do cursor = Cursor(work.take(), 0)
+      while replayRest(instance, cursor) == ThreadFate.GoesOn do cursor = Cursor(work.take(), 0)
 
-  /** Replays what is left of a batch. False when a run timed out: the batch and the lane are then another thread's. */
-  private def finished(instance: Option[ReplayAdapter[?]], cursor: Cursor): Boolean =
+  /** Replays what is left of a batch, up to its end or the end of its hour, unless a run times out first. */
+  private def replayRest(instance: Option[ReplayAdapter[?]], cursor: Cursor): ThreadFate =
     val batch = cursor.batch
-    val toTheEnd =
-      Iterator
-        .range(cursor.from, batch.runs.size)
-        .forall(index => batch.hour.isOver || replayed(instance, batch, index))
-    if toTheEnd then batch.hour.batchDone()
-    toTheEnd
+    var index = cursor.from
+    var fate = ThreadFate.GoesOn
+    while fate == ThreadFate.GoesOn && index < batch.runs.size && !batch.hour.isOver do
+      fate = replay(instance, batch, index)
+      index += 1
+    if fate == ThreadFate.GoesOn then batch.hour.batchDone()
+    fate
 
-  private def replayed(instance: Option[ReplayAdapter[?]], batch: Batch, index: Int): Boolean =
+  private def replay(instance: Option[ReplayAdapter[?]], batch: Batch, index: Int): ThreadFate =
     val positioned = batch.runs(index)
     ReplayableRun.of(positioned.run, adapter.description) match
       case Left(reason) =>
         batch.hour.record(positioned, RunResult.without(reason))
-        true
+        ThreadFate.GoesOn
+      case Right(run) if warmUp(instance, batch, index, run) == ThreadFate.Abandoned => ThreadFate.Abandoned
       case Right(run) =>
-        warmedUp(instance, batch, index, run) && {
-          batch.hour.runStarting()
-          val result = handedOver(instance, batch, index, run)
-          result.foreach(batch.hour.record(positioned, _))
-          result.isDefined
-        }
+        batch.hour.runStarting()
+        handOver(instance, batch, index, run) match
+          case None => ThreadFate.Abandoned
+          case Some(result) =>
+            batch.hour.record(positioned, result)
+            ThreadFate.GoesOn
 
   // The lane's first run is replayed once with its result dropped, so class loading and first-time initialisation are
-  // not counted against any run. It is watched like any other: a warm-up that hangs is that run's timeout.
-  private def warmedUp(instance: Option[ReplayAdapter[?]], batch: Batch, index: Int, run: ReplayableRun): Boolean =
-    warm || {
-      val inTime = handedOver(instance, batch, index, run).isDefined
-      warm = inTime
-      inTime
-    }
+  // not counted against any run. It is watched like any other: a warm-up that hangs is that run's timeout. An
+  // abandoned thread never says the lane is cold: by then that is for the thread that has the lane to know.
+  private def warmUp(instance: Option[ReplayAdapter[?]], batch: Batch, index: Int, run: ReplayableRun): ThreadFate =
+    if warm then ThreadFate.GoesOn
+    else
+      handOver(instance, batch, index, run) match
+        case None => ThreadFate.Abandoned
+        case Some(_) =>
+          warm = true
+          ThreadFate.GoesOn
 
   /** The run's result, or nothing when the watchdog took the run: it is then recorded as a timeout. */
-  private def handedOver(
+  private def handOver(
       instance: Option[ReplayAdapter[?]],
       batch: Batch,
       index: Int,
@@ -100,6 +108,12 @@ private[engine] final class Lane(
       RunVerdict.of(run.output, outcome, calls.close(), rules)
 
 private object Lane:
+
+  /** What a run leaves of the thread that replayed it. The watchdog gives the lane of a run that timed out to a new
+    * thread, and the old one must then touch nothing of the lane again.
+    */
+  private enum ThreadFate:
+    case GoesOn, Abandoned
 
   private def outcome[I](adapter: ReplayAdapter[I], input: String, calls: RecordedCalls): Outcome =
     try

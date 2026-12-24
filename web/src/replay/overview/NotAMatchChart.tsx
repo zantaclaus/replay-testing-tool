@@ -2,19 +2,13 @@ import type { ReportHour } from '../../api/report';
 import { Card, CardTitle } from '../../design/Card';
 import { Fill } from '../../design/motion';
 import text from '../../design/text.module.css';
-import { VerdictDot } from '../../design/VerdictBar';
+import { verdictColour, VerdictDot } from '../../design/VerdictBar';
 import { verdictLabel } from '../../replays/verdicts';
 import { HOUR_ZONE } from '../../time/hour';
 import { counted } from '../../words';
 import { GROUP_VERDICTS } from '../not-a-match/groups';
 import { notAMatchSeries, SCALE_STEPS, type NotAMatchColumn } from './notAMatchSeries';
 import styles from './OverviewTab.module.css';
-
-const colourOf = {
-  mismatch: 'var(--verdict-mismatch)',
-  "couldn't replay": 'var(--verdict-could-not-replay)',
-  'expected mismatch': 'var(--verdict-expected-mismatch)',
-} as const;
 
 const titleOf = ({ name, runs }: NotAMatchColumn) =>
   `${name}: ${GROUP_VERDICTS.map((verdict) => `${runs[verdict].toLocaleString('en-US')} ${verdictLabel(verdict)}`).join(', ')}`;
@@ -66,7 +60,7 @@ export function NotAMatchChart({ hours }: { hours: ReportHour[] }) {
                   <span
                     key={verdict}
                     className={styles.part}
-                    style={{ flexGrow: column.runs[verdict], background: colourOf[verdict] }}
+                    style={{ flexGrow: column.runs[verdict], background: verdictColour[verdict] }}
                   />
                 ))}
               </Fill>

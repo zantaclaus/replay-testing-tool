@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { answer, fakeApi, sampleRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/renderApp';
 
@@ -112,7 +113,8 @@ it('offers the handlers of the list as a filter and puts the choice in the URL',
   const { user, address } = renderApp('/replays');
   await rowOf('d4e8f1a3');
 
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Handler' }), 'allocate-order');
+  await user.click(screen.getByRole('button', { name: 'Handler All handlers' }));
+  await user.click(screen.getByRole('option', { name: 'allocate-order' }));
 
   expect(address()).toBe('/replays?handler=allocate-order');
   expect(replayRows()).toHaveLength(6);
@@ -126,7 +128,7 @@ it('says so when no replay matches the filters', async () => {
   expect(await screen.findByText('No replay matches these filters.')).toBeVisible();
 });
 
-it('says what went wrong when the list cannot be loaded', async () => {
+it('says what went wrong when the list cannot be loaded, and no longer says it is loading', async () => {
   fakeApi({ ...sampleRoutes(), 'GET /replays': answer(500, { error: 'internal error' }) });
 
   renderApp('/replays');
@@ -134,19 +136,56 @@ it('says what went wrong when the list cannot be loaded', async () => {
   expect(await within(replaysCard()).findByRole('alert')).toHaveTextContent(
     'The tool failed to answer. Its log says why.',
   );
+  expect(within(replaysCard()).queryByRole('table')).not.toBeInTheDocument();
 });
 
-it('asks the tool to stop a replay that has not ended', async () => {
-  const { sent } = fakeApi({ ...sampleRoutes(), [`POST /replays/${RUNNING}/stop`]: answer(204) });
+it('asks for the list again on "Try again" after it could not be loaded', async () => {
+  const routes = sampleRoutes();
+  const { 'GET /replays': list } = routes;
+  routes['GET /replays'] = answer(500, { error: 'internal error' });
+  fakeApi(routes);
   const { user } = renderApp('/replays');
-  await rowOf('5c1d9e0b');
+  const tryAgain = await within(replaysCard()).findByRole('button', { name: 'Try again' });
 
+  routes['GET /replays'] = list;
+  await user.click(tryAgain);
+
+  await rowOf('d4e8f1a3');
+  expect(within(replaysCard()).queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
+const askToStop = async (user: UserEvent) => {
+  await rowOf('5c1d9e0b');
   await user.click(screen.getByRole('button', { name: 'Actions for 5c1d9e0b' }));
   await user.click(screen.getByRole('menuitem', { name: 'Stop' }));
+  return within(screen.getByRole('alertdialog', { name: 'Stop replay 5c1d9e0b?' }));
+};
+
+it('Stop in the actions of a replay asks first, and Keep running leaves the replay alone', async () => {
+  const { sent } = fakeApi();
+  const { user } = renderApp('/replays');
+
+  const question = await askToStop(user);
+  expect(question.getByText(/This cannot be undone\./)).toBeVisible();
+  await user.click(question.getByRole('button', { name: 'Keep running' }));
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Actions for 5c1d9e0b' })).toHaveFocus();
+  expect(sent.filter((request) => request.method === 'POST')).toEqual([]);
+});
+
+it('asks the tool to stop a replay once Stop replay confirms it', async () => {
+  const { sent } = fakeApi({ ...sampleRoutes(), [`POST /replays/${RUNNING}/stop`]: answer(204) });
+  const { user } = renderApp('/replays');
+
+  const question = await askToStop(user);
+  await user.click(question.getByRole('button', { name: 'Stop replay' }));
 
   await waitFor(() => {
     expect(sent).toContainEqual({ method: 'POST', path: `/replays/${RUNNING}/stop` });
   });
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 });
 
 it('says why when the tool refuses to stop a replay', async () => {
@@ -155,10 +194,9 @@ it('says why when the tool refuses to stop a replay', async () => {
     [`POST /replays/${RUNNING}/stop`]: answer(409, { error: 'replay already ended' }),
   });
   const { user } = renderApp('/replays');
-  await rowOf('5c1d9e0b');
 
-  await user.click(screen.getByRole('button', { name: 'Actions for 5c1d9e0b' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Stop' }));
+  const question = await askToStop(user);
+  await user.click(question.getByRole('button', { name: 'Stop replay' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Could not stop the replay. The replay had already ended.',

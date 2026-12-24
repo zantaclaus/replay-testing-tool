@@ -17,11 +17,15 @@ class OptionsSpec extends FunSuite:
     "--repository" -> "replay/allocate-order"
   )
 
-  private def parsed(more: (String, String)*): Options =
-    Options.parse(arguments(required.toList ++ more*)).fold(problem => fail(s"not parsed: $problem"), identity)
+  private def parsed(more: (String, String)*): Options = parsedWith(Map.empty, more*)
 
-  private def problem(arguments: List[String]): String =
-    Options.parse(arguments).fold(identity, options => fail(s"parsed: $options"))
+  private def parsedWith(environment: Map[String, String], more: (String, String)*): Options =
+    Options
+      .parse(arguments(required.toList ++ more*), environment)
+      .fold(problem => fail(s"not parsed: $problem"), identity)
+
+  private def problem(arguments: List[String], environment: Map[String, String] = Map.empty): String =
+    Options.parse(arguments, environment).fold(identity, options => fail(s"parsed: $options"))
 
   private def problemWith(more: (String, String)*): String = problem(arguments(required.toList ++ more*))
 
@@ -35,6 +39,25 @@ class OptionsSpec extends FunSuite:
     assertEquals(options.repository, "replay/allocate-order")
     assertEquals(options.tags, List(Commit))
     assertEquals(options.builtAt, None)
+    assertEquals(options.credentials, None)
+
+  test("the user to push as comes from the environment"):
+    val options = parsedWith(Map("REGISTRY_USER" -> "ci", "REGISTRY_PASSWORD" -> "ci-secret"))
+
+    assertEquals(options.credentials, Some(Credentials("ci", "ci-secret")))
+
+  test("an empty variable is a variable that was not given"):
+    assertEquals(parsedWith(Map("REGISTRY_USER" -> "", "REGISTRY_PASSWORD" -> "")).credentials, None)
+
+  for alone <- List("REGISTRY_USER", "REGISTRY_PASSWORD") do
+    test(s"$alone without the other is refused"):
+      assertEquals(
+        problem(arguments(required.toList*), Map(alone -> "ci")),
+        "REGISTRY_USER and REGISTRY_PASSWORD are given together or not at all"
+      )
+
+  test("credentials never show their password when printed"):
+    assert(!Credentials("ci", "ci-secret").toString.contains("ci-secret"))
 
   test("a pull request number adds the tag PR-<number> to the commit"):
     assertEquals(parsed("--pull-request" -> "128").tags, List(Commit, "PR-128"))

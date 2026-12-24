@@ -6,7 +6,7 @@ import { Notice } from '../design/Notice';
 import { Skeleton } from '../design/Skeleton';
 import text from '../design/text.module.css';
 import { TextField } from '../design/TextField';
-import { hourAt, hourLabel } from '../time/hour';
+import { localDate, localTime } from '../time/instant';
 import { counted, short } from '../words';
 import { FormStep } from './FormStep';
 import { isImageReference } from './imageReference';
@@ -94,7 +94,7 @@ function PullRequestImages({ picked, onPick }: PullRequestImagesProps) {
           <span className={styles.tag}>{image.tag}</span>
           <span className={text.second}>
             <span className={text.mono}>{short(image.pin.commit)}</span> · built{' '}
-            {hourLabel(hourAt(image.builtAt))}
+            {localDate(image.builtAt)} {localTime(image.builtAt)}, your time
           </span>
         </button>
       ))}

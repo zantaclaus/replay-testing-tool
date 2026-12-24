@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { instantSchema } from './instant';
 import { getJson } from './http';
 
 export const imagePinSchema = z.object({ commit: z.string(), digest: z.string() });
@@ -6,7 +7,7 @@ export const imagePinSchema = z.object({ commit: z.string(), digest: z.string() 
 export const imageSchema = z.object({
   pin: imagePinSchema,
   tag: z.string().optional(),
-  builtAt: z.coerce.date(),
+  builtAt: instantSchema,
   adapterApi: z.number(),
   handlers: z.array(z.string()),
 });

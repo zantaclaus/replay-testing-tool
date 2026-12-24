@@ -11,7 +11,7 @@ const ONE_DAY = '/replays/new?from=2026120800&to=2026120823';
 const summary = () => within(screen.getByRole('region', { name: 'Summary' }));
 const startButton = () => screen.getByRole('button', { name: 'Start replay' });
 const imageField = () => screen.getByRole('textbox', { name: 'Commit, PR tag or pin' });
-const handlerField = () => screen.getByRole('combobox', { name: 'Handler' });
+const handlerField = () => screen.getByRole('button', { name: /^Handler/ });
 const pickPr128 = async () => screen.findByRole('button', { name: /PR-128/ });
 
 it('opens with coverage on, Start off, and the first missing thing named', async () => {
@@ -27,6 +27,14 @@ it('opens with coverage on, Start off, and the first missing thing named', async
   expect(await pickPr128()).toHaveAttribute('aria-pressed', 'false');
 });
 
+it('tells when each pull request image was built, to the minute', async () => {
+  fakeApi();
+
+  renderApp('/replays/new');
+
+  expect(await pickPr128()).toHaveTextContent(/built 1[12] Dec 2026 \d\d:02, your time$/);
+});
+
 it('finds a picked pull request image and offers its handlers', async () => {
   fakeApi();
   const { user } = renderApp('/replays/new');
@@ -35,7 +43,13 @@ it('finds a picked pull request image and offers its handlers', async () => {
 
   expect(await screen.findByText('Image of 7d3c0e5a found, 2 handlers.')).toBeVisible();
   expect(imageField()).toHaveValue('PR-128');
-  expect(within(handlerField()).getAllByRole('option', { hidden: true })).toHaveLength(3);
+  expect(handlerField()).toHaveAccessibleName('Handler Pick a handler');
+  await user.click(handlerField());
+  expect(
+    within(screen.getByRole('listbox', { name: 'Handler' }))
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['allocate-order', 'release-order']);
   expect(summary().getByText('Pick a handler.')).toBeVisible();
 });
 
@@ -48,7 +62,8 @@ it('starts a replay of the pinned image over the hours picked, then opens it', a
 
   await user.click(await pickPr128());
   await screen.findByText('Image of 7d3c0e5a found, 2 handlers.');
-  await user.selectOptions(handlerField(), 'release-order');
+  await user.click(handlerField());
+  await user.click(screen.getByRole('option', { name: 'release-order' }));
   await user.type(screen.getByRole('spinbutton', { name: 'Lanes' }), '4');
   expect(summary().getByText('8 Dec 00:00 - 9 Dec 00:00')).toBeVisible();
   expect(summary().getByText('24 hours, Asia/Bangkok')).toBeVisible();
@@ -173,8 +188,8 @@ it('is filled from the replay it repeats on "Replay again"', async () => {
     `/replays/${again}/overview`,
   );
   expect(await screen.findByText('Image of 7d3c0e5a found, 2 handlers.')).toBeVisible();
-  expect(handlerField()).toHaveValue('release-order');
-  expect(screen.getByText('Kept')).toBeVisible();
+  expect(handlerField()).toHaveAccessibleName('Handler release-order');
+  expect(within(handlerField()).getByText('Kept')).toBeVisible();
   expect(screen.getByLabelText('Start date')).toHaveValue('2026-12-08');
   expect(screen.getByLabelText('End hour')).toHaveValue('3');
   expect(screen.getByRole('spinbutton', { name: 'Lanes' })).toHaveValue(8);

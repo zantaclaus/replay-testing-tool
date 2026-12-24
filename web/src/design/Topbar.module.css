@@ -39,6 +39,14 @@
   align-items: center;
 }
 
+.dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--fill);
+}
+
 .service {
   display: inline-flex;
   align-items: center;

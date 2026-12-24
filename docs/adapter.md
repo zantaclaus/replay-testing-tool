@@ -1,7 +1,8 @@
 # The adapter: how a handler is connected to the Replay Tool
 
 An adapter is one small class that sits next to a handler and tells the tool four things: what the handler is called,
-which recorded runs are its own, how to turn a recorded input into the handler's input, and how to run the handler with
+which recorded runs are its own, how to turn a recorded input into the handler's input, and how to run the handler
+with
 its calls answered from the recording. Everything else has a default.
 
 The contract is the jar `io.replay:replay-adapter-api`, package `replay.adapter`: plain Java 17, no dependencies. The
@@ -54,6 +55,9 @@ public final class AdapterApi {
 ```
 
 Inputs, requests, answers and outputs cross the boundary as JSON text, in the shape production recorded them.
+
+`handler()` returns a name: a letter or underscore, then up to 63 letters, digits, underscores or hyphens. The image
+build refuses any other.
 
 ## The sample adapter
 
@@ -127,10 +131,11 @@ coverage scope is its own code.
 |---|---|---|---|
 | the run's task type is not in `taskTypes()` | Couldn't replay | `out of scope` | `task type` |
 | the run's recorded state is not in `states()` | Couldn't replay | `out of scope` | `state` |
+| the run's `input`, `calls` or `output` is null, or `calls` or `output` is not JSON | Couldn't replay | `missing data` | the column |
 | `input(..)` throws | Couldn't replay | `bad input` | `input` |
 | the run exceeds its time limit | Couldn't replay | `timeout` | `REPLAY_RUN_TIME_LIMIT` |
 | `replay(..)` returns text that is not JSON | Couldn't replay | `unit failed` | `output` |
-| `answer` gets a service or operation that is not shaped like a name | Couldn't replay | `unit failed` | `call name` |
+| `answer` gets a service or operation that is not a name (see Paths) | Couldn't replay | `unit failed` | `call name` |
 | the adapter cannot be made | Couldn't replay | `unit failed` | `adapter` |
 | `answer` finds no recorded call left | Mismatch | `unrecorded call` | `<service>.<operation>` |
 | `replay(..)` throws anything else | Mismatch | `new-path error` | the exception's class name |
@@ -139,14 +144,16 @@ coverage scope is its own code.
 | no difference left | Match | | |
 
 **Sharing between runs.** Runs are replayed in parallel lanes. The tool makes one adapter instance per lane
-(`adapterClass.getConstructor().newInstance()`), and a new one after a timeout; the timed-out thread and its adapter are
+(`adapterClass.getConstructor().newInstance()`), and a new one after a timeout; the timed-out thread and its adapter
+are
 abandoned. An instance replays one run at a time, so its fields need no synchronisation. Anything static, such as a
 Scala `object` or a cache, is shared by all lanes and must be immutable or thread-safe. `replay` must be a function of
 its arguments: state carried from one run to the next would make the same hour give different verdicts with a
 different number of lanes. A `RecordedCalls` belongs to one run, may be called from any thread the handler starts for
 that run, and refuses calls with `IllegalStateException` once the run has ended or timed out.
 
-`handler()`, `states()`, `taskTypes()`, `coverage()` and `rules()` are read once, from an instance that never replays a
+`handler()`, `states()`, `taskTypes()`, `coverage()` and `rules()` are read once, from an instance that never replays
+a
 run. They must return constants.
 
 **Class loading.** The replay JVM supplies `replay.adapter.*` itself and loads the image's jars in their own class
@@ -171,14 +178,19 @@ is a `missing` difference at `call:<service>.<operation>`.
 | `call:<service>.<operation>:request/<segments>` | in the request of a call |
 | `call:<service>.<operation>` | a recorded call the new code no longer makes |
 
-Before a path is stored or shown it is generalised: every segment that is not shaped like a name
-(`[A-Za-z_][A-Za-z0-9_-]{0,63}`) becomes `*`. List indexes, ids and data used as map keys all become `*`, so the same
-difference in many runs is one group, and a path cannot carry a recorded value. A difference has a kind: `missing`
+Before a path is stored or shown it is generalised: every segment that is not a name becomes `*`. A name has the
+shape `[A-Za-z_][A-Za-z0-9_-]{0,63}`, and none of its hyphen-separated parts starts with a digit or is eight or more
+hex digits. So `warehouse-id`, `x1` and `_meta` are names; a list index, a UUID, a hash, `ABC-123` and
+`order-2026-12-01` become `*`. The same difference in many runs is then one group, and an id used as a map key is not
+shown. Service and operation names follow the same rule. A difference has a kind: `missing`
 (recorded only), `added` (new only), `changed` (the value differs) or `type` (the JSON type differs).
 
 **Rules.** A rule is a kind on a path pattern. A pattern has the three forms of a path; a segment is a name, `*`
 (exactly one segment) or `**` (any number, also none), and a service or operation is a name or `*`. Because paths are
-generalised, a pattern cannot name a list index: write `state:/lines/*/total`.
+generalised, a pattern cannot name a list index: write `state:/lines/*/total`. A `Rule` checks its pattern when it is
+made, and the exception lists the three forms, so a unit test that touches the rules catches a bad pattern. A pattern
+may name any segment of the plain shape; one that names an id-like segment, such as `state:/batches/ABC-123/total`, is
+accepted and never matches, because that segment is always shown as `*`.
 
 | Kind | Effect |
 |---|---|
@@ -196,12 +208,26 @@ entry may hold letters, digits and `_ . $ * ?` only, and a scope includes at lea
 the scope is made. Whatever the scope, the tool leaves out the adapter class with everything nested in it, the image's
 test jars and classes named `*Spec` or `*Test`.
 
-**Image build.** The tool's `image-build` step runs in the handler's CI. It loads the registered adapters with
-`java.util.ServiceLoader`, reads what they say about themselves, and writes each handler's name and adapter class and
-the contract version into the first layer of the image. The pages list handlers from that manifest and never run image
-code. The build fails, naming the class, when no adapter is registered, an adapter has no public no-argument
-constructor (a Scala `object` has none), two adapters share a handler name, a rule pattern is invalid, a coverage scope
-is invalid or empty, or a scope matches no class.
+**Image build.** The tool's `image-build` step runs in the handler's CI. It reads the class names registered in
+`META-INF/services/replay.adapter.ReplayAdapter`, loads each, reads what it says about itself, and writes each
+handler's name and adapter class and the contract version into the first layer of the image. The pages list handlers
+from that manifest and never run image code. The build fails with one line per fault, the fixed words and the class:
+
+| Line | Means |
+|---|---|
+| `no adapter` | nothing is registered |
+| `adapter class not found: <class>` | the registered name is not a class on `--class-path`; often a typo in the services file |
+| `not a ReplayAdapter: <class>` | the class does not implement the interface |
+| `no public no-argument constructor: <class>` | also a class that is not public; a Scala `object` has none |
+| `adapter threw: <class> (<exception class>)` | the class threw while it was loaded, made or asked about itself |
+| `invalid handler name: <class>` | `handler()` is not a name |
+| `duplicate handler name: <class>` | two adapters share a handler name |
+| `invalid rule pattern: <class> (<exception class>)` | `rules()` threw or holds a bad pattern |
+| `unusable coverage scope: <class>` | the scope is empty or holds an entry the agent cannot take |
+| `coverage scope matches no class: <class>` | the scope measures nothing on the class path |
+
+`adapter threw: <class> (java.lang.NoClassDefFoundError: <missing class>)` means a jar is missing from
+`--class-path`. That class name is the only part of an exception's message the build reads.
 
 **Versioning.** The contract only ever gains default methods and static factories, and `AdapterApi.VERSION` goes up by
 one when it does. An image records the version it was built against. An image built against a newer version than the
@@ -216,11 +242,14 @@ Exception messages, causes and stack traces are never read. What the handler pri
 The requirement (section 5) asks for eight outcomes. Each one decided a part of the shape.
 
 1. **Onboarding is small.** One class with four required members and one registration line. The sample adapter is 14
-   lines of code after its imports, and its rules are one line each. Nothing is generated and no build plugin is needed.
-2. **The tool can replay a run.** `input` and `replay` are the two steps of a replay. They are separate methods so that
+   lines of code after its imports, and its rules are one line each. Nothing is generated and no build plugin is
+   needed.
+2. **The tool can replay a run.** `input` and `replay` are the two steps of a replay. They are separate methods so
+   that
    the tool knows which step failed: a throw from `input` is `bad input`, a replay error; a throw from `replay` is a
    `new-path error`, a Mismatch. Nobody has to remember to throw a special exception for malformed input.
-3. **Calls are answered from the recording.** `RecordedCalls.answer` is the only thing a stub client calls. The handler
+3. **Calls are answered from the recording.** `RecordedCalls.answer` is the only thing a stub client calls. The
+   handler
    gets ordinary client objects through its constructor and does not know it is being replayed. A new `RecordedCalls`
    per run, closed by the tool when the run ends, means a thread left over from a timed-out run cannot take the next
    run's answers.
@@ -278,8 +307,8 @@ adapter is unit-tested by passing a lambda.
   library, and it would be a second library shared with the handler.
 - **Rules in a file outside the image.** The report shows "every rule of the adapter", and a rule should be reviewed
   and pinned with the code it excuses.
-- **A build setting that lists adapter classes.** It moves registration away from the handler. `ServiceLoader` is
-  standard and sits beside the code.
+- **A build setting that lists adapter classes.** It moves registration away from the handler. The
+  `META-INF/services` file is standard and sits beside the code.
 - **A thread-local recording.** It breaks as soon as the handler uses its own threads.
 
 ## Known limits
@@ -290,7 +319,8 @@ adapter is unit-tested by passing a lambda.
 - A handler with no constructor seam for its clients cannot be adapted without changing it.
 - Service and operation names are strings. A typo makes every run an `unrecorded call`.
 - Generalising looks at the shape of a path segment. A recorded value that is used as a map key or a call name and
-  happens to look like an identifier, such as a SKU `ABC-123`, passes as a name and would be shown.
+  is a plain word, such as a surname, passes as a name and would be shown. Ids, hashes and anything with a part that
+  starts with a digit do not pass.
 - `bad input` does not name the field that was malformed.
 - The adapter and the handler see raw recorded JSON. The replay JVM discards what they print, but an adapter that
   writes to a file or a socket of its own is not stopped.
@@ -298,17 +328,41 @@ adapter is unit-tested by passing a lambda.
 
 ## Add a handler
 
+**Before you start.** An adapter depends on three things of the recording, the export described in
+`docs/architecture.md`, section 3, and the warehouse table `task_runs` with the same columns:
+
+- `task_type`: the values that are this handler's runs are `taskTypes()`. By default that is the handler's name.
+- `state`: the final states production recorded. `states()` is the ones this handler knows. To list them:
+  `SELECT state, COUNT(*) FROM task_runs WHERE task_type = '<task type>' GROUP BY state`.
+- `calls`: a JSON array of `{service, operation, request, response}` in the order production made them. The `service`
+  and `operation` of each element are the names to pass to `calls.answer`, and `request` and `response` are the JSON
+  the stub client sends and gets.
+
+One tool deployment serves one handler repository, with one registry repository. The tool reads a single repository
+(`REGISTRY_REPOSITORY`), and `PR-<n>` tags are per repository: two handler repositories pushing into one would
+overwrite each other's `PR-7`.
+
 1. **Depend on the contract**, as `provided`: the replay JVM supplies it.
 
    ```scala
    libraryDependencies += "io.replay" % "replay-adapter-api" % "1.0.0" % Provided
    ```
 
+   The tool's build does not publish this jar to a shared repository: it sets no `publishTo`, because the address and
+   the credentials of one are the owner's to give. Until it does, run `sbt adapter-api/publishLocal` in the tool's
+   repository, which puts the jar in the local Ivy repository of that machine, or copy
+   `adapter-api/target/replay-adapter-api-1.0.0.jar` into the handler repository's own artifact store. The jar has no
+   dependencies.
+
 2. **Write the adapter class** next to the handler: a public class with a public no-argument constructor that
    implements `ReplayAdapter`. Give it `handler`, `states`, `input` and `replay`. In `replay`, build the handler with
    clients whose every operation is one call to `calls.answer(service, operation, requestJson)`, using the service and
    operation names production recorded. Override `taskTypes` only when the recorded task type is not the handler's
    name, and `coverage` only when the code under test is not the adapter's package.
+
+   In Java or Kotlin the adapter is the same four methods. `input` and `replay` declare `throws Exception`, so a JSON
+   library's checked exception needs no wrapping there. A client stub written as a lambda cannot throw a checked
+   exception, so wrap the parse of the answer in one small method of the adapter.
 
 3. **Register it**: add the class name as one line to
    `src/main/resources/META-INF/services/replay.adapter.ReplayAdapter`. One image can hold several handlers, one line
@@ -321,8 +375,14 @@ adapter is unit-tested by passing a lambda.
    repository root. It checks the adapters (see "Image build" above), builds the image and pushes it under the commit
    and under `PR-<n>`, with plain registry HTTP and no Docker daemon.
 
+   The command is a container built from the tool's repository (`docker build --target image-build -t
+   replay-image-build .`). This build does not publish it; whoever runs the tool pushes it to a registry the CI can
+   pull from, once per release of the tool.
+
    ```
-   java -cp <image-build class path> replay.imagebuild.Main \
+   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
+     -e REGISTRY_USER -e REGISTRY_PASSWORD \
+     replay-image-build \
      --commit "$(git rev-parse HEAD)" \
      --built-at "$(git show -s --format=%cI HEAD)" \
      --class-path "$RUNTIME_CLASS_PATH" \
@@ -333,16 +393,44 @@ adapter is unit-tested by passing a lambda.
      --pull-request "$PR_NUMBER"
    ```
 
+   The checkout is mounted at the container's working directory, so every path is relative to the repository root and
+   every jar must lie under it. Without Docker, `sbt stage` in the tool's repository lays the same jars out in
+   `target/stage/image-build/`, and the command is `java -cp 'target/stage/image-build/*' replay.imagebuild.Main`
+   with the same options.
+
    | Option | |
    |---|---|
-   | `--commit` | the 40 hex characters of the commit; always pushed as a tag |
-   | `--class-path` | the handler's jars in loading order, separated like any Java class path. Jars only, each with a file name of its own |
+   | `--commit` | the 40 hex characters of the commit, in lower case; always pushed as a tag |
+   | `--class-path` | the handler's own jar and the jars it needs at run time, in loading order, separated by the platform's path separator (`:` in the container). Jar files only, each with a file name of its own: no folders, no wildcards |
    | `--test-jar` | a jar the image holds but no replay loads or measures; may be repeated. It may also be on `--class-path` |
    | `--source-root` | a folder of sources, relative to the working directory; may be repeated. The Coverage tab shows a file from the first root that has it |
-   | `--registry`, `--repository` | where to push |
+   | `--registry`, `--repository` | where to push. They must name the registry and the repository the tool reads, its `REGISTRY_URL` and `REGISTRY_REPOSITORY`. A push anywhere else succeeds and the tool never lists it |
    | `--pull-request` | optional; also pushes `PR-<n>`, which the New replay page lists |
    | `--built-at` | optional; the time the image says it was built at. Default: now |
+   | `REGISTRY_USER`, `REGISTRY_PASSWORD` | environment, optional, both or neither: the user to push as. Basic and Bearer-token registries are answered. They are never read from the command line and never printed |
 
+   - **The class path.** Build tools print class folders by default, which are refused. Ask for jars:
+
+     ```
+     sbt -batch -error 'export Runtime/fullClasspathAsJars'     # the handler's jar first, then its libraries
+     sbt Test/package                                           # the jar for --test-jar
+     ```
+
+     The libraries lie in the build tool's cache, outside the checkout. For the container, copy them under it and
+     keep their order:
+
+     ```
+     mkdir -p target/replay-jars
+     RUNTIME_CLASS_PATH=""
+     for jar in $(sbt -batch -error 'export Runtime/fullClasspathAsJars' | tr ':' ' '); do
+       cp "$jar" target/replay-jars/
+       RUNTIME_CLASS_PATH="$RUNTIME_CLASS_PATH:target/replay-jars/$(basename "$jar")"
+     done
+     ```
+
+     With Maven, `mvn dependency:build-classpath -DincludeScope=runtime -Dmdep.outputFile=cp.txt` writes the
+     libraries; put the project's own jar in front. With Gradle, print `runtimeClasspath` after the `jar` task's
+     file. The sample handler's images are built this way by `sampleImage` in the tool's `build.sbt`.
    - **The contract jar.** Put `replay-adapter-api` on `--class-path` if the build has it at hand: the image then
      records the version the handler was compiled against. Without it, the image records the version of the
      `image-build` in use. Either way the jar itself is left out of the image.
@@ -353,7 +441,9 @@ adapter is unit-tested by passing a lambda.
      because a replay stores the digest it resolved.
    - **Exit status.** `0` pushed; the tags and the image digest are printed. `1` not pushed: one line per thing to fix
      on standard error, an adapter's fault as its fixed words and the class, such as
-     `no public no-argument constructor: com.example.orders.OrdersReplay`. `64` the command line is wrong.
+     `no public no-argument constructor: com.example.orders.OrdersReplay` (the table under "Image build" lists them),
+     or what the registry answered. A registry that asks who is pushing when no credentials were given is named with
+     the two variables to set. `64` the command line is wrong.
 
    The image is an OCI image (`application/vnd.oci.image.manifest.v1+json`) with a config
    (`application/vnd.oci.image.config.v1+json`) and three `application/vnd.oci.image.layer.v1.tar+gzip` layers:
@@ -373,5 +463,9 @@ adapter is unit-tested by passing a lambda.
 
    `recordedInput`, `recordedAnswers` (a `Map` from `"inventory.lookup"` and the like to the answer) and
    `recordedOutput` are JSON text copied from one recorded run; see `AllocateOrderReplaySpec` in the sample handler.
+
+   The tool never shows a recorded value. A report names a run by its hour and run id only. To reproduce such a run,
+   someone allowed to read the production recording selects its `input`, `calls` and `output` by `run_id` from
+   `task_runs` and pastes them into the test.
 
 7. **Replay.** Open New replay, pick the `PR-<n>` image and the handler, pick the hours.

@@ -4,7 +4,6 @@ import io.circe.syntax.*
 import replay.engine.image.Describe
 import replay.protocol.{Described, EngineCommand}
 
-import java.io.File
 import java.nio.file.{Files, Path}
 
 /** The entry of the replay JVM and of `describe`, started as [[replay.protocol.EngineCommand]] says. Nothing is ever
@@ -26,12 +25,8 @@ object Main:
           yield ReplayMode.run(Path.of(socket), Path.of(imageFolder), handler, lanes, bucket)
         if started.isEmpty then sys.exit(UsageError)
 
-      case EngineCommand.Describe :: EngineCommand.Image :: folder :: output :: handler if handler.sizeIs <= 1 =>
-        write(Describe.image(Path.of(folder), handler.headOption), output)
-
-      case EngineCommand.Describe :: EngineCommand.ClassPath :: classPath :: output :: handler if handler.sizeIs <= 1 =>
-        val entries = classPath.split(File.pathSeparator).toList.filter(_.nonEmpty).map(Path.of(_))
-        write(Describe.classPath(entries, handler.headOption), output)
+      case List(EngineCommand.Describe, EngineCommand.Image, folder, output, handler) =>
+        write(Describe.image(Path.of(folder), handler), output)
 
       case _ => sys.exit(UsageError)
 

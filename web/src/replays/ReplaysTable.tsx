@@ -10,6 +10,7 @@ type Props = {
   /** Nothing while the list is loading. */
   rows?: ReplayRow[];
   pageSize: number;
+  /** The reader chose Stop for a replay; nothing has been stopped yet. */
   onStop: (id: string) => void;
 };
 

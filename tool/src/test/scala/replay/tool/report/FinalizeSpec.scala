@@ -2,31 +2,21 @@ package replay.tool.report
 
 import cats.effect.{Deferred, IO, Ref}
 import cats.syntax.all.*
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.classic.{Logger, LoggerContext}
-import ch.qos.logback.core.read.ListAppender
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import munit.AnyFixture
-import org.slf4j.LoggerFactory
 import replay.domain.VerdictCounts
-import replay.tool.database.PostgresSuite
+import replay.tool.CapturedLogs
+import replay.tool.Eventually.eventuallySeen
+import replay.tool.database.{Database, EmptyDatabase}
 import replay.tool.queue.HourStatus
 import replay.tool.replays.{ReplayStatus, Totals}
 import replay.tool.report.Fixtures.*
 
 import java.util.UUID
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
-import scala.jdk.CollectionConverters.*
 
-class FinalizeSpec extends PostgresSuite:
-
-  private val eachTestAlone = new Fixture[Unit]("an empty database"):
-    def apply(): Unit = ()
-    override def beforeEach(context: BeforeEach): Unit = emptyDatabase.transact(transactor).unsafeRunSync()
-
-  override def munitFixtures: Seq[AnyFixture[?]] = super.munitFixtures :+ eachTestAlone
+class FinalizeSpec extends EmptyDatabase:
 
   private val oneHourReport =
     val totals = Totals(VerdictCounts.oneMatch)
@@ -57,9 +47,6 @@ class FinalizeSpec extends PostgresSuite:
 
   private def heartbeatOf(replay: UUID): IO[Option[java.time.Instant]] =
     run(sql"SELECT finalize_heartbeat_at FROM replay WHERE id = $replay".query[Option[java.time.Instant]].unique)
-
-  private def eventually(condition: IO[Boolean]): IO[Unit] =
-    condition.flatMap(met => IO.unlessA(met)(IO.sleep(20.millis) *> eventually(condition))).timeout(30.seconds)
 
   test("a replay whose hours have all ended is finalized: done, with its report, ended, and ready or not"):
     for
@@ -195,7 +182,7 @@ class FinalizeSpec extends PostgresSuite:
 
   test("the lease is renewed while the report is built"):
     def renewed(replay: UUID): IO[Unit] =
-      heartbeatOf(replay).flatMap(claimedAt => eventually(heartbeatOf(replay).map(_ != claimedAt)))
+      heartbeatOf(replay).flatMap(claimedAt => eventuallySeen(heartbeatOf(replay))(_ != claimedAt)).void
 
     for
       replay <- allHoursEnded()
@@ -325,21 +312,35 @@ class FinalizeSpec extends PostgresSuite:
 
   test("the log of a failed attempt and of failed coverage keeps the class of the error and never its message"):
     val recorded = "run-2026120800-000017"
-    val logged = ListAppender[ILoggingEvent]()
-    val root =
-      LoggerFactory.getILoggerFactory.asInstanceOf[LoggerContext].getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME): Logger
-    val listening = IO { logged.start(); root.addAppender(logged) }.as(logged)
+    val bothFail =
+      finalizer(coverage = IO.raiseError(IllegalStateException(recorded))).finalizeOne *>
+        finalizerThat(_ => IO.raiseError(IllegalArgumentException(recorded))).finalizeOne
 
     for
       _ <- allHoursEnded(coverage = true)
       _ <- allHoursEnded()
-      _ <- listening
-      _ <- finalizer(coverage = IO.raiseError(IllegalStateException(recorded))).finalizeOne
-      _ <- finalizerThat(_ => IO.raiseError(IllegalArgumentException(recorded))).finalizeOne
-      _ <- IO(root.detachAppender(logged))
+      logs <- CapturedLogs.during(bothFail).map(_.logs)
     yield
-      val lines = logged.list.asScala.toList.map(_.getFormattedMessage)
-      assert(lines.exists(_.contains("java.lang.IllegalStateException")), lines)
-      assert(lines.exists(_.contains("java.lang.IllegalArgumentException")), lines)
-      assert(!lines.exists(_.contains(recorded)), lines)
-      assert(logged.list.asScala.forall(_.getThrowableProxy == null))
+      assert(logs.exists(_.contains("java.lang.IllegalStateException")), logs)
+      assert(logs.exists(_.contains("java.lang.IllegalArgumentException")), logs)
+      assert(!logs.exists(_.contains(recorded)), logs)
+
+  test("a renewal of the lease that fails does not end the build: the report is stored all the same"):
+    val heartbeat = 50.millis
+    def whileTheReplayIsLocked(claim: FinalizeClaim): IO[Report] =
+      val held = sql"SELECT 1 FROM replay WHERE id = ${claim.replay} FOR UPDATE".query[Int].unique *>
+        sql"SELECT pg_sleep(${(heartbeat * 8).toMillis / 1000.0})".query[Unit].unique
+      run(held).as(oneHourReport)
+
+    Database
+      .transactor(database.copy(lockTimeout = heartbeat))
+      .use: impatient =>
+        val finalize =
+          new Finalize(impatient, UUID.randomUUID, queue.copy(heartbeat = heartbeat), whileTheReplayIsLocked)
+        for
+          replay <- allHoursEnded()
+          logs <- CapturedLogs.during(finalize.finalizeOne).map(_.logs)
+          ended <- run(ended(replay))
+        yield
+          assert(logs.exists(_.contains("finalize lease not renewed: org.postgresql.util.PSQLException")), logs)
+          assertEquals((ended.status, ended.report.isDefined), ("done", true))

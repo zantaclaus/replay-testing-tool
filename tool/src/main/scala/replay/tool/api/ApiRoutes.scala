@@ -21,7 +21,7 @@ private[api] object ApiRoutes:
           .startReplay(start)
           .flatMap:
             case Right(started) => Accepted(started)
-            case Left(refusal) => failed(refusal.error, Some(refusal.field))
+            case Left(refusal) => failed(Refusals.error(refusal), Some(refusal.field))
 
     case request @ GET -> Root / "replays" =>
       filter(request.params) match
@@ -43,7 +43,7 @@ private[api] object ApiRoutes:
             api.replayExists(id).ifM(failed(ErrorWord.UnknownSourceFile), failed(ErrorWord.UnknownReplay))
 
     case POST -> Root / "replays" / UUIDVar(id) / "stop" =>
-      api.stopReplay(id).flatMap(_.fold(refusal => failed(refusal.error), _ => NoContent()))
+      api.stopReplay(id).flatMap(_.fold(refusal => failed(Refusals.error(refusal)), _ => NoContent()))
 
     case GET -> Root / "images" => api.images.flatMap(found(_))
     case GET -> Root / "images" / "latest" => api.latestImage.flatMap(found(_))
@@ -66,7 +66,7 @@ private[api] object ApiRoutes:
     case GET -> Root / "liveness" => NoContent()
 
   private def found[A: io.circe.Encoder](image: Either[ImageProblem, A]): IO[Response[IO]] =
-    image.fold(problem => failed(problem.error), Ok(_))
+    image.fold(problem => failed(Refusals.error(problem)), Ok(_))
 
   private def healthy(check: IO[Boolean]): IO[Response[IO]] = check.ifM(NoContent(), failed(ErrorWord.NotReady))
 

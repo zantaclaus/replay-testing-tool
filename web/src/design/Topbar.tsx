@@ -1,6 +1,5 @@
 import { classNames } from './classNames';
 import { SearchIcon } from './icons';
-import { LiveDot } from './LiveDot';
 import type { Tone } from './tone';
 import tones from './tone.module.css';
 import styles from './Topbar.module.css';
@@ -26,7 +25,7 @@ export function Topbar({ onSearch, service }: Props) {
       </button>
       {service && (
         <span role="status" className={classNames(styles.service, tones[service.tone])}>
-          <LiveDot tone={service.tone} />
+          <span className={styles.dot} aria-hidden="true" />
           {service.label}
         </span>
       )}

@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef } from 'react';
+import type { ComponentProps } from 'react';
 import { Link, type LinkProps } from 'react-router';
 import styles from './Button.module.css';
 import { classNames } from './classNames';
@@ -17,7 +17,7 @@ export function Button({
   className,
   type = 'button',
   ...button
-}: ComponentPropsWithoutRef<'button'> & Look) {
+}: ComponentProps<'button'> & Look) {
   return <button type={type} className={lookOf({ variant, size }, className)} {...button} />;
 }
 

@@ -5,10 +5,11 @@ import cats.syntax.all.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import fs2.Stream
-import replay.protocol.AttemptId
-import replay.tool.replays.{ImageProblem, Replays}
+import replay.protocol.{AttemptId, HourFailure}
+import replay.tool.database.StoredWords.given
 
 import java.util.UUID
+import scala.concurrent.duration.DurationInt
 
 class ClaimSpec extends QueueSuite:
 
@@ -163,11 +164,82 @@ class ClaimSpec extends QueueSuite:
 
   test("no hour of a stopped replay is claimed, by an instance that holds nothing or by one that holds its hours"):
     val queue = queueOf()
-    val replays = Replays(transactor, _ => IO.pure(Left(ImageProblem.UnknownImage)), defaultLanes = 4, 1)
     for
       replay <- replayOf("2026120800", "2026120801")
       held <- claimBy(queue)
-      stopped <- replays.stop(replay)
+      _ <- stop(replay)
       byIdle <- queueOf().claim(Nil)
       byHolder <- queue.claim(List(held))
-    yield assertEquals((stopped, byIdle, byHolder), (Right(()), None, None))
+    yield assertEquals((byIdle, byHolder), (None, None))
+
+  test("an hour that failed in a way that may pass is not claimed again before its pause has ended"):
+    val queue = queueOf(retryPause = 1.hour)
+    for
+      _ <- replayOf("2026120800")
+      failed <- claimBy(queue)
+      _ <- queue.fail(failed.attempt, HourFailure.BucketUnreachable, AttemptSteps.none)
+      duringThePause <- queue.claim(Nil)
+      _ <- pauseEnds(failed.attempt)
+      afterThePause <- queue.claim(Nil)
+    yield
+      assertEquals(duringThePause, None)
+      assertEquals(afterThePause.map(_.attempt), Some(failed.attempt.copy(number = 2)))
+
+  test("the pause grows with every failed attempt at the hour"):
+    val queue = queueOf(retryPause = 10.minutes)
+    def failOnce: IO[AttemptId] =
+      claimBy(queue).flatMap(claimed =>
+        queue.fail(claimed.attempt, HourFailure.BucketUnreachable, AttemptSteps.none).as(claimed.attempt)
+      )
+    for
+      _ <- replayOf("2026120800")
+      first <- failOnce
+      afterOne <- minutesPaused(first)
+      _ <- pauseEnds(first)
+      _ <- failOnce
+      afterTwo <- minutesPaused(first)
+    yield assertEquals((afterOne, afterTwo), (10, 20))
+
+  test("an idle instance passes over a replay whose only queued hours are pausing, and takes the next replay"):
+    val queue = queueOf(retryPause = 1.hour)
+    for
+      _ <- replayOf("2026120800")
+      newer <- replayOf("2026120900")
+      failed <- claimBy(queue)
+      _ <- queue.jvmLost(failed.attempt, AttemptSteps.none)
+      next <- queue.claim(Nil)
+    yield assertEquals(next.map(_.attempt.replay), Some(newer))
+
+  test("an hour given back at shutdown or taken from a dead holder is claimed again at once, whatever the pause"):
+    val queue = queueOf(retryPause = 1.hour)
+    for
+      _ <- replayOf("2026120800", "2026120801")
+      released <- claimBy(queue)
+      lost <- claimBy(queue)
+      _ <- queue.release(released.attempt, AttemptSteps.none)
+      _ <- expireLease(lost.attempt) *> reaper.reap
+      again <- queue.claim(Nil).replicateA(2)
+    yield assertEquals(again.flatten.map(_.attempt.hour), List(released.attempt.hour, lost.attempt.hour))
+
+  test("an hour that could not be started is given back without using up an attempt, and pauses"):
+    val queue = queueOf(retryPause = 1.hour)
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      _ <- queue.notStarted(claimed.attempt, AttemptSteps.none)
+      row <- hourRow(claimed.attempt)
+      attempts <- attemptRows(claimed.attempt)
+      atOnce <- queue.claim(Nil)
+    yield
+      assertEquals((row.status, row.failedAttempts), ("queued", 0))
+      assertEquals(attempts.map(_.cause), List(Some("released")))
+      assertEquals(atOnce, None)
+
+  private def pauseEnds(attempt: AttemptId): IO[Unit] =
+    sql"UPDATE replay_hour SET not_before = now() WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour}".update.run
+      .transact(transactor)
+      .void
+
+  private def minutesPaused(attempt: AttemptId): IO[Int] =
+    sql"""SELECT round(extract(epoch FROM not_before - now()) / 60)::int FROM replay_hour
+          WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour}""".query[Int].unique.transact(transactor)

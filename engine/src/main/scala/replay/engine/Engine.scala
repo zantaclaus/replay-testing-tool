@@ -3,7 +3,7 @@ package replay.engine
 import replay.domain.Hour
 import replay.engine.hour.{HourInFlight, HourReader, HourRuns, Turns}
 import replay.engine.image.LoadedAdapter
-import replay.engine.lanes.{EngineThreads, Lanes}
+import replay.engine.lanes.Lanes
 import replay.protocol.{AttemptId, FromEngine, HourFailure, ToEngine}
 import replay.recording.ExportFailure
 

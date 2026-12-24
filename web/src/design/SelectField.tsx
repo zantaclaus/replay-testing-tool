@@ -9,21 +9,10 @@ type Props = Omit<ComponentPropsWithoutRef<'select'>, 'id' | 'className'> & {
   label: string;
   hint?: ReactNode;
   invalid?: boolean;
-  /** A label shown inside the box, before the chevron. */
-  adornment?: ReactNode;
   className?: string;
 };
 
-export function SelectField({
-  id,
-  label,
-  hint,
-  invalid,
-  adornment,
-  className,
-  children,
-  ...select
-}: Props) {
+export function SelectField({ id, label, hint, invalid, className, children, ...select }: Props) {
   return (
     <Field label={label} htmlFor={id} hint={hint} invalid={invalid} className={className}>
       <select
@@ -35,7 +24,6 @@ export function SelectField({
       >
         {children}
       </select>
-      {adornment && <span className={styles.adornment}>{adornment}</span>}
       <span className={styles.chevron}>
         <ChevronDownIcon size={18} />
       </span>

@@ -34,10 +34,10 @@ class QueryPlanSpec extends QueueSuite:
   private def planOf(statement: Fragment): IO[String] =
     (fr"EXPLAIN" ++ statement).query[String].to[List].transact(transactor).map(_.mkString("\n"))
 
-  test("finding the oldest replay with queued hours reads only unfinished replays and queued hours"):
+  test("finding the oldest replay with hours to claim reads only unfinished replays and queued hours"):
     for
       _ <- busyQueue
-      plan <- planOf(Claim.oldestReplayWithQueuedHours.toFragment)
+      plan <- planOf(Claim.oldestReplayWithClaimableHours.toFragment)
     yield
       assert(plan.contains("replay_unfinished"), plan)
       assert(plan.contains("replay_hour_queued"), plan)

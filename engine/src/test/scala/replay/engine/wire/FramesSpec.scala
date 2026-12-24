@@ -2,7 +2,7 @@ package replay.engine.wire
 
 import munit.FunSuite
 import replay.engine.fixture.EngineHarness.attempt
-import replay.engine.lanes.EngineThreads
+import replay.engine.EngineThreads
 import replay.protocol.{FrameDecoder, FromEngine, Framing, Protocol, ToEngine}
 
 import java.nio.ByteBuffer

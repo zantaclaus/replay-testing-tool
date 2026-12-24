@@ -83,11 +83,7 @@ class ReportBuilderSpec extends PostgresSuite:
   test("the groups add up to the runs that are not a Match when an hour stored only its first 10,000 of them"):
     val replay = stored: replay =>
       insertFinishedHour(replay, midnight, matched = 500, statusChanged -> 9000, totalChanged -> 3500) *>
-        sql"""INSERT INTO non_match_run
-                (replay_id, hour, position_file, position_row, run_id, reason_kind, reason_detail, differences)
-              SELECT $replay, ${midnight.text}, 0, row, 'run-' || row, 'difference', ${statusChanged.detail},
-                     '{"kept": [], "total": 0}'::jsonb
-              FROM generate_series(0, 9999) AS row""".update.run.void
+        insertRuns(replay, midnight, rows = 10_000, statusChanged)
 
     for report <- replay.flatMap(reportOf(_))
     yield
@@ -136,11 +132,7 @@ class ReportBuilderSpec extends PostgresSuite:
     val lastRow = ReportBuilder.PageRows + 5L
     val replay = stored: replay =>
       insertFinishedHour(replay, midnight, 0, renamed -> (lastRow + 1), statusChanged -> 1) *>
-        sql"""INSERT INTO non_match_run
-                (replay_id, hour, position_file, position_row, run_id, reason_kind, reason_detail, differences)
-              SELECT $replay, ${midnight.text}, 0, row, 'run-' || row, 'approved rules', ${renamed.detail},
-                     '{"kept": [], "total": 0}'::jsonb
-              FROM generate_series(0, ${lastRow - 1}) AS row""".update.run *>
+        insertRuns(replay, midnight, rows = lastRow, renamed) *>
         insertRun(replay, midnight, lastRow, statusChanged)
 
     assertIO(

@@ -3,7 +3,6 @@ import { Card } from '../../design/Card';
 import { Checkbox } from '../../design/Checkbox';
 import { classNames } from '../../design/classNames';
 import { SearchIcon } from '../../design/icons';
-import { Label } from '../../design/Label';
 import { StaggerItem, StaggerList } from '../../design/motion';
 import { ProgressBar } from '../../design/ProgressBar';
 import { Segmented } from '../../design/Segmented';
@@ -13,6 +12,7 @@ import { withUrlState } from '../../url/useUrlState';
 import { shareLabel } from '../../words';
 import type { FileRow, GapRow } from './coverage';
 import styles from './CoverageTab.module.css';
+import { GapKind } from './GapKind';
 
 const NOT_CHOSEN = { file: '', line: '', view: 'files' };
 
@@ -94,8 +94,8 @@ export function FileList(props: Props) {
             </>
           ) : (
             <>
-              <span>Lines</span>
-              <span>File</span>
+              <span>Lines and file</span>
+              <span>Kind</span>
             </>
           )}
         </div>
@@ -141,10 +141,10 @@ export function FileList(props: Props) {
                   className={classNames(styles.gap, isChosen && styles.chosen)}
                 >
                   <span className={styles.gapLines}>{gap.label}</span>
-                  <Label tone={gap.kind === 'missed' ? 'red' : 'warn'} size="small">
-                    {gap.kind}
-                  </Label>
-                  <span className={classNames(text.mono, text.ellipsis)}>{gap.name}</span>
+                  <GapKind kind={gap.kind} />
+                  <span className={classNames(text.mono, styles.gapFile)} title={gap.path}>
+                    {gap.name}
+                  </span>
                 </Link>
               </StaggerItem>
             );

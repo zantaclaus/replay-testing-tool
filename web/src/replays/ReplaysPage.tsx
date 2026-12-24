@@ -1,33 +1,34 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { errorMessage } from '../api/errorMessage';
 import { replaysQuery } from '../api/queries';
 import { hasEnded, stopReplay, type ReplaySummary } from '../api/replays';
 import { paths } from '../app/paths';
-import { ButtonLink } from '../design/Button';
+import { Button, ButtonLink } from '../design/Button';
 import { Card } from '../design/Card';
 import { PlusIcon, SearchIcon } from '../design/icons';
 import { Notice } from '../design/Notice';
 import { Page } from '../design/Page';
 import { PageHeader } from '../design/PageHeader';
 import { Pagination } from '../design/Pagination';
-import { SelectField } from '../design/SelectField';
+import { PickField } from '../design/PickField';
 import { TextField } from '../design/TextField';
 import { useNow } from '../time/useNow';
-import { counted } from '../words';
+import { counted, short } from '../words';
 import { countByStatus, filterReplays, handlersOf, pageOf } from './filters';
 import { replayRow } from './replayRow';
 import styles from './ReplaysPage.module.css';
 import { ReplaysTable } from './ReplaysTable';
 import { StatusTabs } from './StatusTabs';
+import { StopQuestion } from './StopQuestion';
 import { useReplayFilters } from './useReplayFilters';
 import { VerdictLegend } from './VerdictLegend';
 
 const PAGE_SIZE = 10;
 
 export function ReplaysPage() {
-  const { data, error } = useQuery(replaysQuery);
+  const { data, error, refetch } = useQuery(replaysQuery);
   const { filters, page, change } = useReplayFilters();
   const now = useNow();
   const search = useSearchFocus();
@@ -37,6 +38,7 @@ export function ReplaysPage() {
     mutationFn: stopReplay,
     onSettled: () => queryClient.invalidateQueries({ queryKey: replaysQuery.queryKey }),
   });
+  const [askedToStop, setAskedToStop] = useState<string>();
 
   const replays = data?.replays;
   const found = replays && filterReplays(replays, filters);
@@ -57,20 +59,20 @@ export function ReplaysPage() {
       <Card flush aria-label="Replays">
         <StatusTabs current={filters.status} counts={replays && countByStatus(replays, filters)} />
         <div className={styles.toolbar}>
-          <SelectField
+          <PickField
             id="handler-filter"
             label="Handler"
+            searchLabel="Search handlers"
             className={styles.handler}
+            options={[
+              { value: '', label: 'All handlers' },
+              ...handlersOf(replays ?? []).map((handler) => ({ value: handler, label: handler })),
+            ]}
             value={filters.handler}
-            onChange={(event) => {
-              change({ handler: event.target.value });
+            onChange={(handler) => {
+              change({ handler });
             }}
-          >
-            <option value="">All handlers</option>
-            {handlersOf(replays ?? []).map((handler) => (
-              <option key={handler}>{handler}</option>
-            ))}
-          </SelectField>
+          />
           <TextField
             ref={search}
             id="replay-search"
@@ -88,6 +90,11 @@ export function ReplaysPage() {
         {error && (
           <div className={styles.notice}>
             <Notice tone="bad">{errorMessage(error)}</Notice>
+            {!replays && (
+              <Button variant="outline" size="small" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            )}
           </div>
         )}
         {stop.error && (
@@ -95,11 +102,13 @@ export function ReplaysPage() {
             <Notice tone="bad">Could not stop the replay. {errorMessage(stop.error)}</Notice>
           </div>
         )}
-        <ReplaysTable
-          rows={shown?.rows.map((replay) => replayRow(replay, now))}
-          pageSize={PAGE_SIZE}
-          onStop={stop.mutate}
-        />
+        {(replays || !error) && (
+          <ReplaysTable
+            rows={shown?.rows.map((replay) => replayRow(replay, now))}
+            pageSize={PAGE_SIZE}
+            onStop={setAskedToStop}
+          />
+        )}
         {shown && found.length > 0 && (
           <Pagination
             page={shown.page}
@@ -111,6 +120,18 @@ export function ReplaysPage() {
           />
         )}
       </Card>
+      {askedToStop && (
+        <StopQuestion
+          replay={`replay ${short(askedToStop)}`}
+          onKeep={() => {
+            setAskedToStop(undefined);
+          }}
+          onStop={() => {
+            setAskedToStop(undefined);
+            stop.mutate(askedToStop);
+          }}
+        />
+      )}
       <footer className={styles.footer}>
         <span>Filters and search look at the latest 100 replays.</span>
         <VerdictLegend />

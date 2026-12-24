@@ -6,6 +6,11 @@
       <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSS'Z', UTC} %-5level %logger{30} %replace(%msg){'[\r\n]+', ' '}%thrown%n</pattern>
     </encoder>
   </appender>
+  <!-- The pool, the migrations and the HTTP server say at INFO how they start and stop; the tool's own lines are what
+       an operator reads, so of those three only warnings and errors are kept. -->
+  <logger name="com.zaxxer.hikari" level="WARN"/>
+  <logger name="org.flywaydb" level="WARN"/>
+  <logger name="org.http4s.ember" level="WARN"/>
   <root level="INFO">
     <appender-ref ref="STDOUT"/>
   </root>

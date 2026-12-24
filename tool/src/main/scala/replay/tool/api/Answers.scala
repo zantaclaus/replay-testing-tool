@@ -4,7 +4,8 @@ import cats.effect.IO
 import io.circe.parser.decode
 import io.circe.{CursorOp, Decoder, DecodingFailure, Encoder}
 import org.http4s.circe.jsonEncoderWithPrinterOf
-import org.http4s.{EntityEncoder, Request, Response, Status}
+import org.http4s.{EntityEncoder, Request, Response}
+import replay.tool.database.JsonStyle
 
 import java.nio.charset.StandardCharsets.UTF_8
 
@@ -17,7 +18,7 @@ private[api] object Answers:
   given [A: Encoder]: EntityEncoder[IO, A] = jsonEncoderWithPrinterOf(JsonStyle.printer)
 
   def failed(error: ErrorWord, field: Option[String] = None): IO[Response[IO]] =
-    IO.fromEither(Status.fromInt(error.status)).map(Response[IO](_).withEntity(ApiError(error, field)))
+    IO.pure(Response[IO](error.status).withEntity(ApiError(error, field)))
 
   /** Answers a request whose body reads as an `A`. A body that does not is an `invalid request`. Of the reason only the
     * name of the field is kept, which comes from the decoder: the parser's own message may quote what was sent.

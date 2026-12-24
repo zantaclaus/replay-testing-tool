@@ -2,6 +2,7 @@ package replay.tool
 
 import cats.effect.{ExitCode, IO, IOApp, Resource}
 import cats.syntax.all.*
+import org.typelevel.log4cats.slf4j.Slf4jLogger
 import replay.protocol.Protocol
 import replay.recording.Export
 import replay.tool.api.{Api, HttpApi}
@@ -11,7 +12,7 @@ import replay.tool.health.{Bucket, Health, Startup}
 import replay.tool.images.{ImageCache, ImagePull, Images, Registry}
 import replay.tool.queue.{Heartbeat, HourQueue, Reaper}
 import replay.tool.replays.{ImageProblem, Replays}
-import replay.tool.report.{CoverageOutcome, Finalize}
+import replay.tool.report.Finalize
 import replay.tool.settings.{ByteSize, Settings}
 import replay.tool.speedtest.SpeedTests
 import replay.tool.worker.{ReplayBinding, Worker}
@@ -20,6 +21,7 @@ import replay.tool.worker.{ReplayBinding, Worker}
 object Main extends IOApp:
 
   private val WrongSettings = ExitCode(2)
+  private val logger = Slf4jLogger.getLogger[IO]
 
   def run(args: List[String]): IO[ExitCode] =
     Settings.load(sys.env, ByteSize.bytes(Runtime.getRuntime.maxMemory)) match
@@ -46,8 +48,6 @@ object Main extends IOApp:
         settings.queue,
         SpeedTests.reading(settings.warehouse, exported, settings.speedTest)
       )
-      descriptions = Descriptions(transactor, settings.replay, imageCache.folder)
-      coverage = ReplayCoverage(transactor, descriptions, imageCache.folder)
       sources = Sources(transactor)
       replays = Replays(
         transactor,
@@ -58,7 +58,7 @@ object Main extends IOApp:
       health = Health(
         transactor,
         settings.queue,
-        registry = registry.ping.timeout(Health.ProbeTimeout),
+        registry = registry.ping,
         bucket = Bucket.probe(bucket, settings.bucket.bucket)
       )
       api = Api(
@@ -69,8 +69,8 @@ object Main extends IOApp:
         timings = replays.timings,
         source = sources.read,
         stopReplay = replays.stop,
-        images = images.list.map(_.leftMap(ImageProblem.of)),
-        latestImage = images.latest.map(_.leftMap(ImageProblem.of)),
+        images = ImageProblem.answering(images.list),
+        latestImage = ImageProblem.answering(images.latest),
         image = ImageProblem.resolving(images.image),
         startSpeedTest = speedTests.start,
         speedTests = speedTests.list,
@@ -81,6 +81,8 @@ object Main extends IOApp:
       )
       _ <- HttpApi.server(settings.httpPort, HttpApi.app(api, settings.webDir))
       _ <- Resource.eval(startup.after(Database.migrate(settings.database)))
+      descriptions = Descriptions(transactor, settings.replay, imageCache.folder(_).map(_.path))
+      coverage = ReplayCoverage(transactor, replays.subject, descriptions, sources, imageCache.folder)
       finalize = Finalize(
         transactor,
         id,
@@ -88,7 +90,7 @@ object Main extends IOApp:
         settings.signOff,
         settings.examplesPerGroup,
         descriptions.kept,
-        replay => coverage.measure(replay).map(CoverageOutcome(_, _))
+        coverage.measure
       )
       heartbeat <- Heartbeat.resource(settings.database, settings.queue, id, settings.replay.hoursInFlight)
       worker <- Resource.eval(
@@ -97,10 +99,11 @@ object Main extends IOApp:
           heartbeat,
           Reaper(transactor, settings.queue),
           finalize.finalizeOne,
-          ReplayBinding(transactor, imageCache, descriptions, settings.replay, settings.bucket).of,
+          ReplayBinding(replays.subject, imageCache, descriptions, settings.replay, settings.bucket).of,
           settings.replay,
           settings.queue
         )
       )
       _ <- Worker.resource(worker)
+      _ <- Resource.eval(logger.info(s"instance $id is working, and answers on port ${settings.httpPort}"))
     yield ()

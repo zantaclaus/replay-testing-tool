@@ -21,15 +21,20 @@ object FixtureJar:
     *   Java source text by fully qualified class name
     * @param bundled
     *   sources of what the jar brings along, compiled on their own; the other sources may use them
+    * @param leftOut
+    *   sources the others may use too, of classes the jar does not hold: a dependency missing from the class path
     */
   def build(
       folder: Path,
       sources: Map[String, String],
       registered: List[String] = Nil,
-      bundled: Map[String, String] = Map.empty
+      bundled: Map[String, String] = Map.empty,
+      leftOut: Map[String, String] = Map.empty
   ): Path =
     val bundledClasses = compile(folder.resolve("bundled"), bundled, classPath = Nil)
-    val classes = compile(folder.resolve("handler"), sources, classPath = List(contract, bundledClasses))
+    val leftOutClasses = compile(folder.resolve("left-out"), leftOut, classPath = Nil)
+    val classes =
+      compile(folder.resolve("handler"), sources, classPath = List(contract, bundledClasses, leftOutClasses))
     if registered.nonEmpty then
       val services = Files.createDirectories(classes.resolve("META-INF/services"))
       val _ = Files.write(services.resolve(classOf[ReplayAdapter[?]].getName), registered.asJava)

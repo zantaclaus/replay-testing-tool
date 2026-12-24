@@ -3,16 +3,16 @@ package replay.engine.hour
 import replay.domain.Hour
 import replay.recording.{DataFile, Export, ExportFailure, PositionedRun, RunReader}
 
-/** The runs of one hour, ready to be read a row group at a time.
+/** The runs of one hour, ready to be read a batch at a time.
   *
   * @param total
   *   the number of runs in the hour, known from the footers before any run is read
-  * @param rowGroups
+  * @param batches
   *   in position order; nothing may be read after the first failure
   */
 private[engine] final case class HourRuns(
     total: Long,
-    rowGroups: Iterator[Either[ExportFailure, Vector[PositionedRun]]],
+    batches: Iterator[Either[ExportFailure, Vector[PositionedRun]]],
     close: () => Unit
 )
 

@@ -1,6 +1,5 @@
-package replay.engine.lanes
+package replay.engine.hour
 
-import replay.engine.hour.HourInFlight
 import replay.recording.PositionedRun
 
 /** Some runs of one hour, replayed by one lane from first to last. */

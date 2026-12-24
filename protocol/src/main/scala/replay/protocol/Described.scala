@@ -14,13 +14,20 @@ final case class Described(adapterApi: Int, handlers: List[DescribedHandler], fa
 /** A handler, the class of its adapter, and what the adapter says about itself. */
 final case class DescribedHandler(adapter: String, description: Description) derives Codec.AsObject
 
-/** A fault, and the class of the adapter that has it. A fault of the whole image names no class. */
-final case class DescribeFailure(fault: AdapterFault, adapter: Option[String])
+/** A fault, and the class of the adapter that has it. A fault of the whole image names no class.
+  *
+  * @param thrown
+  *   when the adapter threw: the class of what it threw, then `: ` and the class that is missing when it is a
+  *   `NoClassDefFoundError` or a `ClassNotFoundException`. Never an exception's message
+  */
+final case class DescribeFailure(fault: AdapterFault, adapter: Option[String], thrown: Option[String] = None)
 
 object DescribeFailure:
   given Codec[DescribeFailure] = Codec.from(
-    Decoder.forProduct2("fault", "adapter")(DescribeFailure.apply),
+    Decoder.forProduct3("fault", "adapter", "thrown")(DescribeFailure.apply),
     Encoder
-      .forProduct2("fault", "adapter")((failure: DescribeFailure) => (failure.fault, failure.adapter))
+      .forProduct3("fault", "adapter", "thrown")((failure: DescribeFailure) =>
+        (failure.fault, failure.adapter, failure.thrown)
+      )
       .mapJson(_.dropNullValues)
   )

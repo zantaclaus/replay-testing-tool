@@ -7,17 +7,18 @@ import doobie.postgres.implicits.*
 import io.circe.parser.decode
 import io.circe.syntax.*
 import replay.domain.*
+import replay.tool.TestSettings
+import replay.tool.database.ReplayRows
 import replay.tool.queue.{AttemptCause, HourStatus}
 import replay.tool.replays.ReplayStatus
 import replay.tool.settings.{QueueSettings, SignOffSettings}
 
 import java.util.UUID
-import scala.concurrent.duration.DurationInt
 
 /** Replays as the queue leaves them for finalize: hours that have ended, with their groups and stored runs. */
 private[report] object Fixtures:
 
-  def hour(text: String): Hour = Hour.parse(text).get
+  export ReplayRows.hour
 
   val midnight: Hour = hour("2026120800")
 
@@ -48,8 +49,7 @@ private[report] object Fixtures:
   def hits(runsPerRule: (Rule, Int)*): RuleHits =
     runsPerRule.flatMap((rule, runs) => List.fill(runs)(RuleHits.oneRun(List(rule)))).foldLeft(RuleHits.none)(_ + _)
 
-  val queue: QueueSettings =
-    QueueSettings(hourAttempts = 3, lease = 30.seconds, heartbeat = 10.seconds, poll = 2.seconds)
+  val queue: QueueSettings = TestSettings.queue
 
   val thresholds: SignOffSettings = SignOffSettings(maxErrorShare = 0.01, minFullDays = 3, maxGapLines = 20)
 
@@ -71,13 +71,8 @@ private[report] object Fixtures:
           one.replayErrors * runs
         )
 
-  val emptyDatabase: ConnectionIO[Unit] = sql"TRUNCATE replay CASCADE".update.run.void
-
   def insertReplay(status: ReplayStatus = ReplayStatus.Running, coverage: Boolean = false): ConnectionIO[UUID] =
-    sql"""INSERT INTO replay (id, handler, image_commit, image_digest, from_hour, to_hour, lanes, coverage, status)
-          VALUES (gen_random_uuid(), 'allocate-order', 'commit', 'sha256:digest', ${midnight.text}, ${midnight.text}, 4,
-                  $coverage, ${status.word})
-          RETURNING id""".query[UUID].unique
+    ReplayRows.insertReplay(status, coverage, from = midnight.text, to = midnight.text)
 
   def insertHour(
       replay: UUID,
@@ -119,6 +114,15 @@ private[report] object Fixtures:
             (replay_id, hour, position_file, position_row, run_id, reason_kind, reason_detail, differences)
           VALUES ($replay, ${hour.text}, 0, $row, ${runId(hour, row)}, ${reason.kind.word}, ${reason.detail},
                   ${differences.asJson.noSpaces}::jsonb)""".update.run.void
+
+  /** Stored non-Match runs at the first `rows` rows of the hour's first file, all of one reason and with no difference.
+    */
+  def insertRuns(replay: UUID, hour: Hour, rows: Long, reason: Reason): ConnectionIO[Unit] =
+    sql"""INSERT INTO non_match_run
+            (replay_id, hour, position_file, position_row, run_id, reason_kind, reason_detail, differences)
+          SELECT $replay, ${hour.text}, 0, row, 'run-' || ${hour.text} || '-' || lpad(row::text, 6, '0'),
+                 ${reason.kind.word}, ${reason.detail}, ${Differences.none.asJson.noSpaces}::jsonb
+          FROM generate_series(0, ${rows - 1}) AS row""".update.run.void
 
   def insertAttempt(
       replay: UUID,

@@ -18,15 +18,17 @@ export type SidebarReplay = {
 };
 
 type Props = {
-  /** Nothing while the list is loading. */
+  /** Nothing while the list is loading, or when it could not be loaded. */
   replays?: { total: number; latest: SidebarReplay[] };
+  /** The list could not be loaded, so there is nothing to wait for. */
+  replaysFailed?: boolean;
   /** The colour of the dot beside Service; nothing until readiness is known. */
   serviceTone?: Tone;
   /** The id of the replay on screen, which is marked as the current page. */
   currentReplayId?: string;
 };
 
-export function Sidebar({ replays, serviceTone, currentReplayId }: Props) {
+export function Sidebar({ replays, replaysFailed = false, serviceTone, currentReplayId }: Props) {
   return (
     <aside aria-label="Navigation" className={styles.sidebar}>
       <Link to="/replays" className={styles.brand}>
@@ -81,6 +83,8 @@ export function Sidebar({ replays, serviceTone, currentReplayId }: Props) {
             All {replays.total} replays
           </Link>
         </>
+      ) : replaysFailed ? (
+        <p className={styles.failed}>The replays could not be loaded.</p>
       ) : (
         <div className={styles.loading} aria-busy="true" aria-label="Loading the latest replays">
           <Skeleton height={40} radius={8} />

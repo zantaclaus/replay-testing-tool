@@ -29,18 +29,22 @@ object Fixtures:
     HourTimings(waiting = 40.millis, replaying = 95.seconds)
   )
 
+  val startHour: ToEngine = ToEngine.StartHour(attempt, runTimeLimit = 30.seconds, maxNonMatchRuns = 10_000)
+  val ready: FromEngine = FromEngine.Ready(protocol = Protocol.Version, adapterApi = 1)
+  val coverage: FromEngine = FromEngine.Coverage(attempt, CoverageChunk(Array[Byte](1, 2, 3)))
+
   val toEngine: List[ToEngine] = List(
-    ToEngine.StartHour(attempt, runTimeLimit = 30.seconds, maxNonMatchRuns = 10_000),
+    startHour,
     ToEngine.CancelHour(attempt),
     ToEngine.Shutdown
   )
 
   val fromEngine: List[FromEngine] = List(
-    FromEngine.Ready(protocol = Protocol.Version, adapterApi = 1),
+    ready,
     FromEngine.StartFailed(StartFailure.AdapterNotLoaded),
     FromEngine.Progress(attempt, runsDone = 12_500, runsTotal = 50_000),
     FromEngine.NonMatchRuns(attempt, List(nonMatchRun(row = 17), nonMatchRun(row = 42))),
-    FromEngine.Coverage(attempt, CoverageChunk(Array[Byte](1, 2, 3))),
+    coverage,
     hourDone,
     FromEngine.HourFailed(attempt, HourFailure.NoExport),
     FromEngine.HourCancelled(attempt)

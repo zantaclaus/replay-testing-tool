@@ -5,6 +5,8 @@ import cats.syntax.all.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.domain.Hour
+import replay.tool.Eventually.eventuallySeen
+import replay.tool.TestSettings
 import replay.tool.database.PostgresSuite
 import replay.tool.settings.QueueSettings
 import replay.tool.speedtest.SpeedTestFailure.{InstanceLost, InternalError, QueryTimeout}
@@ -26,7 +28,7 @@ class SpeedTestsSpec extends PostgresSuite:
     )
 
   private def queue(lease: FiniteDuration = 30.seconds, heartbeat: FiniteDuration = 10.seconds) =
-    QueueSettings(hourAttempts = 3, lease = lease, heartbeat = heartbeat, poll = 2.seconds)
+    TestSettings.queue.copy(lease = lease, heartbeat = heartbeat)
 
   private def speedTests(read: SpeedTests.Read, queue: QueueSettings = queue()): Resource[IO, SpeedTests] =
     SpeedTests.resource(transactor, UUID.randomUUID, queue, read)
@@ -41,7 +43,7 @@ class SpeedTestsSpec extends PostgresSuite:
     tests.start(request).map(_.fold(_ => fail("a speed test was already running"), _.id))
 
   private def ended(tests: SpeedTests, id: UUID): IO[SpeedTest] =
-    (IO.sleep(20.millis) *> tests.get(id).map(_.get)).iterateUntil(_.status != Running).timeout(10.seconds)
+    eventuallySeen(tests.get(id).map(_.get))(_.status != Running)
 
   private def renewedPast(id: UUID, lease: FiniteDuration): IO[Unit] =
     val renewed =
@@ -49,7 +51,7 @@ class SpeedTestsSpec extends PostgresSuite:
         .query[Boolean]
         .unique
         .transact(transactor)
-    (IO.sleep(20.millis) *> renewed).iterateUntil(identity).timeout(10.seconds).void
+    eventuallySeen(renewed)(identity).void
 
   private def runningWithHeartbeat(age: FiniteDuration): IO[UUID] =
     val id = UUID.randomUUID
@@ -132,7 +134,7 @@ class SpeedTestsSpec extends PostgresSuite:
       for
         broken <- started(tests)
         shown <- ended(tests, broken)
-        next <- (IO.sleep(20.millis) *> tests.start(fromS3)).iterateUntil(_.isRight).timeout(10.seconds)
+        next <- eventuallySeen(tests.start(fromS3))(_.isRight)
       yield
         assert(next.isRight)
         assertEquals((shown.status, shown.failure, shown.steps), (Failed, Some(InternalError), Nil))

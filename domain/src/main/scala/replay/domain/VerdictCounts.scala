@@ -13,12 +13,6 @@ final case class VerdictCounts(
 
   def runs: Long = matched + expectedMismatch + mismatch + couldNotReplay
 
-  def of(verdict: Verdict): Long = verdict match
-    case Verdict.Match => matched
-    case Verdict.ExpectedMismatch => expectedMismatch
-    case Verdict.Mismatch => mismatch
-    case Verdict.CouldNotReplay => couldNotReplay
-
   def errorShare: Double = if runs == 0 then 0.0 else replayErrors.toDouble / runs
 
   def +(other: VerdictCounts): VerdictCounts = VerdictCounts(

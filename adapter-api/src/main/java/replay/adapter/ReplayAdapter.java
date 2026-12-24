@@ -42,7 +42,9 @@ import java.util.Set;
 public interface ReplayAdapter<I> {
 
   /**
-   * The handler's name as the pages show it, for example {@code "allocate-order"}.
+   * The handler's name as the pages show it, for example {@code "allocate-order"}: a letter or
+   * underscore, then up to 63 letters, digits, underscores or hyphens. The image build refuses any
+   * other name.
    *
    * @return a name that is unique within an image
    */

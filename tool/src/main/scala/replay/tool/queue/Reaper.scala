@@ -19,12 +19,13 @@ object Reaper:
   private def leaseAgo(settings: QueueSettings): Fragment =
     fr"now() - make_interval(secs => ${settings.lease.toMillis / 1000.0})"
 
-  /** An hour whose lease expired returns to the queue or fails, and its attempt ends as `lease lost`. An hour locked
-    * right now is being saved by its holder and is left to it.
+  /** An hour whose lease expired returns to the queue or fails, and its attempt ends as `lease lost`. It may be claimed
+    * at once: the lease it waited out was its pause. An hour locked right now is being saved by its holder and is left
+    * to it.
     */
   private[queue] def expireLeases(settings: QueueSettings): Query0[Reaped] =
     (fr"""WITH expired AS (
-            UPDATE replay_hour SET""" ++ AttemptEnd.backToQueue(AttemptCause.LeaseLost, settings) ++
+            UPDATE replay_hour SET""" ++ AttemptEnd.backToQueue(AttemptCause.LeaseLost, ClaimAgain.AtOnce, settings) ++
       fr"""WHERE (replay_id, hour) IN (
               SELECT replay_id, hour
               FROM replay_hour

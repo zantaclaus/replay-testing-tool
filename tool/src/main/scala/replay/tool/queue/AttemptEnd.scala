@@ -16,13 +16,18 @@ private[queue] object AttemptEnd:
   /** The new values of an hour that an attempt gives back: queued again, or failed when its attempts are used up or it
     * has been claimed as often as any hour may be.
     */
-  def backToQueue(cause: AttemptCause, settings: QueueSettings): Fragment =
+  def backToQueue(cause: AttemptCause, again: ClaimAgain, settings: QueueSettings): Fragment =
     val counted = if cause.countsAsFailed then 1 else 0
     val exhausted =
       fr"(failed_attempts + $counted >= ${settings.hourAttempts} OR attempt >= ${QueueSettings.MaxClaims})"
+    val notBefore = again match
+      case ClaimAgain.AtOnce => fr"NULL"
+      case ClaimAgain.AfterAPause =>
+        fr"now() + greatest(failed_attempts + $counted, 1) * make_interval(secs => ${settings.retryPause.toMillis / 1000.0})"
     fr"status = CASE WHEN" ++ exhausted ++ fr"THEN 'failed' ELSE 'queued' END," ++
       fr"failure = CASE WHEN" ++ exhausted ++ fr"THEN ${HourFailureCause.AttemptsExhausted.word} END," ++
       fr"finished_at = CASE WHEN" ++ exhausted ++ fr"THEN now() END," ++
+      fr"not_before =" ++ notBefore ++ fr"," ++
       fr"""failed_attempts = failed_attempts + $counted,
            solo = solo OR ${cause == AttemptCause.JvmLost},
            holder = NULL,
@@ -66,33 +71,24 @@ private[queue] object AttemptEnd:
       fr"""WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour} AND number = ${attempt.number}
              AND ended_at IS NULL"""
 
-  /** Ends the attempt as `stopped` when its hour was stopped under it. */
-  def closeStopped(attempt: AttemptId, steps: AttemptSteps): Update0 =
-    (close(attempt, AttemptCause.Stopped, None, steps) ++
-      fr"""AND EXISTS (
-             SELECT 1 FROM replay_hour h
-             WHERE h.replay_id = hour_attempt.replay_id AND h.hour = hour_attempt.hour
-               AND h.attempt = hour_attempt.number AND h.status = 'stopped')""").update
-
-  /** Fails every hour of the replay that has not ended, whoever holds it, and ends the attempts in flight.
-    *
-    * Two statements, because an hour may be claimed while the first waits for its row: the first then fails that hour
-    * too, but could not see the attempt the claim wrote. The second statement can.
+  /** Fails every hour of the replay that has not ended, whoever holds it, and ends the attempts in flight. No hour of
+    * the replay is claimed meanwhile: the replay's row is locked first (see [[Claim.lockReplay]]).
     */
   def failReplay(replay: UUID, failure: HourFailureCause): ConnectionIO[Unit] =
     val failHours =
       sql"""UPDATE replay_hour
             SET status = 'failed',
                 failure = ${failure.word},
-                finished_at = now(),
+                finished_at = greatest(now(), claimed_at),
                 failed_attempts = failed_attempts + CASE WHEN status = 'running' THEN 1 ELSE 0 END,
                 holder = NULL,
                 heartbeat_at = NULL
             WHERE replay_id = $replay AND status IN ('queued', 'running')"""
     val endAttempts =
       sql"""UPDATE hour_attempt a
-            SET ended_at = now(), cause = ${AttemptCause.HourFailed.word}, failure = ${failure.word}
+            SET ended_at = greatest(now(), a.claimed_at), cause = ${AttemptCause.HourFailed.word},
+                failure = ${failure.word}
             FROM replay_hour h
             WHERE a.replay_id = $replay AND a.ended_at IS NULL
               AND h.replay_id = a.replay_id AND h.hour = a.hour AND h.attempt = a.number AND h.status = 'failed'"""
-    failHours.update.run *> endAttempts.update.run.void
+    Claim.lockReplay(replay) *> failHours.update.run *> endAttempts.update.run.void

@@ -56,6 +56,10 @@ public record Rule(Kind kind, String pattern, boolean approved, String why) {
       Pattern.compile(
           "state:" + SEGMENTS + "|call:" + NAME_OR_ANY + "\\." + NAME_OR_ANY + "(:request" + SEGMENTS + ")?");
 
+  private static final String FORMS =
+      " (a pattern is state:/a/*/b, call:<service>.<operation>:request/a/*/b or"
+          + " call:<service>.<operation>; a list index is written *)";
+
   /**
    * Checks the rule. Prefer the factories {@link #ignore}, {@link #presence}, {@link #mask} and
    * {@link #expected}.
@@ -65,7 +69,7 @@ public record Rule(Kind kind, String pattern, boolean approved, String why) {
    */
   public Rule {
     if (!PATTERN.matcher(pattern).matches()) {
-      throw new IllegalArgumentException("not a rule pattern: " + pattern);
+      throw new IllegalArgumentException("not a rule pattern: " + pattern + FORMS);
     }
     if (why.isBlank()) {
       throw new IllegalArgumentException("the rule on " + pattern + " needs a reason");

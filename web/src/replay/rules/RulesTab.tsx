@@ -20,7 +20,7 @@ export function RulesTab({ rules }: { rules: RuleRuns[] }) {
   return (
     <Card flush aria-labelledby="rules">
       <div className={styles.head}>
-        <div>
+        <div className={styles.words}>
           <CardTitle id="rules">Rules of this replay</CardTitle>
           <span className={text.muted}>
             An approved rule changes verdicts. A proposed rule changes none: its count is the runs
@@ -75,8 +75,10 @@ export function RulesTab({ rules }: { rules: RuleRuns[] }) {
               <td className={styles.number}>
                 {runs === 0 ? (
                   <Label tone="warn">Never used</Label>
-                ) : (
+                ) : rule.approved ? (
                   <b>{runs.toLocaleString('en-US')}</b>
+                ) : (
+                  <Label tone="info">Would cover {runs.toLocaleString('en-US')}</Label>
                 )}
               </td>
             </StaggerRow>

@@ -12,7 +12,7 @@ that runs all of it on a laptop with `docker compose`. Nothing reaches outside t
 - The handler contract, and how to add a handler: [docs/adapter.md](docs/adapter.md)
 - The HTTP API: [docs/api.md](docs/api.md)
 - Every setting: [docs/settings.md](docs/settings.md)
-- Measurements, and what was left out: [docs/measurements.md](docs/measurements.md)
+- Measurements, and what was not done or done differently: [docs/measurements.md](docs/measurements.md)
 
 ## From clone to a finished replay
 
@@ -59,7 +59,7 @@ Replay `PR-1` over the hours 00:00 to 02:00 of the same day to see a replay wher
 
 | Service | Stands in for | From the host | Notes |
 |---|---|---|---|
-| `tool-1`, `tool-2` | the production pods | <http://localhost:8081>, <http://localhost:8082> | one image, one database, an image cache each |
+| `tool-1`, `tool-2` | the production pods | <http://localhost:8081>, <http://localhost:8082> | one image (`replay-tool:replay`, built once, by `tool-1`), one database, an image cache each |
 | `postgres` | the tool's database | `docker compose exec postgres psql -U replay replay` | the only queue and the only store of results |
 | `minio` | the S3 bucket of recorded runs | `localhost:9000`, console <http://localhost:9001> | bucket `recordings`; the tool's user can only read it |
 | `minio-init` | | | creates the bucket and its two users, then exits |
@@ -72,6 +72,9 @@ The tool never gets them. All credentials are playground values and are written 
 
 The playground starts each instance with `SIGN_OFF_MIN_FULL_DAYS=0`, so a replay of a few hours can be ready to sign
 off. Every other setting keeps its default.
+
+`make up` over a running playground builds the image again from the cache and recreates a container only when the
+image or the compose file changed.
 
 ### Mock data
 
@@ -99,10 +102,12 @@ runs, in this order, and stops at the first failure:
 3. the end-to-end tests in `e2e/`: lint, type check, then Playwright against a stack of their own
 
 The end-to-end tests never touch the playground. They start the same `docker-compose.yml` from nothing as project
-`replay-e2e`, on host ports of their own (18081, 18082, 19000, 19001, 15050, 13306; `E2E_TOOL_1_PORT` and so on name
+`replay-e2e`, with an image of their own (`replay-tool:replay-e2e`), on host ports of their own (18081, 18082, 19000,
+19001, 15050, 13306; `E2E_TOOL_1_PORT` and so on name
 others), push the sample images, load fourteen hours of seed 42 and twelve busy hours, and remove the stack when
 they end. A port held by another program stops them before anything is built. What the last run left is in
-`e2e/.stack/`: the planted files, every API answer, and the containers' logs.
+`e2e/.stack/`: the planted files, every API answer, and the containers' logs. The safety tests, which search those
+for recorded values, run after all the others and only when all the others passed.
 
 A missing Docker fails the command; nothing is skipped silently. It ends by naming the volume tests, which it does
 not run:
@@ -130,9 +135,11 @@ A handler is connected by one adapter class next to it, registered in
 `META-INF/services/replay.adapter.ReplayAdapter`, plus its rules. The guide is "Add a handler" in
 [docs/adapter.md](docs/adapter.md); `sample-handler-v1` is a handler that followed it.
 
-A handler repository needs two things from this one:
+A handler repository needs two things from this one. Neither is published by this build: a shared repository and a
+registry for them need an address and credentials that are the owner's to give.
 
-- **The contract jar**, `io.replay:replay-adapter-api`, to compile the adapter against. `sbt adapter-api/publishLocal` puts
+- **The contract jar**, `io.replay:replay-adapter-api`, to compile the adapter against. `sbt
+  adapter-api/publishLocal` puts
   it in the local Ivy repository. Publishing it to a shared repository needs a `publishTo`, which this build does not
   set.
 - **The image-build command**, which its CI job runs after the jars are built. As a container:
@@ -140,7 +147,8 @@ A handler repository needs two things from this one:
   ```
   docker build --target image-build -t replay-image-build .
 
-  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" replay-image-build \
+  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
+    -e REGISTRY_USER -e REGISTRY_PASSWORD replay-image-build \
     --commit "$(git rev-parse HEAD)" --pull-request "$PR_NUMBER" \
     --class-path "$RUNTIME_CLASS_PATH" --test-jar target/orders-tests.jar --source-root src/main/scala \
     --registry https://registry.example.com --repository replay/orders
@@ -149,18 +157,22 @@ A handler repository needs two things from this one:
   The checkout is mounted at the container's working directory, so every path is given relative to the repository
   root and every jar must lie under it. Without Docker, `sbt stage` lays the same jars out in
   `target/stage/image-build/`, and the command is `java -cp 'target/stage/image-build/*' replay.imagebuild.Main`.
+  `REGISTRY_USER` and `REGISTRY_PASSWORD`, both or neither, name the user to push as; Basic and Bearer-token
+  registries are answered. How to get `$RUNTIME_CLASS_PATH` is in step 5 of the guide.
 
 The tool then replays the handler from the registry and repository named by its `REGISTRY_URL` and
-`REGISTRY_REPOSITORY`.
+`REGISTRY_REPOSITORY`, so `--registry` and `--repository` must name the same two. The tool reads one repository and
+`PR-<n>` tags are per repository: one tool deployment and one registry repository per handler repository. The tool
+itself reads the registry without credentials.
 
 ## Layout
 
 | Path | Holds |
 |---|---|
 | `adapter-api/` | the handler contract. Java 17, no dependencies |
-| `domain/` | the shared vocabulary: hour, verdict, reason, difference, rule pattern, group |
+| `domain/` | the shared vocabulary: hour, verdict, reason, difference, rule pattern |
 | `protocol/` | the frames between the tool and the replay JVM |
-| `recording/` | reading the export: hour folders, the Parquet schema, row groups in ranges from S3 |
+| `recording/` | reading the export: hour folders, the Parquet schema, row groups in ranges from S3, runs in batches |
 | `engine/` | the code that runs inside the replay JVM |
 | `image-build/` | the CLI that builds a replay image and pushes it |
 | `tool/` | the service: API, queue, replay JVM supervisor, images, coverage, report, speed test |

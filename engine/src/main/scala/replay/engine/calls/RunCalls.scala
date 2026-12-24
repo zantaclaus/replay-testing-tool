@@ -39,12 +39,17 @@ private[engine] final class RunCalls(recorded: Vector[RecordedCall], rules: Rule
 
   /** The recorded call that answers, with the differences of its request: the first equal one, or else the nearest. */
   private def best(call: CallName, asked: Json): Option[(RecordedCall, List[Difference])] =
-    val candidates = unanswered.view
+    // Lazy and remembered: the search stops at an equal request, and no candidate is compared twice.
+    val candidates = unanswered
+      .to(LazyList)
       .filter(_.name == call)
-      .map(candidate => (candidate, Comparison.request(call, candidate.request, asked)))
+      .map: candidate =>
+        val differences = Comparison.request(call, candidate.request, asked)
+        (candidate, differences, rules.leftForMatching(differences).size)
     candidates
-      .find((_, differences) => rules.leftForMatching(differences).isEmpty)
-      .orElse(candidates.minByOption((_, differences) => rules.leftForMatching(differences).size))
+      .find((_, _, left) => left == 0)
+      .orElse(candidates.minByOption((_, _, left) => left))
+      .map((candidate, differences, _) => (candidate, differences))
 
   // The mark is set before the throw and stays, so a handler that catches cannot go on to a Match.
   private def refuse(why: CallFailure): Nothing =

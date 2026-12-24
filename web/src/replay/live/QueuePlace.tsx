@@ -1,5 +1,6 @@
 import text from '../../design/text.module.css';
 import { classNames } from '../../design/classNames';
+import { ChevronRightIcon, ClockIcon } from '../../design/icons';
 import { counted } from '../../words';
 import styles from './LiveReplay.module.css';
 
@@ -22,9 +23,14 @@ export function QueuePlace({ position }: Props) {
   const ahead = position === undefined ? 0 : position - 1;
   return (
     <div className={styles.queue}>
-      <div>
-        <h2 className={styles.queueTitle}>Waiting for a free worker</h2>
-        <span className={text.muted}>{placeInWords(position)}</span>
+      <div className={styles.waitingFor}>
+        <span className={styles.clock} aria-hidden="true">
+          <ClockIcon size={24} />
+        </span>
+        <div>
+          <h2 className={styles.queueTitle}>Waiting for a free worker</h2>
+          <span className={text.muted}>{placeInWords(position)}</span>
+        </div>
       </div>
       {position !== undefined && (
         <ol aria-label="Queue" className={styles.line}>
@@ -34,7 +40,10 @@ export function QueuePlace({ position }: Props) {
               Replay ahead
             </li>
           ))}
-          <li className={classNames(styles.place, styles.mine)}>This replay</li>
+          <li className={styles.next}>
+            {ahead > 0 && <ChevronRightIcon />}
+            <span className={classNames(styles.place, styles.mine)}>This replay</span>
+          </li>
         </ol>
       )}
     </div>

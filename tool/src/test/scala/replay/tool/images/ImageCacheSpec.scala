@@ -3,13 +3,10 @@ package replay.tool.images
 import cats.effect.std.{CountDownLatch, Supervisor}
 import cats.effect.{Deferred, IO, Ref}
 import cats.syntax.all.*
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
 import io.circe.syntax.*
 import munit.CatsEffectSuite
-import org.slf4j.LoggerFactory
 import replay.domain.ImageManifest
+import replay.tool.CapturedLogs
 import replay.tool.images.Fixtures.*
 import replay.tool.images.ImageFailure.{RegistryFailed, UnknownImage}
 import replay.tool.settings.{ByteSize, ImageCacheSettings}
@@ -18,7 +15,6 @@ import java.nio.file.attribute.FileTime
 import java.nio.file.{Files, Path}
 import java.time.Instant
 import scala.concurrent.duration.DurationInt
-import scala.jdk.CollectionConverters.*
 
 class ImageCacheSpec extends CatsEffectSuite:
 
@@ -59,13 +55,6 @@ class ImageCacheSpec extends CatsEffectSuite:
 
   private def used(cache: ImageCache, pin: ImagePin): IO[Unit] =
     cache.use(pin).use(folder => IO(assert(folder.isRight, s"the image was not there to use: $folder")))
-
-  private def warnings[A](test: IO[A]): IO[List[String]] =
-    val logger = LoggerFactory.getLogger(classOf[ImageCache]).asInstanceOf[Logger]
-    val heard = ListAppender[ILoggingEvent]()
-    IO(heard.start()) >> IO(logger.addAppender(heard)) >>
-      test.guarantee(IO(logger.detachAppender(heard)).void) >>
-      IO(heard.list.asScala.toList.map(_.getFormattedMessage))
 
   test("an image is pulled when it is first used, and its folder is what the engine reads"):
     cacheOf(images = 2): (cache, folder, _) =>
@@ -110,7 +99,7 @@ class ImageCacheSpec extends CatsEffectSuite:
       val bothInUse = cache.use(a).use(_ => cache.use(b).use(_ => IO(namesIn(folder))))
 
       for
-        heard <- warnings(bothInUse.assertEquals(Set(folderOf(a), folderOf(b))))
+        heard <- CapturedLogs.during(bothInUse.assertEquals(Set(folderOf(a), folderOf(b)))).map(_.logs)
         _ = assertEquals(heard, List("image cache over IMAGE_CACHE_SIZE with every image in use"))
       yield assertEquals(namesIn(folder).size, 1)
 

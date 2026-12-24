@@ -7,16 +7,19 @@ import java.time.Instant
 import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
-/** What the command line asked for.
+/** What the command line and the environment asked for.
   *
   * @param builtAt
   *   when given, the time the image says it was built at; otherwise the clock decides
+  * @param credentials
+  *   the user to push as; a registry that lets anyone push needs none
   */
 private[imagebuild] final case class Options(
     build: HandlerBuild,
     builtAt: Option[Instant],
     registry: URI,
     repository: String,
+    credentials: Option[Credentials],
     pullRequest: Option[Int]
 ):
 
@@ -24,6 +27,9 @@ private[imagebuild] final case class Options(
   def tags: List[String] = build.commit :: pullRequest.map(number => s"PR-$number").toList
 
 private[imagebuild] object Options:
+
+  val RegistryUser = "REGISTRY_USER"
+  val RegistryPassword = "REGISTRY_PASSWORD"
 
   val usage: String =
     s"""Options:
@@ -34,7 +40,9 @@ private[imagebuild] object Options:
        |  --registry <url>           the OCI registry, such as http://localhost:5000
        |  --repository <name>        the repository in it, such as replay/allocate-order
        |  --pull-request <number>    also push the image as PR-<number>
-       |  --built-at <instant>       the time the image says it was built at, such as the commit's; default: now""".stripMargin
+       |  --built-at <instant>       the time the image says it was built at, such as the commit's; default: now
+       |Environment:
+       |  $RegistryUser, $RegistryPassword   the user to push as, when the registry asks who is pushing""".stripMargin
 
   private val repeatable = Set("--test-jar", "--source-root")
   private val known =
@@ -44,8 +52,8 @@ private[imagebuild] object Options:
   private val repositoryPart = "[a-z0-9]+(?:[._-][a-z0-9]+)*"
   private val repository = s"$repositoryPart(?:/$repositoryPart)*".r
 
-  /** The options, or what is wrong with the first argument that is wrong. */
-  def parse(arguments: List[String]): Either[String, Options] =
+  /** The options, or what is wrong with the first argument or variable that is wrong. */
+  def parse(arguments: List[String], environment: Map[String, String]): Either[String, Options] =
     for
       values <- valuesOf(arguments)
       one = (name: String) => values.getOrElse(name, Nil).lastOption
@@ -57,11 +65,13 @@ private[imagebuild] object Options:
       repository <- required("--repository").filterOrElse(repository.matches, "--repository is not a repository name")
       pullRequest <- sequence(one("--pull-request").toList.map(pullRequest))
       builtAt <- sequence(one("--built-at").toList.map(instant))
+      credentials <- credentials(environment)
     yield Options(
       HandlerBuild(commit, classPath.distinct, values.getOrElse("--test-jar", Nil).map(file).distinct, sourceRoots),
       builtAt.headOption,
       registry,
       repository,
+      credentials,
       pullRequest.headOption
     )
 
@@ -91,6 +101,14 @@ private[imagebuild] object Options:
     Try(URI.create(text)).toOption
       .filter(url => Set("http", "https").contains(url.getScheme) && Option(url.getHost).isDefined)
       .toRight("--registry is not an http or https URL")
+
+  /** A CI job gives a secret it does not have as an empty variable, which is the same as not giving it. */
+  private def credentials(environment: Map[String, String]): Either[String, Option[Credentials]] =
+    val set = (name: String) => environment.get(name).filter(_.nonEmpty)
+    (set(RegistryUser), set(RegistryPassword)) match
+      case (Some(user), Some(password)) => Right(Some(Credentials(user, password)))
+      case (None, None) => Right(None)
+      case _ => Left(s"$RegistryUser and $RegistryPassword are given together or not at all")
 
   private def pullRequest(text: String): Either[String, Int] =
     text.toIntOption.filter(_ >= 1).toRight("--pull-request is not a pull request number")

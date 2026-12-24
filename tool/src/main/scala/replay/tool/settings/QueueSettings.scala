@@ -15,12 +15,15 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
   *   how often a holder renews. Also how soon a Stop reaches a running hour
   * @param poll
   *   how often an instance looks for work and for expired leases
+  * @param retryPause
+  *   how long an hour that failed in a way that may pass stays out of the queue, once for each of its failed tries
   */
 final case class QueueSettings(
     hourAttempts: Int,
     lease: FiniteDuration,
     heartbeat: FiniteDuration,
-    poll: FiniteDuration
+    poll: FiniteDuration,
+    retryPause: FiniteDuration
 )
 
 object QueueSettings:
@@ -43,5 +46,6 @@ object QueueSettings:
       env.optional("REPLAY_HOUR_ATTEMPTS", 3)(wholeNumber(from = 1, to = MaxClaims)),
       lease,
       heartbeat,
-      env.optional("QUEUE_POLL", 2.seconds)(duration)
+      env.optional("QUEUE_POLL", 2.seconds)(duration),
+      env.optional("QUEUE_RETRY_PAUSE", 30.seconds)(duration)
     ).mapN(QueueSettings.apply) <* leaseOutlastsHeartbeats

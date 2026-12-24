@@ -19,6 +19,11 @@ type Props = {
 export function VerdictCard({ replayId, report }: Props) {
   const { totals, groups } = report;
   const shares = verdictShares(totals);
+  const others = GROUP_VERDICTS.flatMap((verdict) =>
+    shares.filter((share) => share.verdict === verdict),
+  );
+  // The bar follows the legend under it: Match, then the others in the order of the legend.
+  const inLegendOrder = [...shares.filter((share) => share.verdict === 'match'), ...others];
   const notAMatch = totals.runs - totals.matched;
 
   if (totals.runs === 0)
@@ -56,36 +61,31 @@ export function VerdictCard({ replayId, report }: Props) {
         </div>
       </div>
       <VerdictBar
-        label={`All runs by verdict: ${verdictSummary(shares)}`}
-        segments={shares}
+        label={`All runs by verdict: ${verdictSummary(inLegendOrder)}`}
+        segments={inLegendOrder}
         height={12}
+        pills
       />
       <div className={styles.legend}>
-        {GROUP_VERDICTS.map((verdict) => {
-          const share = shares.find((candidate) => candidate.verdict === verdict);
-          const groupCount = groups.filter((group) => group.verdict === verdict).length;
-          return (
-            share && (
-              <Link
-                key={verdict}
-                to={{
-                  pathname: paths.replay(replayId, 'not-a-match'),
-                  search: new URLSearchParams({ verdict }).toString(),
-                }}
-                className={styles.verdict}
-              >
-                <span className={styles.verdictName}>
-                  <VerdictDot verdict={verdict} />
-                  {share.label}
-                </span>
-                <span className={text.second}>
-                  {counted(share.runs, 'run')} · {shareLabel(share.share)} ·{' '}
-                  {counted(groupCount, 'group')}
-                </span>
-              </Link>
-            )
-          );
-        })}
+        {others.map(({ verdict, label, runs, share }) => (
+          <Link
+            key={verdict}
+            to={{
+              pathname: paths.replay(replayId, 'not-a-match'),
+              search: new URLSearchParams({ verdict }).toString(),
+            }}
+            className={styles.verdict}
+          >
+            <span className={styles.verdictName}>
+              <VerdictDot verdict={verdict} />
+              {label}
+            </span>
+            <span className={text.second}>
+              {counted(runs, 'run')} · {shareLabel(share)} ·{' '}
+              {counted(groups.filter((group) => group.verdict === verdict).length, 'group')}
+            </span>
+          </Link>
+        ))}
       </div>
     </Card>
   );

@@ -1,12 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'motion/react';
-import { useState } from 'react';
+import { lazy, useState, type ComponentType } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
-import { ApiError } from '../api/http';
-import { NewReplayPage } from '../new-replay/NewReplayPage';
-import { ReplayPage } from '../replay/ReplayPage';
-import { ReplaysPage } from '../replays/ReplaysPage';
-import { ServicePage } from '../service/ServicePage';
+import { UnreachableError } from '../api/http';
 import { NotFoundPage } from './NotFoundPage';
 import { paths } from './paths';
 import { Shell } from './Shell';
@@ -18,22 +14,35 @@ export const newQueryClient = () =>
   new QueryClient({
     defaultOptions: {
       queries: {
-        retry: (failures, error) => !(error instanceof ApiError) && failures < RETRIES,
+        retry: (failures, error) => error instanceof UnreachableError && failures < RETRIES,
         refetchOnWindowFocus: false,
       },
     },
   });
 
-export function AppRoutes() {
+export type Pages = Record<'Replays' | 'NewReplay' | 'Replay' | 'Service', ComponentType>;
+
+/** Each page is fetched when it is first opened, so the first one on screen does not wait for the rest. */
+const pagesOnDemand: Pages = {
+  Replays: lazy(() => import('../replays/ReplaysPage').then((m) => ({ default: m.ReplaysPage }))),
+  NewReplay: lazy(() =>
+    import('../new-replay/NewReplayPage').then((m) => ({ default: m.NewReplayPage })),
+  ),
+  Replay: lazy(() => import('../replay/ReplayPage').then((m) => ({ default: m.ReplayPage }))),
+  Service: lazy(() => import('../service/ServicePage').then((m) => ({ default: m.ServicePage }))),
+};
+
+/** Which page each address opens. The routes do not care how the code of a page arrives. */
+export function AppRoutes({ pages }: { pages: Pages }) {
   return (
     <Routes>
       <Route element={<Shell />}>
         <Route index element={<Navigate to={paths.replays} replace />} />
-        <Route path="replays" element={<ReplaysPage />} />
-        <Route path="replays/new" element={<NewReplayPage />} />
+        <Route path="replays" element={<pages.Replays />} />
+        <Route path="replays/new" element={<pages.NewReplay />} />
         <Route path="replays/:id" element={<Navigate to="overview" replace />} />
-        <Route path="replays/:id/:tab" element={<ReplayPage />} />
-        <Route path="service" element={<ServicePage />} />
+        <Route path="replays/:id/:tab" element={<pages.Replay />} />
+        <Route path="service" element={<pages.Service />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
@@ -46,7 +55,7 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <MotionConfig reducedMotion="user">
         <BrowserRouter>
-          <AppRoutes />
+          <AppRoutes pages={pagesOnDemand} />
         </BrowserRouter>
       </MotionConfig>
     </QueryClientProvider>

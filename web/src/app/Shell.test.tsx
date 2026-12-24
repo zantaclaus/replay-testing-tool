@@ -34,6 +34,15 @@ it('lists the latest replays in the sidebar, each with where it stands', async (
   );
 });
 
+it('says in the sidebar that the replays could not be loaded, and does not say they are loading', async () => {
+  fakeApi({ ...sampleRoutes(), 'GET /replays': answer(500, { error: 'internal error' }) });
+
+  renderApp('/service');
+
+  expect(await navigation().findByText('The replays could not be loaded.')).toBeVisible();
+  expect(navigation().queryByLabelText('Loading the latest replays')).not.toBeInTheDocument();
+});
+
 it('marks the replay on screen in the sidebar', async () => {
   fakeApi();
 

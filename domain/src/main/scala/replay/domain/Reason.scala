@@ -6,9 +6,6 @@ import io.circe.Codec
 final case class Reason(kind: ReasonKind, detail: String) derives Codec.AsObject:
   def verdict: Verdict = kind.verdict
 
-/** A group is the runs that share a reason. The verdict needs no place in the key: the reason's kind decides it. */
-type GroupKey = Reason
-
 object Reason:
 
   val taskTypeOutOfScope: Reason = Reason(ReasonKind.OutOfScope, "task type")

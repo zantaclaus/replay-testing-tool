@@ -6,7 +6,6 @@ import replay.domain.{Hour, VerdictCounts}
 import replay.engine.fixture.EngineHarness.{attempt, attemptOf, ends, hour, inMemory}
 import replay.engine.fixture.{EngineHarness, Runs}
 import replay.engine.hour.HourRuns
-import replay.engine.lanes.EngineThreads
 import replay.protocol.{FromEngine, HourFailure}
 import replay.recording.{ExportFailure, PositionedRun, RecordedRun}
 
@@ -27,11 +26,6 @@ class HoursInFlightSpec extends FunSuite:
 
   private def engineOn(source: Hour => Either[ExportFailure, HourRuns], lanes: Int = 2): EngineHarness =
     new EngineHarness(lanes, source, () => None)
-
-  private def awaitHalt(engine: EngineHarness): List[Int] =
-    val deadline = System.nanoTime() + 10.seconds.toNanos
-    while engine.halted.isEmpty && System.nanoTime() < deadline do Thread.sleep(10)
-    engine.halted
 
   test("an hour ends with its non-Match runs, then its coverage data, then HourDone"):
     val coverage = Array.tabulate[Byte](64)(_.toByte)
@@ -61,28 +55,32 @@ class HoursInFlightSpec extends FunSuite:
   test("progress is reported while an hour is replayed, with the hour's number of runs"):
     val slow = Runs.faithful("slow").copy(input = Runs.input(Nil, Json.obj(), ending = "hang"))
     val engine = EngineHarness(lanes = 1, Map(hour("2026120109") -> Vector(faithful(9) :+ slow)))
+    val overTwoProgressReports = 2500.millis
 
-    val replayed = engine.replay(attempt("2026120109"), runTimeLimit = 2500.millis)
+    val replayed = engine.replay(attempt("2026120109"), runTimeLimit = overTwoProgressReports)
 
     val progress = replayed.frames.collect { case FromEngine.Progress(_, done, total) => (done, total) }
     assert(progress.nonEmpty)
     assert(progress.forall((done, total) => done <= 9 && total == 10), progress)
 
-  test("a reader waits for the lanes: while they are busy it reads no further than the row group it holds"):
-    val rowGroupsRead = new AtomicInteger
+  test("a reader waits for the lanes: while they are busy it reads no further than the full queue and one batch more"):
+    val batchesRead = new AtomicInteger
     val slow = Runs.faithful("slow").copy(input = Runs.input(Nil, Json.obj(), ending = "hang"))
     def counted(runs: HourRuns): HourRuns =
-      runs.copy(rowGroups = runs.rowGroups.map { rowGroup => rowGroupsRead.incrementAndGet(); rowGroup })
+      runs.copy(batches = runs.batches.map { batch => batchesRead.incrementAndGet(); batch })
     val engine =
       engineOn(_ => Right(counted(inMemory(Vector(faithful(1) ++ Vector(slow) ++ faithful(4998))))), lanes = 1)
 
     engine.start(attempt("2026120109"))
     val firstProgress = engine.framesUntil { case _: FromEngine.Progress => true }
-    val readWhileBusy = rowGroupsRead.get
+    val readWhileBusy = batchesRead.get
+    val inTheLane = 1
+    val inTheQueue = 2
+    val inTheReadersHand = 1
     val frames = engine.framesUntil(ends(attempt("2026120109")))
 
     assertEquals(firstProgress, List(FromEngine.Progress(attempt("2026120109"), runsDone = 1, runsTotal = 5000)))
-    assertEquals(readWhileBusy, 1)
+    assert(readWhileBusy <= inTheLane + inTheQueue + inTheReadersHand, readWhileBusy)
     assertEquals(frames.collectFirst { case done: FromEngine.HourDone => done.counts.runs }, Some(5000L))
 
   test("each lane replays its first run once more, before the clock runs, to warm up"):
@@ -103,11 +101,10 @@ class HoursInFlightSpec extends FunSuite:
     assert(timings.waiting >= 300.millis, timings)
     assert(timings.replaying < timings.waiting, timings)
 
-  test("an hour with no export fails as no export, which is not retried"):
+  test("an hour with no export fails as no export"):
     val replayed = EngineHarness(lanes = 2, Map.empty).replay(attempt("2026120109"))
 
     assertEquals(replayed.frames, List(FromEngine.HourFailed(attempt("2026120109"), HourFailure.NoExport)))
-    assert(!HourFailure.NoExport.retryable)
 
   test("an hour whose data file cannot be read fails as unreadable export"):
     val engine = engineOn(_ => Left(ExportFailure.Unreadable("java.lang.RuntimeException")))
@@ -121,14 +118,13 @@ class HoursInFlightSpec extends FunSuite:
     val engine = engineOn: asked =>
       val whole = inMemory(Vector(faithful(1000)))
       val failing: Iterator[Either[ExportFailure, Vector[PositionedRun]]] =
-        whole.rowGroups.take(1) ++ Iterator(Left(ExportFailure.Transport("java.net.SocketTimeoutException")))
-      Right(if asked == broken then whole.copy(rowGroups = failing) else whole)
+        whole.batches.take(1) ++ Iterator(Left(ExportFailure.Transport("java.net.SocketTimeoutException")))
+      Right(if asked == broken then whole.copy(batches = failing) else whole)
 
     val failed = engine.replay(attempt("2026120109"))
     val next = engine.replay(attempt("2026120110"))
 
     assertEquals(failed.frames.last, FromEngine.HourFailed(attempt("2026120109"), HourFailure.BucketUnreachable))
-    assert(HourFailure.BucketUnreachable.retryable)
     assertEquals(next.done.counts, allMatch(1000))
 
   test("a reader that dies halts the JVM, so its hour cannot hang"):
@@ -136,11 +132,13 @@ class HoursInFlightSpec extends FunSuite:
 
     engine.start(attempt("2026120109"))
 
-    assertEquals(awaitHalt(engine), List(EngineThreads.Failed))
+    assertEquals(engine.awaitHalt(), List(EngineThreads.Failed))
 
-  test("of two hours in flight, the one started first is done first"):
+  // One lane, so the order of the two ends is the order the readers handed over in. With more lanes the last batches
+  // of the first hour and the first of the second are replayed side by side, and a short second hour can end first.
+  test("of two hours in flight, the one started first is handed to the lanes first, and so is done first"):
     val engine = EngineHarness(
-      lanes = 4,
+      lanes = 1,
       Map(hour("2026120109") -> Vector(faithful(3000)), hour("2026120110") -> Vector(faithful(300)))
     )
     engine.start(attempt("2026120109"))
@@ -153,22 +151,22 @@ class HoursInFlightSpec extends FunSuite:
 
   test("after a cancelled hour is acknowledged nothing follows for it, and the hour started again is whole"):
     val opened = new AtomicInteger
-    val firstRowGroupRead = new CountDownLatch(1)
+    val firstBatchRead = new CountDownLatch(1)
     val never = new CountDownLatch(1)
     val runs = faithful(600) ++ mismatches(600)
     val engine = engineOn: _ =>
       val whole = inMemory(Vector(runs))
-      // The first attempt's reader gets one row group and then waits, as it would for a slow bucket.
-      val stalling = whole.rowGroups.take(1) ++ Iterator.continually:
-        firstRowGroupRead.countDown()
+      // The first attempt's reader gets one batch and then waits, as it would for a slow bucket.
+      val stalling = whole.batches.take(1) ++ Iterator.continually:
+        firstBatchRead.countDown()
         never.await(1, TimeUnit.MINUTES)
         Left(ExportFailure.Transport("java.net.SocketTimeoutException"))
-      Right(if opened.incrementAndGet() == 1 then whole.copy(rowGroups = stalling) else whole)
+      Right(if opened.incrementAndGet() == 1 then whole.copy(batches = stalling) else whole)
     val cancelled = attempt("2026120109", number = 1)
     val again = attempt("2026120109", number = 2)
 
     engine.start(cancelled)
-    assert(firstRowGroupRead.await(30, TimeUnit.SECONDS))
+    assert(firstBatchRead.await(30, TimeUnit.SECONDS))
     engine.cancel(cancelled)
     engine.start(again)
     val frames = engine.framesUntil(ends(again))

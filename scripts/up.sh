@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds the tool's image and starts the playground, then waits until every service is healthy.
 # A host port that another program holds stops the start here, with its number, before anything is built.
+# Run again over a healthy stack, it rebuilds the image from the cache and recreates a container only when the image
+# or the compose file changed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -199,6 +199,11 @@
   line-height: 20px;
 }
 
+.moreRunIds {
+  font-family: var(--font-sans);
+  color: var(--color-text-muted);
+}
+
 .runHour {
   color: var(--color-text-muted);
 }

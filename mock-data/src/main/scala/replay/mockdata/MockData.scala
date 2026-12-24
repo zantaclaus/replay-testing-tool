@@ -48,6 +48,5 @@ private[mockdata] def load(options: Options): Unit =
         val planted = loader.load(hour)
         println(s"${hour.text}: ${planted.runs} runs")
         planted
-  options.planted.foreach: path =>
-    val file = PlantedFile(options.seed, options.peak, options.mix, loaded.get)
-    Files.writeString(path, file.asJson.spaces2)
+  val file = PlantedFile(options.seed, options.peak, options.mix, loaded.get)
+  options.planted.foreach(Files.writeString(_, file.asJson.spaces2))

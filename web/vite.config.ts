@@ -19,6 +19,19 @@ export default defineConfig({
     proxy: Object.fromEntries(apiPaths.map((path) => [path, toTool])),
     fs: { allow: ['..'] },
   },
+  build: {
+    rolldownOptions: {
+      // The libraries change less often than the pages, so they are cached apart from them.
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules\/(react|react-dom|react-router|scheduler)\// },
+            { name: 'vendor', test: /node_modules/ },
+          ],
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,

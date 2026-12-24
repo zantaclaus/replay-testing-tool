@@ -91,17 +91,30 @@ it('Stop asks first, and Keep running leaves the replay alone', async () => {
   await user.click(confirm.getByRole('button', { name: 'Keep running' }));
 
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
   expect(api.sent.filter((request) => request.method === 'POST')).toEqual([]);
 });
 
-it('Escape closes the question without stopping', async () => {
+it('Escape closes the question without stopping and gives the focus back to Stop', async () => {
   const { api, user } = open('running');
 
   await user.click(await screen.findByRole('button', { name: 'Stop' }));
   await user.keyboard('{Escape}');
 
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
   expect(api.sent.filter((request) => request.method === 'POST')).toEqual([]);
+});
+
+it('the question keeps the keyboard between its two answers', async () => {
+  const { user } = open('running');
+
+  await user.click(await screen.findByRole('button', { name: 'Stop' }));
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Stop replay' })).toHaveFocus();
+  await user.tab();
+
+  expect(screen.getByRole('button', { name: 'Keep running' })).toHaveFocus();
 });
 
 it('Stop replay stops the replay once confirmed', async () => {
@@ -148,6 +161,7 @@ it('Copy link puts the address of the page on the clipboard and says so', async 
   await user.click(await screen.findByRole('button', { name: 'Copy link' }));
 
   expect(await screen.findByRole('button', { name: 'Link copied' })).toBeVisible();
+  expect(screen.getByText('Link copied', { selector: '[role=status]' })).toBeInTheDocument();
   expect(await navigator.clipboard.readText()).toBe(window.location.href);
 });
 
@@ -180,6 +194,11 @@ it('the overview shows the Match share and the runs of each other verdict', asyn
   const verdicts = await card('98.90% Match');
   expect(verdicts.getByText(/of 79,841 runs$/)).toHaveTextContent('78,970 of 79,841 runs');
   expect(verdicts.getByText('871 runs are not a Match')).toBeVisible();
+  expect(
+    verdicts.getByRole('img', {
+      name: "All runs by verdict: 78,970 Match, 96 Mismatch, 152 Couldn't replay, 623 Expected mismatch",
+    }),
+  ).toBeVisible();
   expect(verdicts.getByText(/96 runs · 0\.12% · 3 groups/)).toBeVisible();
   expect(verdicts.getByText(/623 runs · 0\.78% · 1 group/)).toBeVisible();
 });
@@ -227,6 +246,7 @@ it('a failed replay names its failure above a report without runs', async () => 
   expect(screen.getByRole('heading', { name: 'No runs replayed' })).toBeVisible();
   expect(screen.getByText('Warning: not every hour finished with coverage data.')).toBeVisible();
   expect(screen.getByRole('link', { name: 'See the hours' })).toBeVisible();
+  expect(screen.getByRole('img', { name: '2 hours: 2 failed' })).toBeVisible();
 });
 
 it('a failed replay without a report shows how far its hours got', async () => {

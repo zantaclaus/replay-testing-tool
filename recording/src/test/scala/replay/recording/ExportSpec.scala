@@ -4,7 +4,6 @@ import com.dimafeng.testcontainers.MinIOContainer
 import com.dimafeng.testcontainers.munit.TestContainerForAll
 import munit.FunSuite
 import org.apache.parquet.hadoop.ParquetFileReader
-import org.testcontainers.utility.DockerImageName
 import replay.domain.Position
 import replay.recording.ExportFailure.{NoExport, Transport, Unreadable}
 import replay.recording.Fixtures.*
@@ -19,11 +18,7 @@ import scala.util.Using
 
 class ExportSpec extends FunSuite with TestContainerForAll:
 
-  // minio/minio is no longer on Docker Hub; this is the community fork of it.
-  private val image =
-    DockerImageName.parse("pgsty/minio:RELEASE.2026-08-04T00-00-00Z").asCompatibleSubstituteFor("minio/minio")
-
-  override val containerDef: MinIOContainer.Def = MinIOContainer.Def(image)
+  override val containerDef: MinIOContainer.Def = MinIOContainer.Def(MinioImage.name)
 
   private val bucket = "recorded-runs"
   private val prefix = "task-runs"

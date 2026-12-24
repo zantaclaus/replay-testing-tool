@@ -1,7 +1,9 @@
 package replay.tool.queue
 
+import doobie.Meta
 import io.circe.Codec
 import replay.domain.FixedWord
+import replay.tool.database.StoredWords
 
 /** How an attempt ended.
   *
@@ -20,3 +22,4 @@ enum AttemptCause(val word: String, val countsAsFailed: Boolean):
 
 object AttemptCause:
   given Codec[AttemptCause] = FixedWord.codec(values)(_.word)
+  given Meta[AttemptCause] = StoredWords.fixedWord(values)(_.word)

@@ -10,18 +10,21 @@ import java.util.UUID
 
 private[queue] object Claim:
 
+  /** A queued hour whose pause after a failed try, if it has one, is over. */
+  private val claimable: Fragment = fr"status = 'queued' AND (not_before IS NULL OR not_before <= now())"
+
   /** The replay an instance may claim from. A queued hour needs no look at its replay's status: Stop ends a replay's
     * hours in the transaction that stops the replay.
     */
-  val oldestReplayWithQueuedHours: Query0[UUID] =
-    sql"""SELECT r.id
+  val oldestReplayWithClaimableHours: Query0[UUID] =
+    (fr"""SELECT r.id
           FROM replay r
           WHERE r.finished_at IS NULL
-            AND EXISTS (SELECT 1 FROM replay_hour h WHERE h.replay_id = r.id AND h.status = 'queued')
+            AND EXISTS (SELECT 1 FROM replay_hour WHERE replay_id = r.id AND""" ++ claimable ++ fr""")
           ORDER BY r.requested_at, r.id
-          LIMIT 1""".query[UUID]
+          LIMIT 1""").query[UUID]
 
-  /** Claims the replay's first queued hour that no other claim is taking right now, as a new attempt.
+  /** Claims the replay's first claimable hour that no other claim is taking right now, as a new attempt.
     *
     * @param mayBeSolo
     *   false for an instance that holds other hours: a solo hour would not be alone in its replay JVM
@@ -31,7 +34,7 @@ private[queue] object Claim:
     (fr"""WITH picked AS (
             SELECT replay_id, hour
             FROM replay_hour
-            WHERE replay_id = $replay AND status = 'queued'""" ++ alone ++ fr"""
+            WHERE replay_id = $replay AND""" ++ claimable ++ alone ++ fr"""
             ORDER BY hour
             LIMIT 1
             FOR UPDATE SKIP LOCKED
@@ -55,5 +58,14 @@ private[queue] object Claim:
   def startReplay(replay: UUID): Update0 =
     sql"UPDATE replay SET status = 'running', started_at = now() WHERE id = $replay AND status = 'queued'".update
 
+  /** Whoever changes the hours of a replay as a whole locks the replay's row first: a claim, a Stop, and a failure of
+    * the whole replay. Taking their locks in one order they cannot deadlock, and an hour is never claimed halfway
+    * through a Stop.
+    */
+  def lockReplay(replay: UUID): ConnectionIO[Unit] =
+    sql"SELECT 1 FROM replay WHERE id = $replay FOR UPDATE".query[Int].option.void
+
   def from(replay: UUID, instance: UUID, mayBeSolo: Boolean): ConnectionIO[Option[ClaimedHour]] =
-    nextHour(replay, instance, mayBeSolo).option.flatTap(_.traverse_(_ => startReplay(replay).run))
+    lockReplay(replay) *> nextHour(replay, instance, mayBeSolo).option.flatTap(
+      _.traverse_(_ => startReplay(replay).run)
+    )

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect } from 'react';
+import { Suspense, useCallback, useEffect } from 'react';
 import { Outlet, useMatch, useNavigate } from 'react-router';
 import { replaysQuery, serviceReadinessQuery } from '../api/queries';
 import { Sidebar } from '../design/Sidebar';
@@ -37,13 +37,16 @@ export function Shell() {
     <div className={styles.shell}>
       <Sidebar
         replays={replays.data && sidebarReplays(replays.data.replays)}
+        replaysFailed={replays.isError}
         serviceTone={service?.tone}
         currentReplayId={replayOnScreen}
       />
       <div className={styles.content}>
         <Topbar onSearch={searchReplays} service={service} />
         <main className={styles.main}>
-          <Outlet />
+          <Suspense>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

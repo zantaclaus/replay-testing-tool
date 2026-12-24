@@ -2,7 +2,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
-import { AppRoutes } from '../app/App';
+import { AppRoutes, type Pages } from '../app/App';
+import { NewReplayPage } from '../new-replay/NewReplayPage';
+import { ReplayPage } from '../replay/ReplayPage';
+import { ReplaysPage } from '../replays/ReplaysPage';
+import { ServicePage } from '../service/ServicePage';
+
+/** The pages already at hand, so that a test sees a page the moment it is opened. */
+const pages: Pages = {
+  Replays: ReplaysPage,
+  NewReplay: NewReplayPage,
+  Replay: ReplayPage,
+  Service: ServicePage,
+};
 
 function Address() {
   const { pathname, search } = useLocation();
@@ -15,7 +27,7 @@ export function renderApp(path: string): { user: UserEvent; address: () => strin
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
+        <AppRoutes pages={pages} />
         <Address />
       </MemoryRouter>
     </QueryClientProvider>,

@@ -17,6 +17,8 @@ const changeOf: Record<Difference['kind'], string> = {
   type: 'The JSON type differs',
 };
 
+const RUN_IDS_SHOWN = 8;
+
 /** One group in full: its counts, the differences of one of its runs, and the first runs to look at. */
 export function GroupDetail({ group }: { group: Group }) {
   const { differences, examples } = group;
@@ -103,12 +105,18 @@ export function GroupDetail({ group }: { group: Group }) {
             copied="Run ids copied"
           />
         </div>
-        <ul className={styles.runIds}>
-          {examples.map((example) => (
+        <ul aria-labelledby="example-runs" className={styles.runIds}>
+          {examples.slice(0, RUN_IDS_SHOWN).map((example) => (
             <li key={example.runId}>
               {example.runId} <span className={styles.runHour}>{hourLabel(example.hour)}</span>
             </li>
           ))}
+          {examples.length > RUN_IDS_SHOWN && (
+            <li className={styles.moreRunIds}>
+              and {(examples.length - RUN_IDS_SHOWN).toLocaleString('en-US')} more, all copied with
+              Copy
+            </li>
+          )}
         </ul>
         {group.runs > examples.length && (
           <span className={text.second}>

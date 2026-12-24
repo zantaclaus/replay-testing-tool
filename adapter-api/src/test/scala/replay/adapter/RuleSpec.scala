@@ -30,7 +30,16 @@ class RuleSpec extends FunSuite:
     test(s"the pattern '$pattern' is refused when the rule is made"):
       val refused = intercept[IllegalArgumentException](Rule.ignore(pattern).approved(why))
 
-      assertEquals(refused.getMessage, s"not a rule pattern: $pattern")
+      assert(refused.getMessage.startsWith(s"not a rule pattern: $pattern ("), refused.getMessage)
+
+  test("a refused pattern is told the forms a pattern has, and how a list index is written"):
+    val refused = intercept[IllegalArgumentException](Rule.ignore("state:/lines/0/total").approved(why))
+
+    assertEquals(
+      refused.getMessage,
+      "not a rule pattern: state:/lines/0/total (a pattern is state:/a/*/b, call:<service>.<operation>:request/a/*/b" +
+        " or call:<service>.<operation>; a list index is written *)"
+    )
 
   test("a rule without a reason is refused"):
     val refused = intercept[IllegalArgumentException](Rule.ignore("state:/summary").approved("  "))

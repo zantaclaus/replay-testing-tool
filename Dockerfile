@@ -60,15 +60,19 @@ COPY --from=jars /build/target/stage/jacocoagent.jar /opt/replay/jacocoagent.jar
 COPY --from=pages /build/web/dist/ /opt/replay/web/
 USER replay
 EXPOSE 8080
-# Exec form, so the JVM is process 1 and SIGTERM reaches it: the instance then releases the hours it holds.
-# The -XX flags keep recorded values off the disk (docs/architecture.md, section 15).
-ENTRYPOINT ["java", \
-  "-Xmx512m", \
-  "-XX:-HeapDumpOnOutOfMemoryError", \
-  "-XX:+ExitOnOutOfMemoryError", \
-  "-XX:+DisableAttachMechanism", \
-  "-XX:-CreateCoredumpOnCrash", \
-  "-XX:ErrorFile=/dev/null", \
-  "-XX:-UsePerfData", \
-  "-cp", "/opt/replay/tool/*", \
-  "replay.tool.Main"]
+# The heap of the tool's own JVM, a setting like any other (docs/settings.md). The replay JVM has REPLAY_JVM_HEAP.
+ENV TOOL_JVM_HEAP=512m
+# A shell starts the JVM, for two things the JVM cannot do for itself: forbid core files, to itself and to the replay
+# JVM it starts, and take its heap from the environment. `exec` then puts the JVM in the shell's place, so it is
+# process 1 and SIGTERM reaches it: the instance then releases the hours it holds.
+# The core limit and the -XX flags keep recorded values off the disk (docs/architecture.md, section 15).
+ENTRYPOINT ["sh", "-c", "ulimit -c 0 && exec java \
+  -Xmx\"$TOOL_JVM_HEAP\" \
+  -XX:-HeapDumpOnOutOfMemoryError \
+  -XX:+ExitOnOutOfMemoryError \
+  -XX:+DisableAttachMechanism \
+  -XX:-CreateCoredumpOnCrash \
+  -XX:ErrorFile=/dev/null \
+  -XX:-UsePerfData \
+  -cp '/opt/replay/tool/*' \
+  replay.tool.Main"]

@@ -1,5 +1,6 @@
 package replay.protocol
 
+import io.circe.syntax.*
 import munit.FunSuite
 import replay.protocol.Fixtures.*
 
@@ -52,10 +53,10 @@ class FramingSpec extends FunSuite:
     assertEquals(complete, Right(Vector(hourDone)))
 
   test("a read that ends inside the length of the next frame loses nothing"):
-    val bytes = bytesOf(hourDone, fromEngine.head)
+    val bytes = bytesOf(hourDone, ready)
     val cut = bytesOf(hourDone).length + 2
 
-    assertEquals(feedAll(List(bytes.take(cut), bytes.drop(cut))), (Vector(hourDone, fromEngine.head), None))
+    assertEquals(feedAll(List(bytes.take(cut), bytes.drop(cut))), (Vector(hourDone, ready), None))
 
   test("a read of no bytes changes nothing"):
     val bytes = bytesOf(hourDone)
@@ -100,6 +101,14 @@ class FramingSpec extends FunSuite:
     test(s"$what is reported as malformed"):
       assertEquals(feedAll(List(lengthPrefixed(payload.getBytes(UTF_8)))), (Vector.empty, Some(FrameError.Malformed)))
 
+  for (what, millis) <- List("longer than a duration can hold" -> Long.MaxValue, "below zero" -> -1L) do
+    test(s"a frame with a time limit $what is reported as malformed"):
+      val frame = startHour.asJson.mapObject(_.add("runTimeLimit", millis.asJson)).noSpaces
+
+      val step = FrameDecoder[ToEngine].feed(lengthPrefixed(frame.getBytes(UTF_8)))
+
+      assertEquals(step, FrameDecoder.Step(Vector.empty[ToEngine], Left(FrameError.Malformed)))
+
   test("garbage bytes are reported as an error and never thrown"):
     val random = scala.util.Random(7)
     val garbage = List.fill(50)(random.nextBytes(64))
@@ -110,6 +119,6 @@ class FramingSpec extends FunSuite:
     assert(error.isDefined)
 
   test("the frames before a malformed one are still given"):
-    val bytes = bytesOf(fromEngine.head) ++ lengthPrefixed("{}".getBytes(UTF_8)) ++ bytesOf(hourDone)
+    val bytes = bytesOf(ready) ++ lengthPrefixed("{}".getBytes(UTF_8)) ++ bytesOf(hourDone)
 
-    assertEquals(feedAll(List(bytes)), (Vector(fromEngine.head), Some(FrameError.Malformed)))
+    assertEquals(feedAll(List(bytes)), (Vector(ready), Some(FrameError.Malformed)))

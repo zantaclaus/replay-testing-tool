@@ -17,7 +17,7 @@ export function HoursInProgress({ hours }: { hours: HourProgress[] }) {
         <CardTitle id="hours-in-progress">Hours in progress</CardTitle>
         <span className={text.muted}>Each hour is read, replayed and retried on its own.</span>
       </div>
-      <Table caption="Hours being replayed now" minWidth={640}>
+      <Table caption="Hours being replayed now" minWidth={640} className={styles.hoursInProgress}>
         <thead>
           <tr>
             <th scope="col" style={{ width: '18%' }}>

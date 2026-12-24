@@ -37,7 +37,7 @@ class ReplayDetailSpec extends PostgresSuite:
     val running = hourRow("2026120801", HourStatus.Running, attempt = 2)
       .copy(runsDone = 31200, runsTotal = Some(50140), claimedAt = Some(claimedAt))
     val failed = hourRow("2026120802", HourStatus.Failed, attempt = 1)
-      .copy(failure = Some(HourFailureCause.Engine(HourFailure.values.head)), finishedAt = Some(claimedAt))
+      .copy(failure = Some(HourFailureCause.Engine(HourFailure.NoExport)), finishedAt = Some(claimedAt))
     val queued = queuedHour("2026120803")
 
     for
@@ -77,7 +77,7 @@ class ReplayDetailSpec extends PostgresSuite:
   test("timings list every attempt of every claimed hour, first to latest, and leave out hours never claimed"):
     val lost = attempt(1, Some(AttemptCause.JvmLost)).copy(replayMillis = None, saveMillis = None)
     val failed = attempt(2, Some(AttemptCause.HourFailed))
-      .copy(failure = Some(HourFailureCause.Engine(HourFailure.values.head)), saveMillis = None)
+      .copy(failure = Some(HourFailureCause.Engine(HourFailure.NoExport)), saveMillis = None)
     val saved = attempt(3, Some(AttemptCause.Saved))
     val inFlight = attempt(1, cause = None)
     val rows =

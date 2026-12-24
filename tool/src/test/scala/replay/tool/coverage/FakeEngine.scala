@@ -11,8 +11,8 @@ import scala.jdk.CollectionConverters.*
 
 /** Stands in for the engine's `describe`: a main class of the engine's name, in a jar, started as the real one is.
   *
-  * It notes its process id in the image folder, then answers with whatever the image folder holds as the answer. The
-  * handler `hangs` never ends and the handler `crashes` exits with an error.
+  * It notes its process id and the names of its environment variables in the image folder, then answers with whatever
+  * the image folder holds as the answer. The handler `hangs` never ends and the handler `crashes` exits with an error.
   */
 object FakeEngine:
 
@@ -30,7 +30,8 @@ object FakeEngine:
        |    String handler = arguments[4];
        |    Files.writeString(imageFolder.resolve("describe-runs"), ProcessHandle.current().pid() + "\\n",
        |        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-       |    if (handler.equals("hangs")) Thread.sleep(Long.MAX_VALUE);
+       |    Files.write(imageFolder.resolve("describe-environment"), System.getenv().keySet());
+    if (handler.equals("hangs")) Thread.sleep(Long.MAX_VALUE);
        |    if (handler.equals("crashes")) System.exit(3);
        |    Files.copy(imageFolder.resolve("description.json"), output, StandardCopyOption.REPLACE_EXISTING);
        |  }
@@ -58,6 +59,10 @@ object FakeEngine:
   def imageDescribedAs(description: Description): Resource[IO, Path] =
     val handler = DescribedHandler(adapter = "com.example.Replay", description)
     imageDescribedAs(Described(adapterApi = 1, List(handler), failures = Nil).asJson.noSpaces)
+
+  /** The names of the environment variables the last `describe` JVM on the image folder had. */
+  def environment(imageFolder: Path): IO[Set[String]] =
+    IO.blocking(Files.readAllLines(imageFolder.resolve("describe-environment")).asScala.toSet)
 
   /** The process ids of the `describe` JVMs that ran on the image folder, in order. */
   def runs(imageFolder: Path): IO[List[Long]] = IO.blocking:

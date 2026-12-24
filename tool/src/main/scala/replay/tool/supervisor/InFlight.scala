@@ -10,12 +10,15 @@ import scala.concurrent.duration.FiniteDuration
   *
   * @param stallAfter
   *   how long the JVM may go without any of its attempts moving while this one is in flight
+  * @param counted
+  *   completed when a `Progress` first carries the hour's total
   */
 private[supervisor] final case class InFlight(
     progress: Option[AttemptProgress],
     stallAfter: FiniteDuration,
     nonMatchRuns: Vector[NonMatchRun],
     coverage: Vector[CoverageChunk],
+    counted: Deferred[IO, Unit],
     outcome: Deferred[IO, HourOutcome]
 ):
 
@@ -32,5 +35,5 @@ private[supervisor] final case class InFlight(
 
 private[supervisor] object InFlight:
 
-  def started(stallAfter: FiniteDuration, outcome: Deferred[IO, HourOutcome]): InFlight =
-    InFlight(None, stallAfter, Vector.empty, Vector.empty, outcome)
+  def started(stallAfter: FiniteDuration, counted: Deferred[IO, Unit], outcome: Deferred[IO, HourOutcome]): InFlight =
+    InFlight(None, stallAfter, Vector.empty, Vector.empty, counted, outcome)

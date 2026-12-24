@@ -33,11 +33,20 @@ class CoverageScopeSpec extends FunSuite:
 
     assertEquals(refused.getMessage, "a coverage scope includes at least one pattern")
 
-  for entry <- List("com.example:allocation", "com/example/*", "com.example.*,org.other.*", "") do
-    test(s"the pattern '$entry' is refused, because the agent would read it as something else"):
-      val refused = intercept[IllegalArgumentException](CoverageScope.packages("com.example").excluding(entry))
+  for entry <- CoverageEntries.valid do
+    test(s"the pattern '$entry' may be included and excluded"):
+      val scope = CoverageScope.packages("com.example").withClasses(entry).excluding(entry)
 
-      assertEquals(refused.getMessage, s"not a class-name pattern: $entry")
+      assertEquals(scope.includes, JavaList.of("com.example.*", entry))
+      assertEquals(scope.excludes, JavaList.of(entry))
+
+  for entry <- CoverageEntries.invalid do
+    test(s"the pattern '$entry' is refused, because the agent would read it as something else"):
+      val included = intercept[IllegalArgumentException](CoverageScope.packages("com.example").withClasses(entry))
+      val excluded = intercept[IllegalArgumentException](CoverageScope.packages("com.example").excluding(entry))
+
+      assertEquals(included.getMessage, s"not a class-name pattern: $entry")
+      assertEquals(excluded.getMessage, s"not a class-name pattern: $entry")
 
   test("a scope does not change when the list it was made from changes"):
     val includes = java.util.ArrayList(JavaList.of("com.example.*"))

@@ -20,7 +20,8 @@ test('New replay starts a replay of the picked image, handler, hours and lanes, 
   await page.goto('/replays/new');
   const settings = page.getByRole('region', { name: 'Replay settings' });
   await settings.getByRole('button', { name: /^PR-2 / }).click();
-  await settings.getByLabel('Handler').selectOption('allocate-order');
+  await settings.getByRole('button', { name: /^Handler/ }).click();
+  await settings.getByRole('option', { name: 'allocate-order' }).click();
   await settings.getByLabel('Start date').fill('2026-12-01');
   await settings.getByLabel('Start hour').selectOption('00:00');
   await settings.getByLabel('End date').fill('2026-12-01');
@@ -47,7 +48,7 @@ test('Overview shows the totals, the sign-off and the coverage of the report', a
   );
   await expect(
     main(page).getByRole('img', {
-      name: `All runs by verdict: ${counted(totals.matched)} Match, ${counted(totals.expectedMismatch)} Expected mismatch, ${counted(totals.mismatch)} Mismatch`,
+      name: `All runs by verdict: ${counted(totals.matched)} Match, ${counted(totals.mismatch)} Mismatch, ${counted(totals.expectedMismatch)} Expected mismatch`,
     }),
   ).toBeVisible();
   await expect(main(page).getByRole('heading', { name: 'Ready to sign off' })).toBeVisible();
@@ -112,10 +113,13 @@ test('Rules lists every rule of the adapter with the runs it applied to', async 
 
   const table = page.getByRole('table', { name: 'Rules and the runs they applied to' });
   for (const { rule, runs } of replay.report.rules) {
-    const status = rule.approved ? 'Approved' : 'Proposed';
+    // A proposed rule changes no verdict: its count is the runs it would cover once approved.
+    const [status, applied] = rule.approved
+      ? ['Approved', counted(runs)]
+      : ['Proposed', `Would cover ${counted(runs)}`];
     await expect(
       table.getByRole('row', {
-        name: `${rule.kind} ${status} ${rule.pattern} ${rule.why} ${counted(runs)}`,
+        name: `${rule.kind} ${status} ${rule.pattern} ${rule.why} ${applied}`,
         exact: true,
       }),
     ).toBeVisible();
@@ -172,7 +176,7 @@ test('Replay again fills the form from a replay without coverage and turns cover
   await expect(settings.getByLabel('Commit, PR tag or pin')).toHaveValue(
     withoutCoverage.replay.image.commit,
   );
-  await expect(settings.getByLabel('Handler')).toHaveValue('release-order');
+  await expect(settings.getByRole('button', { name: 'Handler release-order' })).toBeVisible();
   await expect(settings.getByLabel('Start date')).toHaveValue('2026-12-01');
   await expect(settings.getByLabel('Start hour')).toHaveValue('0');
   await expect(settings.getByLabel('End hour')).toHaveValue('3');

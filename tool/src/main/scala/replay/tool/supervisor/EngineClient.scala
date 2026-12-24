@@ -20,16 +20,16 @@ private[supervisor] final class EngineClient private (
 ):
 
   def startHour(attempt: AttemptId, runTimeLimit: FiniteDuration, maxNonMatchRuns: Int): IO[HourAttempt] =
-    (IO.deferred[HourOutcome], IO.monotonic)
-      .flatMapN: (outcome, now) =>
+    (IO.deferred[HourOutcome], IO.deferred[Unit], IO.monotonic)
+      .flatMapN: (outcome, counted, now) =>
         state
           .flatModify:
             case running: Running =>
-              val inFlight = InFlight.started(runTimeLimit + settings.readDeadline, outcome)
+              val inFlight = InFlight.started(runTimeLimit + settings.readDeadline, counted, outcome)
               val asked = commands.offer(ToEngine.StartHour(attempt, runTimeLimit, maxNonMatchRuns))
               (running.tracking(attempt, Tracked.Replaying(inFlight)).advanced(now), asked)
             case ended: Ended => (ended, outcome.complete(ended.how).void)
-          .as(HourAttempt(progressOf(attempt), outcome.get))
+          .as(HourAttempt(progressOf(attempt), counted.get, outcome.get))
 
   /** Returns when the JVM has said the attempt's slot is free. A JVM that does not say so in time is ended. The wait is
     * not cancelled with its caller: a caller that gave up would leave a slot nobody frees, and the stop deadline ends
@@ -150,12 +150,13 @@ private[supervisor] final class EngineClient private (
           (running.without(attempt), inFlight.outcome.complete(outcome(inFlight)).void)
         )
     frame match
-      case FromEngine.Progress(attempt, runsDone, runsTotal) =>
-        val latest = Some(AttemptProgress(runsDone, runsTotal))
+      case progress: FromEngine.Progress =>
+        val latest = AttemptProgress.of(progress)
         // A `Progress` that says nothing new is not a sign of life.
-        running.replaying(attempt).filter(_.progress != latest) match
+        running.replaying(progress.attempt).filterNot(_.progress.contains(latest)) match
           case Some(inFlight) =>
-            (running.tracking(attempt, Tracked.Replaying(inFlight.copy(progress = latest))).advanced(now), IO.unit)
+            val moved = running.tracking(progress.attempt, Tracked.Replaying(inFlight.copy(progress = Some(latest))))
+            (moved.advanced(now), inFlight.counted.complete(()).whenA(latest.runsTotal.isDefined))
           case None => (running, IO.unit)
       case FromEngine.NonMatchRuns(attempt, runs) =>
         change(attempt)(inFlight => inFlight.copy(nonMatchRuns = inFlight.nonMatchRuns ++ runs))

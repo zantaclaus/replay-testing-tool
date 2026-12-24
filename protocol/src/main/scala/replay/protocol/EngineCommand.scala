@@ -5,8 +5,7 @@ package replay.protocol
   *
   * {{{
   * replay <socket> <image folder> <handler> <lanes>
-  * describe image <image folder> <output file> [handler]
-  * describe class-path <class path> <output file> [handler]
+  * describe image <image folder> <output file> <handler>
   * }}}
   *
   * `describe` writes a [[Described]] as JSON to the output file.
@@ -18,9 +17,8 @@ object EngineCommand:
   val Replay = "replay"
   val Describe = "describe"
 
-  /** What `describe` reads: an unpacked image, or the class path of a build. */
+  /** What `describe` reads: an unpacked image. */
   val Image = "image"
-  val ClassPath = "class-path"
 
   /** @param socket
     *   the Unix domain socket the tool listens on

@@ -121,6 +121,27 @@ describe('Not a Match', () => {
     );
   });
 
+  it('lists the first 8 example runs of a group and says how many more Copy takes', async () => {
+    const { id, routes } = replayRoutes(NOT_READY);
+    const detail = routes[`GET /replays/${id}`] as {
+      report: { groups: { examples: { runId: string; hour: string }[] }[] };
+    };
+    for (const group of detail.report.groups)
+      group.examples = Array.from({ length: 11 }, (_, index) => ({
+        runId: `run-2026120800-${index}`,
+        hour: '2026120800',
+      }));
+    fakeApi(routes);
+    const { user } = renderApp(`/replays/${id}/not-a-match`);
+
+    const runs = within(await screen.findByRole('list', { name: /^Example runs/ }));
+    expect(runs.getAllByText(/^run-2026120800-/)).toHaveLength(8);
+    expect(runs.getByText('and 3 more, all copied with Copy')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Copy 11 run ids' }));
+
+    expect((await navigator.clipboard.readText()).split('\n')).toHaveLength(11);
+  });
+
   it('says every run is a Match when there is no group', async () => {
     open('done-ready', 'not-a-match');
 
@@ -189,9 +210,9 @@ describe('Coverage', () => {
 
     const gaps = (await card('Gaps')).getAllByRole('link', { name: /^Lines? / });
     expect(gaps.map((gap) => gap.textContent)).toEqual([
-      'Line 27partly coveredLineAllocator.scala',
-      'Lines 28-30missedLineAllocator.scala',
-      'Line 44partly coveredLineAllocator.scala',
+      'Line 27~partly coveredLineAllocator.scala',
+      'Lines 28-30✕missedLineAllocator.scala',
+      'Line 44~partly coveredLineAllocator.scala',
     ]);
     await user.click(gaps[1] as HTMLElement);
 
@@ -266,6 +287,15 @@ describe('Rules', () => {
     expect(rows.filter((row) => within(row).queryByText('Approved'))).toHaveLength(3);
     const proposed = rows.find((row) => within(row).queryByText('Proposed'));
     expect(proposed).toHaveTextContent('state:/lines/*/total');
+  });
+
+  it('tells the runs a proposed rule would cover apart from the runs an approved rule applied to', async () => {
+    open(NOT_READY, 'rules');
+
+    const rows = (await card('Rules of this replay')).getAllByRole('row').slice(1);
+    const proposed = rows.find((row) => within(row).queryByText('Proposed'));
+    expect(within(proposed as HTMLElement).getByText('Would cover 33')).toBeVisible();
+    expect(within(rows[0] as HTMLElement).getByText('79,841')).toBeVisible();
   });
 
   it('the proposed filter lives in the address', async () => {

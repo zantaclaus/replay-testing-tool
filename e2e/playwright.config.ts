@@ -5,10 +5,15 @@ export default defineConfig({
   testDir: 'tests',
   globalSetup: './src/setup.ts',
   globalTeardown: './src/teardown.ts',
-  // One stack and one queue: a test that times hours, stops a replay or kills an instance cannot share them. With one
-  // worker the files run in name order, so tests/safety searches what tests/api and tests/pages left behind.
+  // One stack and one queue: a test that times hours, stops a replay or kills an instance cannot share them.
   workers: 1,
   fullyParallel: false,
+  projects: [
+    { name: 'behaviour', testIgnore: '**/tests/safety/**' },
+    // The safety tests search what the rest of the suite left behind: the logs, the database and every API answer.
+    // As a dependency the rest runs first, and in full, also when one safety test is asked for alone.
+    { name: 'safety', testMatch: '**/tests/safety/**', dependencies: ['behaviour'] },
+  ],
   // A test that fails once is a bug to fix, not to retry around.
   retries: 0,
   forbidOnly: true,

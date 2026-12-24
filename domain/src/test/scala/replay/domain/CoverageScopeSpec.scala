@@ -1,6 +1,10 @@
 package replay.domain
 
 import munit.FunSuite
+import replay.adapter.{CoverageEntries, CoverageScope as AdapterScope}
+
+import java.util.List as JavaList
+import scala.util.Try
 
 class CoverageScopeSpec extends FunSuite:
 
@@ -15,10 +19,20 @@ class CoverageScopeSpec extends FunSuite:
   test("a scope that includes nothing cannot"):
     assert(!CoverageScope(Nil, List("com.example.*")).isUsable)
 
-  for entry <- List("com.example.*:org.other.*", "com.example.*,output=file", "com/example/*", "com.example.* ", "") do
+  for entry <- CoverageEntries.valid do
+    test(s"a scope with the entry '$entry' can"):
+      assert(CoverageScope(List(entry), List(entry)).isUsable)
+
+  for entry <- CoverageEntries.invalid do
     test(s"a scope with the entry '$entry' cannot, because the agent would read it as something else"):
       assert(!CoverageScope(List(entry), Nil).isUsable)
       assert(!CoverageScope(List("com.example.*"), List(entry)).isUsable)
+
+  test("the scopes an adapter may build are exactly the scopes that can be given to the agent"):
+    for entry <- CoverageEntries.valid ++ CoverageEntries.invalid do
+      val adapterAccepts = Try(AdapterScope(JavaList.of(entry), JavaList.of(entry))).isSuccess
+
+      assertEquals(CoverageScope(List(entry), List(entry)).isUsable, adapterAccepts, entry)
 
   test("what is measured for a handler leaves out test classes and the adapter with everything nested in it"):
     val scope = CoverageScope(List("com.example.allocation.*"), List("com.example.allocation.generated.*"))

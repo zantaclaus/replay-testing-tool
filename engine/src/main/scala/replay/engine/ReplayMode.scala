@@ -3,7 +3,6 @@ package replay.engine
 import replay.adapter.AdapterApi
 import replay.engine.hour.HourRuns
 import replay.engine.image.{Adapters, CoverageDump, Image, ImageClassLoader, LoadedAdapter}
-import replay.engine.lanes.EngineThreads
 import replay.engine.wire.{FrameReader, FrameWriter}
 import replay.protocol.{FromEngine, Protocol, StartFailure, ToEngine}
 

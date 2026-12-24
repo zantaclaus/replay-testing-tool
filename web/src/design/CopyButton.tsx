@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from './Button';
 import { CheckIcon } from './icons';
+import typography from './text.module.css';
 
 const SHOWN_MILLIS = 2_000;
 
@@ -39,12 +40,17 @@ export function CopyButton({ text, label, copied, icon, size }: Props) {
     }
   };
 
+  const said = outcome === 'copied' ? copied : outcome === 'refused' ? 'The browser refused' : '';
   return (
-    <Button variant="outline" size={size} onClick={() => void copy()}>
-      {outcome === 'copied' ? <CheckIcon /> : icon}
-      <span role="status">
-        {outcome === 'copied' ? copied : outcome === 'refused' ? 'The browser refused' : label}
+    <>
+      <Button variant="outline" size={size} onClick={() => void copy()}>
+        {outcome === 'copied' ? <CheckIcon /> : icon}
+        {said || label}
+      </Button>
+      {/* Outside the button, so the button keeps a plain name and the outcome is still announced. */}
+      <span role="status" className={typography.visuallyHidden}>
+        {said}
       </span>
-    </Button>
+    </>
   );
 }

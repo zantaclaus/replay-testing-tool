@@ -2,6 +2,8 @@ package replay.tool.coverage
 
 import cats.effect.{IO, Resource}
 import cats.syntax.all.*
+import replay.tool.Eventually.eventuallySeen
+import replay.tool.TestSettings
 import replay.tool.database.PostgresSuite
 import replay.tool.report.ReportWarning
 
@@ -17,21 +19,23 @@ class DescriptionsSpec extends PostgresSuite:
 
   private val description = CoverageFixtures.description("price-order", PricingImage.scope)
 
+  private def settings = TestSettings.replay.copy(engineClassPath = engine(), describeDeadline = 30.seconds)
+
+  /** macOS gives this one to every process it starts. */
+  private val givenByTheSystem = Set("__CF_USER_TEXT_ENCODING")
+
   private def descriptions(imageFolder: Path, describeDeadline: FiniteDuration = 30.seconds) =
-    Descriptions(transactor, CoverageFixtures.settings(engine(), describeDeadline), _ => Resource.pure(imageFolder))
+    Descriptions(transactor, settings.copy(describeDeadline = describeDeadline), _ => Resource.pure(imageFolder))
 
   private def withoutImage =
     Descriptions(
       transactor,
-      CoverageFixtures.settings(engine()),
+      settings,
       _ => Resource.eval(IO.raiseError[Path](IOException("registry down")))
     )
 
   private def alive(process: Long): IO[Boolean] =
     IO(ProcessHandle.of(process).map(_.isAlive).orElse(false))
-
-  private def eventually(condition: IO[Boolean]): IO[Unit] =
-    condition.iterateUntil(identity).void.timeout(10.seconds)
 
   test("a description is read from the image by a describe JVM"):
     FakeEngine
@@ -41,6 +45,18 @@ class DescriptionsSpec extends PostgresSuite:
           pin <- CoverageFixtures.newPin
           described <- descriptions(folder).of(pin, "price-order")
         yield assertEquals(described, Right(description))
+
+  test("the describe JVM, which runs the adapter's code, gets none of the tool's environment"):
+    FakeEngine
+      .imageDescribedAs(description)
+      .use: folder =>
+        for
+          pin <- CoverageFixtures.newPin
+          _ <- descriptions(folder).of(pin, "price-order")
+          seen <- FakeEngine.environment(folder)
+        yield
+          assert(sys.env.nonEmpty)
+          assertEquals(seen.intersect(sys.env.keySet) -- givenByTheSystem, Set.empty[String])
 
   test("the second time, the description comes from the table and no describe JVM runs"):
     FakeEngine
@@ -74,7 +90,7 @@ class DescriptionsSpec extends PostgresSuite:
           pin <- CoverageFixtures.newPin
           described <- descriptions(folder, describeDeadline = 5.seconds).of(pin, "hangs")
           runs <- FakeEngine.runs(folder)
-          _ <- eventually(runs.forallM(alive(_).map(!_)))
+          _ <- eventuallySeen(runs.forallM(alive(_).map(!_)))(identity)
         yield
           assertEquals(described, Left(ReportWarning.DescribeFailed))
           assertEquals(runs.size, 1)

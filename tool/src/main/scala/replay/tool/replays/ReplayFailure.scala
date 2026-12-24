@@ -1,7 +1,9 @@
 package replay.tool.replays
 
+import doobie.Meta
 import io.circe.Codec
 import replay.domain.FixedWord
+import replay.tool.database.StoredWords
 
 /** Why a replay ended `failed`. */
 enum ReplayFailure(val word: String):
@@ -12,3 +14,4 @@ enum ReplayFailure(val word: String):
 
 object ReplayFailure:
   given Codec[ReplayFailure] = FixedWord.codec(values)(_.word)
+  given Meta[ReplayFailure] = StoredWords.fixedWord(values)(_.word)

@@ -33,6 +33,7 @@ class PushFailureSpec extends FunSuite:
       new Registry(
         URI.create(s"http://localhost:${server.getAddress.getPort}"),
         "replay/orders",
+        credentials = None,
         Duration.ofSeconds(5),
         requestTimeout
       )
@@ -49,12 +50,12 @@ class PushFailureSpec extends FunSuite:
 
   test("a registry that refuses an upload gets no manifest, so no tag names a missing blob"):
     val refusingUploads =
-      (exchange: HttpExchange) => status(if exchange.getRequestMethod == "HEAD" then 404 else 401)(exchange)
+      (exchange: HttpExchange) => status(if exchange.getRequestMethod == "HEAD" then 404 else 403)(exchange)
 
     Using.resource(new FakeRegistry(refusingUploads)): fake =>
       val pushed = fake.registry().push(image, List(Commit))
 
-      assertEquals(pushed, Left(PushFailure.Refused("the start of a blob upload", 401)))
+      assertEquals(pushed, Left(PushFailure.Refused("the start of a blob upload", 403)))
       assertEquals(fake.asked.filter(_.contains("/manifests/")), Nil)
 
   test("a registry that holds every blob is sent only the manifest, once per tag"):
@@ -82,6 +83,7 @@ class PushFailureSpec extends FunSuite:
       new Registry(
         URI.create(s"http://localhost:$unusedPort"),
         "replay/orders",
+        credentials = None,
         Duration.ofSeconds(5),
         Duration.ofSeconds(5)
       )
@@ -90,6 +92,16 @@ class PushFailureSpec extends FunSuite:
       registry.push(image, List(Commit)),
       Left(PushFailure.Unreachable("a blob check", "java.net.ConnectException"))
     )
+
+  test("a registry that asks who is pushing fails the push when no credentials were given, naming the variables"):
+    Using.resource(new FakeRegistry(status(401))): fake =>
+      val pushed = fake.registry().push(image, List(Commit))
+
+      assertEquals(pushed, Left(PushFailure.CredentialsNeeded("a blob check")))
+      assertEquals(
+        pushed.left.map(_.message),
+        Left("the registry asks who is pushing at a blob check: set REGISTRY_USER and REGISTRY_PASSWORD")
+      )
 
   test("a failure says in one line what the registry did"):
     assertEquals(PushFailure.Refused("a blob upload", 507).message, "the registry answered 507 to a blob upload")

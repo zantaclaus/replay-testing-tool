@@ -7,6 +7,11 @@ import { stack } from './stack';
 
 const scriptEnvironment = { ...stack.environment, COMPOSE_PROJECT_NAME: stack.project };
 
+/** Builds the tool's image and starts the stack, or starts it again over itself: `make up` for this stack. */
+export function up(): Promise<string> {
+  return run('scripts/up.sh', [], { withinMillis: 20 * 60_000, environment: scriptEnvironment });
+}
+
 /**
  * Starts the stack from nothing: no volume of an earlier run survives. `scripts/up.sh` stops at once, naming the
  * port, when another program holds one the stack publishes.
@@ -19,11 +24,7 @@ export async function startStack(...data: MockData[]): Promise<void> {
   await rm(stack.files, { recursive: true, force: true });
   await mkdir(stack.files, { recursive: true });
 
-  // The first start also builds the tool's image.
-  await run('scripts/up.sh', [], {
-    withinMillis: 20 * 60_000,
-    environment: scriptEnvironment,
-  }).catch((error: unknown) => {
+  await up().catch((error: unknown) => {
     throw new Error('For this stack each port variable has E2E_ in front: E2E_TOOL_1_PORT.', {
       cause: error,
     });

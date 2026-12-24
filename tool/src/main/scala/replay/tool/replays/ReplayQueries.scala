@@ -62,6 +62,9 @@ private[replays] object ReplayQueries:
             FROM replay_hour WHERE replay_id = r.id) h
           ORDER BY r.requested_at DESC, r.id""").query[ReplaySummary]
 
+  def subject(id: UUID): Query0[ReplaySubject] =
+    sql"SELECT handler, image_commit, image_digest, lanes, coverage FROM replay WHERE id = $id".query[ReplaySubject]
+
   def hours(id: UUID): Query0[HourProgress] =
     sql"""SELECT hour, status, failure, attempt, runs_done, runs_total,
                  matched, expected_mismatch, mismatch, could_not_replay, replay_errors, claimed_at, finished_at

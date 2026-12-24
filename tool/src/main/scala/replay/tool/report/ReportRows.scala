@@ -9,7 +9,7 @@ import io.circe.Decoder
 import io.circe.parser.decode
 import replay.domain.{Differences, Hour, Position, Reason, ReasonKind, RuleHits, VerdictCounts}
 import replay.tool.database.StoredWords.given
-import replay.tool.queue.{HourFailureCause, HourStatus}
+import replay.tool.queue.{AttemptCause, HourFailureCause, HourStatus}
 import replay.tool.replays.Totals
 
 import java.time.Instant
@@ -33,7 +33,7 @@ private[report] object ReportRows:
     sql"""SELECT h.hour, h.status, h.failure, h.attempt,
                  h.matched, h.expected_mismatch, h.mismatch, h.could_not_replay, h.replay_errors,
                  (SELECT a.replay_millis FROM hour_attempt a
-                  WHERE a.replay_id = h.replay_id AND a.hour = h.hour AND a.cause = 'saved'),
+                  WHERE a.replay_id = h.replay_id AND a.hour = h.hour AND a.cause = ${AttemptCause.Saved}),
                  (SELECT min(a.claimed_at) FROM hour_attempt a WHERE a.replay_id = h.replay_id AND a.hour = h.hour),
                  h.finished_at,
                  h.rule_hits::text

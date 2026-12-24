@@ -9,7 +9,7 @@ import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.time.Duration
 
 /** Reads a repository back the way the tool will: tags, a manifest by tag, a blob by digest. */
-final class RegistryReader(url: URI, repository: String):
+final class RegistryReader(url: URI, repository: String, credentials: Option[Credentials] = None):
 
   private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
 
@@ -38,6 +38,7 @@ final class RegistryReader(url: URI, repository: String):
   private def send(path: String, headers: (String, String)*): HttpResponse[Array[Byte]] =
     val request = HttpRequest.newBuilder(URI.create(s"$url/v2/$repository/$path")).timeout(Duration.ofSeconds(10))
     headers.foreach((name, value) => request.header(name, value))
+    credentials.foreach(user => request.header("Authorization", user.basic))
     http.send(request.build(), BodyHandlers.ofByteArray())
 
   private def json(bytes: Array[Byte]): Json = parse(new String(bytes, "UTF-8")).toTry.get

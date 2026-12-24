@@ -25,7 +25,9 @@ export function CoverageSummary({ coverage }: { coverage: MeasuredCoverage }) {
         slices={lineSlices(lines)}
         size={96}
         thickness={14}
-      />
+      >
+        <b className={styles.summaryShare}>{share}</b>
+      </Donut>
       <div className={styles.summaryWords}>
         <h2 className={styles.summaryTitle}>
           {share} of {counted(total, 'line')} covered

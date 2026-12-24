@@ -53,9 +53,16 @@ final class Finalize private[report] (
             error.getClass.getName
         )
 
-  /** Renews the lease until it is no longer this claim's. */
+  /** Renews the lease until it is no longer this claim's. A renewal that fails is one heartbeat missed, which the lease
+    * allows for: the next one makes up for it, and a lease that was lost after all lets nothing be stored.
+    */
   private def leaseLost(claim: FinalizeClaim): IO[Unit] =
-    (IO.sleep(queue.heartbeat) *> FinalizeLease.renew(claim, instance).transact(transactor)).iterateWhile(identity).void
+    val stillHeld = FinalizeLease
+      .renew(claim, instance)
+      .transact(transactor)
+      .handleErrorWith: error =>
+        logger.warn(s"replay ${claim.replay}: finalize lease not renewed: ${error.getClass.getName}").as(true)
+    (IO.sleep(queue.heartbeat) *> stillHeld).iterateWhile(identity).void
 
 object Finalize:
 

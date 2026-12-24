@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { busyHours, cleanHours } from '../../src/data';
 import { plantedOutcomes, plantedRuns, reportedOutcomes, tags } from '../../src/planted';
-import { attemptsOf, ended, inFlight, replayed } from '../../src/replays';
+import { attemptsOf, ended, inFlight, instancesInFlight, replayed } from '../../src/replays';
 import { compose } from '../../src/stack/compose';
 import { tool1, tool2 } from '../../src/tools';
 import { until } from '../../src/until';
@@ -54,7 +54,7 @@ test.describe('with one of the two instances killed mid-hour', () => {
       'hours in flight on both instances',
       30_000,
       () => tool2.timings(id),
-      (timings) => new Set(inFlight(timings).map((attempt) => attempt.instance)).size === 2,
+      (timings) => instancesInFlight(timings).size === 2,
     );
 
     await compose(['kill', 'tool-1']);
@@ -72,18 +72,31 @@ test.describe('with one of the two instances killed mid-hour', () => {
     expect(reportedOutcomes(report)).toEqual(plantedOutcomes(busyHours, 'v2', busyHours));
   });
 
-  test('an instance that was killed is one of the two again once it is started', async () => {
+  test('an instance that was killed takes hours again once it is started, and the dead one leaves the queue', async () => {
     await compose(['kill', 'tool-1']);
     await compose(['up', '--detach', '--wait', 'tool-1'], 120_000);
 
-    // Each instance keeps two hours in flight. The dead instance's row is counted until its lease runs out.
+    // Only a live instance claims an hour, so two instances in flight are the survivor and the one just started.
+    const id = await tool2.startReplay(slowReplay);
+    const timings = await until(
+      'hours in flight on both instances',
+      60_000,
+      () => tool2.timings(id),
+      (timings) => instancesInFlight(timings).size === 2,
+    );
+    await tool2.stopReplay(id);
+    const { replay } = await ended(tool2, id);
+    // Each instance keeps two hours in flight. The dead instance's row is counted until its lease runs out, 30 s
+    // after its last heartbeat: until then the queue shows the workers of three.
     const readiness = await until(
-      'two live instances',
+      'the workers of two instances',
       60_000,
       () => tool1.serviceReadiness(),
       ({ queue }) => queue.workers === 4,
     );
 
+    expect(instancesInFlight(timings).size).toBe(2);
+    expect(replay.status).toBe('stopped');
     expect(readiness).toMatchObject({ database: 'ok', registry: 'ok', bucket: 'ok' });
   });
 });

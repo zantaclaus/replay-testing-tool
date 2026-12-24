@@ -18,6 +18,7 @@ How values are written:
 |---|---|---|
 | `HTTP_PORT` | `8080` | The port of the pages and the API. 1 to 65535 |
 | `WEB_DIR` | `/opt/replay/web` | The folder of the built pages (`web/dist`) |
+| `TOOL_JVM_HEAP` | `512m` | The heap of the tool's own JVM, as `-Xmx` takes it. Read by the image's entrypoint, not by `Settings.load`: a wrong value stops the JVM, not the settings check |
 
 ## Postgres
 
@@ -34,8 +35,8 @@ How values are written:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `REGISTRY_URL` | required | `http://` or `https://` address of the OCI registry |
-| `REGISTRY_REPOSITORY` | required | The one repository the tool reads, a name |
+| `REGISTRY_URL` | required | `http://` or `https://` address of the OCI registry. The tool reads it without credentials |
+| `REGISTRY_REPOSITORY` | required | The one repository the tool reads, a name. Handler images must be pushed to it |
 | `REGISTRY_TIMEOUT` | `30s` | The limit of a tag list or a manifest, and of each read of a layer |
 | `IMAGE_CACHE_DIR` | `/var/cache/replay/images` | The instance's own disk cache of pulled images. Never shared |
 | `IMAGE_CACHE_SIZE` | `5g` | Over it, the image used longest ago is removed. At least `64m` |
@@ -92,12 +93,13 @@ Only the speed test reads it.
 | `QUEUE_LEASE` | `30s` | A holder that has not renewed for this long has lost its hour. At least 3 × `QUEUE_HEARTBEAT` |
 | `QUEUE_HEARTBEAT` | `10s` | How often a holder renews. Also how soon a Stop reaches a running hour |
 | `QUEUE_POLL` | `2s` | How often an instance looks for work, for expired leases and for a replay to finalize |
+| `QUEUE_RETRY_PAUSE` | `30s` | How long an hour stays out of the queue after a failure that may pass, once for each of its failed tries |
 
 ## Speed test
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SPEED_TEST_MEMORY_BUDGET` | `128m` | Bytes of files decoded in memory at once. At least `1m`, at most half the tool's heap |
+| `SPEED_TEST_MEMORY_BUDGET` | `128m` | Bytes of files decoded in memory at once. At least `1m`, at most half the tool's heap (`TOOL_JVM_HEAP`) |
 | `SPEED_TEST_FILES_AT_ONCE` | `4` | 1 to 64 |
 
 ## Report and sign-off
@@ -108,3 +110,12 @@ Only the speed test reads it.
 | `SIGN_OFF_MAX_ERROR_SHARE` | `0.01` | A number from 0 to 1 |
 | `SIGN_OFF_MIN_FULL_DAYS` | `3` | 0 to 31 |
 | `SIGN_OFF_MAX_GAP_LINES` | `20` | The longest stretch of lines that did not fully run. 0 to 100000 |
+
+## The image-build command
+
+Not settings of the tool: the command a handler's CI runs reads these two from its own environment
+(`docs/adapter.md`, step 5).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `REGISTRY_USER`, `REGISTRY_PASSWORD` | none | The user to push as. Both or neither; an empty value counts as not set |

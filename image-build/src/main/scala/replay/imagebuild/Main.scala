@@ -20,11 +20,11 @@ object Main:
   // One request uploads a whole layer, and the jars of a handler can be hundreds of megabytes.
   private val requestTimeout = Duration.ofMinutes(10)
 
-  def main(arguments: Array[String]): Unit = sys.exit(run(arguments.toList))
+  def main(arguments: Array[String]): Unit = sys.exit(run(arguments.toList, sys.env))
 
   /** The exit status. */
-  private[imagebuild] def run(arguments: List[String]): Int =
-    Options.parse(arguments) match
+  private[imagebuild] def run(arguments: List[String], environment: Map[String, String]): Int =
+    Options.parse(arguments, environment) match
       case Left(problem) =>
         Console.err.println(s"$problem\n\n${Options.usage}")
         UsageError
@@ -42,7 +42,8 @@ object Main:
 
   private def pushed(options: Options, folder: Path): Either[List[String], BuiltImage] =
     val builtAt = options.builtAt.getOrElse(Instant.now().truncatedTo(SECONDS))
-    val registry = new Registry(options.registry, options.repository, connectTimeout, requestTimeout)
+    val registry =
+      new Registry(options.registry, options.repository, options.credentials, connectTimeout, requestTimeout)
     for
       image <- ImageBuild.image(options.build, builtAt, folder).left.map(_.lines)
       _ <- registry.push(image, options.tags).left.map(failure => List(failure.message))

@@ -1,7 +1,9 @@
 package replay.tool.replays
 
+import doobie.Meta
 import io.circe.Codec
 import replay.domain.FixedWord
+import replay.tool.database.StoredWords
 
 /** `queued → running → finalizing → done | failed`, and `stopped` from `queued` or `running`. */
 enum ReplayStatus(val word: String):
@@ -14,3 +16,4 @@ enum ReplayStatus(val word: String):
 
 object ReplayStatus:
   given Codec[ReplayStatus] = FixedWord.codec(values)(_.word)
+  given Meta[ReplayStatus] = StoredWords.fixedWord(values)(_.word)

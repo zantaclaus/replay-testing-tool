@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { busyHours } from '../../src/data';
 import { tags } from '../../src/planted';
-import { inFlight } from '../../src/replays';
+import { instancesInFlight } from '../../src/replays';
 import { inService, toolServices } from '../../src/stack/compose';
 import { tool1 } from '../../src/tools';
 import { until } from '../../src/until';
@@ -15,20 +15,29 @@ const safetyFlags = [
   '-XX:-UsePerfData',
 ];
 
-/** The command lines of the JVMs alive in a tool's container, each as its list of arguments. */
-async function javaCommandLines(service: string): Promise<string[][]> {
-  const lines = await inService(service, [
-    'sh',
-    '-c',
-    'for line in /proc/[0-9]*/cmdline; do tr "\\0" " " < "$line"; echo; done',
-  ]);
-  return lines
-    .split('\n')
-    .map((line) => line.trim().split(' '))
-    .filter(([program]) => program?.endsWith('java'));
+interface Jvm {
+  commandLine: string[];
+  /** The largest core file the process may write, as the limit it can raise itself and the one it cannot: `0 0`. */
+  coreLimits: string;
 }
 
-test('the tool and the replay JVMs run with every data-safety flag and nothing that turns heap dumps on', async () => {
+/** The JVMs alive in a tool's container. */
+async function jvmsOf(service: string): Promise<Jvm[]> {
+  const processes = await inService(service, [
+    'sh',
+    '-c',
+    `for process in /proc/[0-9]*; do
+       echo "$(grep 'Max core file size' $process/limits | tr -s ' ' | cut -d ' ' -f 5,6) $(tr '\\0' ' ' < $process/cmdline)"
+     done 2>/dev/null`,
+  ]);
+  return processes
+    .split('\n')
+    .map((line) => line.trim().split(' '))
+    .filter(([, , program]) => program?.endsWith('java'))
+    .map(([soft, hard, ...commandLine]) => ({ commandLine, coreLimits: `${soft} ${hard}` }));
+}
+
+test('the tool and the replay JVMs run with every data-safety flag, may write no core file, and nothing turns heap dumps on', async () => {
   const id = await tool1.startReplay({
     image: tags.v1,
     handler: 'allocate-order',
@@ -40,12 +49,14 @@ test('the tool and the replay JVMs run with every data-safety flag and nothing t
     'hours in flight on both instances',
     30_000,
     () => tool1.timings(id),
-    (timings) => new Set(inFlight(timings).map((attempt) => attempt.instance)).size === 2,
+    (timings) => instancesInFlight(timings).size === 2,
   );
 
-  const jvms = (await Promise.all(toolServices.map(javaCommandLines))).flat();
+  const jvms = (await Promise.all(toolServices.map(jvmsOf))).flat();
 
-  const mainClasses = jvms.map((jvm) => jvm.find((argument) => argument.endsWith('.Main')));
+  const mainClasses = jvms.map((jvm) =>
+    jvm.commandLine.find((argument) => argument.endsWith('.Main')),
+  );
   expect(mainClasses.sort()).toEqual([
     'replay.engine.Main',
     'replay.engine.Main',
@@ -53,10 +64,13 @@ test('the tool and the replay JVMs run with every data-safety flag and nothing t
     'replay.tool.Main',
   ]);
   for (const jvm of jvms) {
-    expect(safetyFlags.filter((flag) => !jvm.includes(flag))).toEqual([]);
-    expect(jvm.filter((argument) => argument.includes('HeapDump'))).toEqual([
+    expect(safetyFlags.filter((flag) => !jvm.commandLine.includes(flag))).toEqual([]);
+    expect(jvm.commandLine.filter((argument) => argument.includes('HeapDump'))).toEqual([
       '-XX:-HeapDumpOnOutOfMemoryError',
     ]);
+    // HotSpot's own flag covers the crashes it handles. A signal it leaves to the kernel, SIGABRT from native code
+    // for one, would still dump the process's memory, and the recorded runs in it.
+    expect(jvm.coreLimits).toBe('0 0');
   }
 });
 

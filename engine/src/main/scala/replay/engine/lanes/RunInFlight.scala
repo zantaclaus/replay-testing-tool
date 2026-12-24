@@ -1,6 +1,7 @@
 package replay.engine.lanes
 
 import replay.engine.calls.RunCalls
+import replay.engine.hour.Batch
 import replay.engine.verdict.ReplayableRun
 import replay.recording.PositionedRun
 

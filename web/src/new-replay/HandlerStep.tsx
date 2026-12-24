@@ -1,6 +1,5 @@
 import type { Image } from '../api/images';
-import { Label } from '../design/Label';
-import { SelectField } from '../design/SelectField';
+import { PickField } from '../design/PickField';
 import { counted } from '../words';
 import { FormStep } from './FormStep';
 
@@ -27,28 +26,25 @@ export function HandlerStep({ image, handler, kept, onHandler }: Props) {
       }
       done={handler !== undefined}
     >
-      <SelectField
+      <PickField
         id="handler"
         label="Handler"
+        searchLabel="Search handlers"
+        placeholder="Pick a handler"
+        options={(image?.handlers ?? []).map((name) => ({
+          value: name,
+          label: name,
+          tag: name === kept ? 'Kept' : undefined,
+        }))}
         value={handler ?? ''}
         disabled={!image}
-        adornment={isKept && <Label tone="accent">Kept</Label>}
         hint={
           image
             ? `${counted(image.handlers.length, 'handler')} in this image.`
             : 'The handlers are listed once the image is found.'
         }
-        onChange={(event) => {
-          onHandler(event.target.value);
-        }}
-      >
-        <option value="" disabled>
-          Pick a handler
-        </option>
-        {image?.handlers.map((name) => (
-          <option key={name}>{name}</option>
-        ))}
-      </SelectField>
+        onChange={onHandler}
+      />
     </FormStep>
   );
 }

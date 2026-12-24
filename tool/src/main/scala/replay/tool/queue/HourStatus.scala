@@ -1,7 +1,9 @@
 package replay.tool.queue
 
+import doobie.Meta
 import io.circe.Codec
 import replay.domain.FixedWord
+import replay.tool.database.StoredWords
 
 /** `queued → running → finished | failed | stopped`. */
 enum HourStatus(val word: String):
@@ -13,3 +15,4 @@ enum HourStatus(val word: String):
 
 object HourStatus:
   given Codec[HourStatus] = FixedWord.codec(values)(_.word)
+  given Meta[HourStatus] = StoredWords.fixedWord(values)(_.word)

@@ -1,6 +1,7 @@
 package replay.tool.api
 
 import munit.FunSuite
+import replay.tool.database.JsonStyle
 
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
@@ -22,7 +23,7 @@ class ApiDocumentSpec extends FunSuite:
 
   test("the document lists every error word with its status"):
     val missing =
-      ErrorWord.values.toList.filterNot(error => document.contains(s"| ${error.status} | `${error.word}` |"))
+      ErrorWord.values.toList.filterNot(error => document.contains(s"| ${error.status.code} | `${error.word}` |"))
 
     assertEquals(missing, Nil)
 

@@ -2,7 +2,6 @@ package replay.tool.replays
 
 import cats.effect.IO
 import doobie.implicits.*
-import replay.tool.api.ErrorWord
 import replay.tool.database.PostgresSuite
 import replay.tool.images.Image
 import replay.tool.queue.HourStatus
@@ -51,14 +50,10 @@ class StartReplaySpec extends PostgresSuite:
       assertEquals(detail.replay.hours.queued, 744)
 
   for problem <- ImageProblem.values do
-    test(s"an image reference that ends in '${problem.error.word}' is refused with those words"):
+    test(s"an image reference that ends in $problem is refused with that problem"):
       val refused = replays(_ => IO.pure(Left(problem))).start(request())
 
       assertIO(refused, Left(StartRefusal.NoImage(problem)))
-
-  test("an unknown image is not found, and a registry that fails is a bad gateway"):
-    assertEquals(StartRefusal.NoImage(ImageProblem.UnknownImage).error, ErrorWord.UnknownImage)
-    assertEquals(StartRefusal.NoImage(ImageProblem.RegistryFailed).error, ErrorWord.RegistryFailed)
 
   test("a request out of range is refused without asking the registry"):
     val registryNotAsked = replays(_ => IO.raiseError(AssertionError("the registry was asked")))

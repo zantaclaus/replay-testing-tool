@@ -77,7 +77,7 @@ object RulePattern:
     Option.when(parsed.forall(_.isDefined))(parsed.flatten)
 
   private def nameOrAny(text: String): Option[Step] =
-    if text == "*" then Some(Step.One) else Option.when(Name.isName(text))(Step.Named(text))
+    if text == "*" then Some(Step.One) else Option.when(Name.hasShape(text))(Step.Named(text))
 
   private def stepsMatch(steps: List[Step], segments: List[String], orAbove: Boolean): Boolean =
     (steps, segments) match

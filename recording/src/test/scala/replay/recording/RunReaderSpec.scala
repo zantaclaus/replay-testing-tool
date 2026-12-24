@@ -36,10 +36,24 @@ class RunReaderSpec extends FunSuite:
     assertEquals(file.rowGroups, Vector(10L, 10L, 5L))
     assertEquals(file.rows, 25L)
 
-  test("reading gives one batch per row group"):
-    val batches = reader(exportFile(runs(25), rowsPerRowGroup = 10)).readAll.map(_.orFail.size).toList
+  test("reading gives batches of up to 128 runs, and no batch spans two row groups"):
+    val batches = reader(exportFile(runs(700), rowsPerRowGroup = 300)).readAll.map(_.orFail.size).toList
 
-    assertEquals(batches, List(10, 10, 5))
+    assertEquals(batches, List(128, 128, 44, 128, 128, 44, 100))
+
+  test("a row group is fetched when its first batch is asked for, and its other batches fetch nothing more"):
+    val log = new FetchLog(ByteRanges.of(exportFile(runs(300), rowsPerRowGroup = 300)))
+    val batches = RunReader.open(log, file = 0).orFail.readAll
+    val forTheFooter = log.fetches.size
+
+    val first = batches.next().orFail
+    val forTheFirstBatch = log.fetches.size
+    val rest = batches.map(_.orFail.size).toList
+
+    assert(forTheFirstBatch > forTheFooter)
+    assertEquals(first.map(_.position.row), Vector.range(0L, 128L))
+    assertEquals(rest, List(128, 44))
+    assertEquals(log.fetches.size, forTheFirstBatch)
 
   test("a run's position is the index of its file and its row in that file"):
     val third = DataFile(index = 2, key = "part-2.parquet", size = 0)

@@ -55,6 +55,12 @@ export function hourAt(instant: Date): Hour {
   return hourOfWallClock(new Date(instant.getTime() + BANGKOK_OFFSET_MILLIS));
 }
 
+/** 00:00 of the day before the one that holds an instant. */
+export function startOfYesterday(now: Date): Hour {
+  const thisHour = hourAt(now);
+  return addHours(thisHour, -hourOfDay(thisHour) - 24);
+}
+
 export function addHours(hour: Hour, count: number): Hour {
   return hourOfWallClock(new Date(wallClockOf(hour).getTime() + count * HOUR_MILLIS));
 }

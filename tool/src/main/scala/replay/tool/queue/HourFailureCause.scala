@@ -1,7 +1,9 @@
 package replay.tool.queue
 
+import doobie.Meta
 import io.circe.Codec
 import replay.domain.FixedWord
+import replay.tool.database.StoredWords
 import replay.protocol.{HourFailure, StartFailure}
 
 /** Why an hour, or one attempt at it, failed. The engine's own words and the ones only the tool can know. */
@@ -25,3 +27,4 @@ object HourFailureCause:
       List(ProtocolMismatch, ImageUnavailable, AttemptsExhausted)
 
   given Codec[HourFailureCause] = FixedWord.codec(all.toArray)(_.word)
+  given Meta[HourFailureCause] = StoredWords.fixedWord(all)(_.word)

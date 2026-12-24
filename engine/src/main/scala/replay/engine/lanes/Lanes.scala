@@ -1,5 +1,7 @@
 package replay.engine.lanes
 
+import replay.engine.EngineThreads
+import replay.engine.hour.Batch
 import replay.engine.image.LoadedAdapter
 
 import java.util.concurrent.{ArrayBlockingQueue, BlockingQueue}

@@ -18,6 +18,13 @@
   color: var(--tone-red-text);
 }
 
+.warn {
+  padding: 10px 14px;
+  border-radius: var(--radius-medium);
+  background: var(--tone-warn-tint);
+  color: var(--tone-warn-text);
+}
+
 .neutral {
   color: var(--color-text-muted);
   font-weight: 400;

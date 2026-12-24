@@ -8,9 +8,9 @@ import java.time.Duration
 import scala.util.Try
 
 /** The bucket of recorded runs, as the tool describes it to the replay JVM. It comes through the environment, because
-  * arguments show in the process list and two of these are secrets.
+  * arguments show in the process list and two of these are secrets. Not a case class, so that nothing prints them.
   */
-private[engine] final case class Bucket(
+private[engine] final class Bucket(
     endpoint: URI,
     region: String,
     accessKey: String,
@@ -41,4 +41,13 @@ private[engine] object Bucket:
       connect <- millis(Variable.ConnectTimeoutMillis)
       read <- millis(Variable.ReadTimeoutMillis)
       total <- millis(Variable.CallTimeoutMillis)
-    yield Bucket(endpoint, region, accessKey, secretKey, name, prefix, pathStyle, BucketTimeouts(connect, read, total))
+    yield new Bucket(
+      endpoint,
+      region,
+      accessKey,
+      secretKey,
+      name,
+      prefix,
+      pathStyle,
+      BucketTimeouts(connect, read, total)
+    )

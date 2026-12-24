@@ -57,7 +57,7 @@ export function EndedReplay({ detail, tab }: Props) {
             }))}
           />
           <Entrance key={tab} className={styles.tabs}>
-            {tab === 'overview' && <OverviewTab replay={replay} report={report} />}
+            {tab === 'overview' && <OverviewTab replay={replay} hours={hours} report={report} />}
             {tab === 'not-a-match' && <NotAMatchTab report={report} />}
             {tab === 'coverage' && <CoverageTab replay={replay} report={report} />}
             {tab === 'rules' && <RulesTab rules={report.rules} />}

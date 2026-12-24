@@ -39,7 +39,7 @@ private[engine] final class HourInFlight(
   /** The reader is about to hand a batch to the lanes. */
   def feeding(): Unit = synchronized { batchesFed += 1 }
 
-  /** The reader has handed over every batch of the hour. */
+  /** The reader has nothing more to hand over. An hour that is over stays as it ended. */
   def allRead(): Unit = if completes { allFed = true } then finish()
 
   /** A lane has replayed a batch to its end. */

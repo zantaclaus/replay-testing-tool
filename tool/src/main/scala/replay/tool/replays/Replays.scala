@@ -69,6 +69,9 @@ final class Replays(
 
   def exists(id: UUID): IO[Boolean] = ReplayQueries.exists(id).unique.transact(transactor)
 
+  /** Fails for an id that names no replay: it is asked for replays that are being replayed or finalized. */
+  def subject(id: UUID): IO[ReplaySubject] = ReplayQueries.subject(id).unique.transact(transactor)
+
   def stop(id: UUID): IO[Either[StopRefusal, Unit]] = ReplayChanges.stop(id).transact(transactor)
 
   /** None for an id that names no replay. */

@@ -31,7 +31,12 @@
 
 .table th:first-child,
 .table td:first-child {
-  padding-left: 20px;
+  padding-left: var(--table-edge, 20px);
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-right: var(--table-edge, 16px);
 }
 
 .table tbody tr {

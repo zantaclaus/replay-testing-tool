@@ -6,11 +6,11 @@ const live = (...replay: Parameters<typeof aReplay>) => aReplay(...replay) as Li
 const told = (replay: LiveReplay) =>
   stepsOf(replay).map(({ label, detail, state }) => `${label}: ${detail} (${state})`);
 
-it('a queued replay is at the first step, with its place in the queue', () => {
+it('a queued replay waits at the first step, with its place in the queue', () => {
   const queued = live('queued', { queuePosition: 3, hours: hourCounts({ total: 3, queued: 3 }) });
 
   expect(told(queued)).toEqual([
-    'Queued: Position 3 (current)',
+    'Queued: Position 3 (waiting)',
     'Running: 3 hours (next)',
     'Finalizing: Builds the report (next)',
     'Done: Sign-off answer (next)',

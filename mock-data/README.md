@@ -34,6 +34,9 @@ Every personal field and note starts with `CANARY-`. So does the member id insid
 `--planted <path>` writes what was planted and what each replay will report. The counts come from the triggers the
 sample handler documents, evaluated on what v1 recorded; v2 is never run to make them.
 
+The sample below is cut down to show the shape. A real file lists all six rates, every kind planted in the hour, all
+six `expected` entries of the hour and every outcome of each, so its numbers add up where these do not.
+
 ```json
 {
   "seed": 42,

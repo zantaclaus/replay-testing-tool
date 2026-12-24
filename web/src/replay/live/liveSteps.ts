@@ -11,7 +11,8 @@ export type Step = {
   label: string;
   /** The line under the label. */
   detail: string;
-  state: 'done' | 'current' | 'next';
+  /** `waiting` is the step the replay is at while nothing is being done for it yet. */
+  state: 'done' | 'current' | 'waiting' | 'next';
 };
 
 const ORDER: LiveStatus[] = ['queued', 'running', 'finalizing'];
@@ -35,7 +36,7 @@ export function stepsOf(replay: LiveReplay): Step[] {
   ];
   return steps.map((step, index) => ({
     ...step,
-    state: index < now ? 'done' : index === now ? 'current' : 'next',
+    state: index < now ? 'done' : index > now ? 'next' : now === 0 ? 'waiting' : 'current',
   }));
 }
 

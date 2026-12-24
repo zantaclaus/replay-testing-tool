@@ -1,8 +1,8 @@
 import type { CoverageFile } from '../../api/report';
-import { Label } from '../../design/Label';
 import text from '../../design/text.module.css';
 import { gapLabel } from './coverage';
 import styles from './CoverageTab.module.css';
+import { GapKind } from './GapKind';
 
 type Gap = CoverageFile['gaps'][number];
 
@@ -20,9 +20,7 @@ export function GapList({ gaps }: { gaps: Gap[] }) {
         <li key={gap.lines.first} className={styles.gapItem}>
           <span className={styles.gapLines}>{gapLabel(gap.lines)}</span>
           <span>
-            <Label tone={gap.kind === 'missed' ? 'red' : 'warn'} size="small">
-              {gap.kind}
-            </Label>
+            <GapKind kind={gap.kind} />
             <span className={text.second}>{meaningOf(gap)}</span>
           </span>
         </li>

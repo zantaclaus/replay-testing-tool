@@ -5,12 +5,13 @@ import cats.syntax.all.*
 import munit.CatsEffectSuite
 import replay.domain.Hour
 import replay.protocol.{AttemptId, HourFailure, StartFailure}
-import replay.tool.settings.{ByteSize, ReplaySettings}
+import replay.tool.Eventually.eventuallySeen
+import replay.tool.TestSettings
+import replay.tool.settings.ReplaySettings
 import replay.tool.supervisor.FakeScript.*
 import replay.tool.supervisor.HourOutcome.*
 
 import java.io.IOException
-import java.nio.file.Path
 import java.util.UUID
 import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
 
@@ -21,19 +22,12 @@ class ReplayJvmSpec extends CatsEffectSuite:
 
   override def munitIOTimeout: Duration = 1.minute
 
-  private val settings = ReplaySettings(
-    lanes = 4,
-    hoursInFlight = 2,
-    runTimeLimit = 30.seconds,
-    maxNonMatchRuns = 10_000,
-    jvmHeap = ByteSize.megabytes(256),
-    engineClassPath = Path.of("/opt/replay/engine"),
-    jacocoAgent = Path.of("/opt/replay/jacocoagent.jar"),
-    readyDeadline = 20.seconds,
-    readDeadline = 500.millis,
-    stopDeadline = 2.seconds,
-    describeDeadline = 1.minute
-  )
+  private val settings =
+    TestSettings.replay.copy(readyDeadline = 20.seconds, readDeadline = 500.millis, stopDeadline = 2.seconds)
+
+  /** The limits of the tests that wait for a JVM to be given up on. */
+  private val shortRunTimeLimit = 300.millis
+  private val stallLimit = shortRunTimeLimit + settings.readDeadline
 
   private val replay = UUID.fromString("7f3c2a10-5b1e-4c1d-9a55-0d2f6f1f3b01")
   private val nine = Hour.parse("2026120109").get
@@ -63,9 +57,6 @@ class ReplayJvmSpec extends CatsEffectSuite:
   private def replayed(outcome: HourOutcome): Done = outcome match
     case done: Done => done
     case other => fail(s"the hour was not replayed: $other")
-
-  private def eventually[A](read: IO[A])(expected: A): IO[Unit] =
-    read.iterateUntil(_ == expected).timeoutTo(10.seconds, read.assertEquals(expected)).void
 
   test("a replayed hour ends with its counts, groups, rule hits and timings"):
     withEngine(Happy): jvm =>
@@ -102,7 +93,19 @@ class ReplayJvmSpec extends CatsEffectSuite:
 
   test("an hour in flight shows its latest progress"):
     withEngine(HoldsHours): jvm =>
-      start(jvm, attempt(nine)).flatMap(hour => eventually(hour.progress)(Some(FakeEngine.progress)))
+      start(jvm, attempt(nine)).flatMap(hour => eventuallySeen(hour.progress)(_ == Some(FakeEngine.progress))).void
+
+  test("an hour is counted as soon as the engine says how many runs it has, long before it ends"):
+    withEngine(HoldsHours): jvm =>
+      start(jvm, attempt(nine)).flatMap(_.counted)
+
+  test("an hour whose runs the engine has not counted yet shows no total, and is not counted"):
+    withEngine(NotCountedYet): jvm =>
+      for
+        hour <- start(jvm, attempt(nine))
+        _ <- eventuallySeen(hour.progress)(_ == Some(AttemptProgress(runsDone = 0, runsTotal = None)))
+        counted <- hour.counted.as(true).timeoutTo(200.millis, IO.pure(false))
+      yield assert(!counted)
 
   test("an hour that has ended shows no progress"):
     withEngine(Happy): jvm =>
@@ -162,22 +165,23 @@ class ReplayJvmSpec extends CatsEffectSuite:
 
   test("a JVM that goes silent is lost once no hour has moved for the run time limit and the read deadline"):
     withEngine(GoesSilent): jvm =>
-      start(jvm, attempt(nine), runTimeLimit = 300.millis)
+      start(jvm, attempt(nine), shortRunTimeLimit)
         .flatMap(_.outcome)
         .timed
         .map: (took, outcome) =>
           assertEquals(outcome, JvmLost(JvmLoss.Stalled))
-          assert(took >= 800.millis, took)
+          assert(took >= stallLimit, took)
 
   test("an hour that stands still while another hour of its JVM moves is not lost"):
     withEngine(MovesSecondHour): jvm =>
       for
-        waiting <- start(jvm, attempt(nine), runTimeLimit = 300.millis)
-        moving <- start(jvm, attempt(ten), runTimeLimit = 300.millis)
+        waiting <- start(jvm, attempt(nine), shortRunTimeLimit)
+        moving <- start(jvm, attempt(ten), shortRunTimeLimit)
         outcomes <- (waiting.outcome.timed, moving.outcome).tupled
       yield
         val ((stoodStill, waited), moved) = outcomes
-        assert(stoodStill >= 1600.millis, stoodStill)
+        assert(FakeEngine.secondHourMoves > stallLimit)
+        assert(stoodStill > stallLimit, stoodStill)
         assertEquals((replayed(waited).counts, replayed(moved).counts), (FakeEngine.counts, FakeEngine.counts))
 
   test("a cancel whose caller gives up still frees the slot or ends the JVM"):
@@ -266,7 +270,7 @@ class ReplayJvmSpec extends CatsEffectSuite:
         _ <- jvm.cancel(attempt(nine))
         _ <- cancelled.outcome.assertEquals(Cancelled)
         _ <- other.outcome.assertEquals(JvmLost(JvmLoss.CancelNotAcknowledged))
-        _ <- eventually(liveChildren)(0L)
+        _ <- eventuallySeen(liveChildren)(_ == 0L)
       yield ()
 
   test("a JVM that floods stdout and stderr still replays its hour"):

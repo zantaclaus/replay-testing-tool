@@ -25,7 +25,7 @@ class RegistrySpec extends FunSuite with TestContainerForAll:
   private def withRepository[A](name: String)(test: (Registry, RegistryReader) => A): A =
     withContainers: container =>
       val url = urlOf(container)
-      test(new Registry(url, name, Duration.ofSeconds(5), Duration.ofSeconds(30)), new RegistryReader(url, name))
+      test(new Registry(url, name, None, Duration.ofSeconds(5), Duration.ofSeconds(30)), new RegistryReader(url, name))
 
   private def ordersImage(classPath: List[Path] = List(ordersJar())): BuiltImage =
     val sources = sourceRoot("orders/src/main/scala", "orders/Orders.scala" -> "object Orders")
@@ -105,7 +105,8 @@ class RegistrySpec extends FunSuite with TestContainerForAll:
           "--repository" -> "replay/command-line",
           "--pull-request" -> "128",
           "--built-at" -> BuiltAt.toString
-        )
+        ),
+        environment = Map.empty
       )
 
       val reader = new RegistryReader(urlOf(container), "replay/command-line")
@@ -137,7 +138,8 @@ class RegistrySpec extends FunSuite with TestContainerForAll:
           "--class-path" -> faulty.toString,
           "--registry" -> urlOf(container).toString,
           "--repository" -> "replay/faulty"
-        )
+        ),
+        environment = Map.empty
       )
 
       assertEquals(status, Main.Failed)

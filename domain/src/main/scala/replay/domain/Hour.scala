@@ -38,9 +38,6 @@ object Hour:
       .flatMap(valid => Try(LocalDateTime.parse(valid, digits)).toOption)
       .map(of)
 
-  /** The hour a run recorded at `instant` belongs to. */
-  def at(instant: Instant): Hour = of(LocalDateTime.ofInstant(instant, Zone))
-
   /** The dates of which all 24 hours are among `hours`. */
   def fullDays(hours: Iterable[Hour]): Set[LocalDate] =
     hours.toSet.groupBy(_.date).collect { case (date, ofDate) if ofDate.size == HoursPerDay => date }.toSet

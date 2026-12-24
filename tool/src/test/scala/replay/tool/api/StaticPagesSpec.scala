@@ -2,10 +2,10 @@ package replay.tool.api
 
 import cats.effect.IO
 import munit.CatsEffectSuite
-import org.http4s.Method.{GET, POST}
-import org.http4s.headers.{Accept, `Cache-Control`}
+import org.http4s.Method.{GET, HEAD, POST}
+import org.http4s.headers.{Accept, `Accept-Encoding`, `Cache-Control`, `Content-Encoding`}
 import org.http4s.implicits.*
-import org.http4s.{MediaType, Method, Request, Status, Uri}
+import org.http4s.{ContentCoding, MediaType, Method, Request, Status, Uri}
 import replay.tool.api.Fixtures.*
 import replay.tool.replays.ReplayList
 
@@ -14,7 +14,9 @@ import java.nio.file.{Files, Path}
 class StaticPagesSpec extends CatsEffectSuite:
 
   private val index = "<!doctype html><title>Replay Tool</title>"
-  private val script = "console.log('pages')"
+
+  /** Long enough for the server to find it worth compressing. */
+  private val script = "console.log('pages');\n" * 100
 
   /** A folder of built pages, with a file beside it that is not one of them. */
   private val webDir: Path =
@@ -87,6 +89,34 @@ class StaticPagesSpec extends CatsEffectSuite:
   test("a request that is not a GET never gets a page"):
     get(uri"/", asAPage, method = POST).map: served =>
       assertEquals((served.status, served.text), (Status.NotFound, """{"error":"not found"}"""))
+
+  test("a HEAD is answered as the GET of the same file, with its headers and no body"):
+    for
+      head <- app.run(Request[IO](HEAD, uri"/assets/index-4f2a9c1d.js"))
+      body <- head.as[String]
+    yield
+      assertEquals((head.status, body), (Status.Ok, ""))
+      assertEquals(head.contentType.map(_.mediaType), Some(MediaType.application.javascript))
+      assertEquals(head.contentLength, Some(script.length.toLong))
+
+  test("a HEAD on a path of the API is answered as its GET, without the body"):
+    for
+      head <- app.run(Request[IO](HEAD, uri"/liveness"))
+      body <- head.as[String]
+    yield assertEquals((head.status, body), (Status.NoContent, ""))
+
+  test("a HEAD on a path that is nothing is not found, as its GET is"):
+    app.run(Request[IO](HEAD, uri"/nothing").putHeaders(asJson)).map(head => assertEquals(head.status, Status.NotFound))
+
+  test("a file is sent compressed to whoever takes gzip, and is the same file once unpacked"):
+    val takingGzip = Request[IO](GET, uri"/assets/index-4f2a9c1d.js").putHeaders(`Accept-Encoding`(ContentCoding.gzip))
+
+    for
+      served <- app.run(takingGzip)
+      unpacked <- served.body.through(fs2.compression.Compression[IO].gunzip()).flatMap(_.content).compile.to(Array)
+    yield
+      assertEquals(served.headers.get[`Content-Encoding`].map(_.contentCoding), Some(ContentCoding.gzip))
+      assertEquals(String(unpacked), script)
 
   test("a folder without pages leaves every request to the API"):
     ask(HttpApi.app(api, noPages), Request[IO](GET, uri"/").putHeaders(asAPage)).map: answer =>

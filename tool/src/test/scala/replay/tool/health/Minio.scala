@@ -2,8 +2,8 @@ package replay.tool.health
 
 import cats.effect.{IO, Resource}
 import org.testcontainers.containers.MinIOContainer
-import org.testcontainers.utility.DockerImageName
 import replay.domain.Hour
+import replay.recording.MinioImage
 import replay.tool.settings.{BucketSettings, Secret}
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.services.s3.S3Client
@@ -15,14 +15,10 @@ import scala.concurrent.duration.DurationInt
 /** A MinIO in a container, for tests. */
 object Minio:
 
-  // minio/minio is no longer on Docker Hub; this is the community fork of it.
-  private val image =
-    DockerImageName.parse("pgsty/minio:RELEASE.2026-08-04T00-00-00Z").asCompatibleSubstituteFor("minio/minio")
-
   /** An empty bucket, gone when the resource is released. */
   val emptyBucket: Resource[IO, BucketSettings] =
     Resource
-      .make(IO.blocking { val container = MinIOContainer(image); container.start(); container })(container =>
+      .make(IO.blocking { val container = MinIOContainer(MinioImage.name); container.start(); container })(container =>
         IO.blocking(container.stop())
       )
       .map: container =>

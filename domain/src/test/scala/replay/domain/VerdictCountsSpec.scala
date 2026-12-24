@@ -46,11 +46,6 @@ class VerdictCountsSpec extends FunSuite:
     )
     assertEquals(sum.runs, 4L)
 
-  test("counts are read by verdict"):
-    val counts = VerdictCounts(matched = 4, expectedMismatch = 3, mismatch = 2, couldNotReplay = 1, replayErrors = 0)
-
-    assertEquals(Verdict.values.toList.map(counts.of), List(4L, 3L, 2L, 1L))
-
   test("the error share is the replay errors over all runs"):
     val counts = VerdictCounts(matched = 97, expectedMismatch = 0, mismatch = 0, couldNotReplay = 3, replayErrors = 2)
 

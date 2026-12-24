@@ -5,7 +5,8 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import io.circe.syntax.*
-import replay.tool.api.JsonStyle
+import replay.tool.database.JsonStyle
+import replay.tool.queue.HourStatus
 import replay.tool.replays.{ReplayFailure, ReplayStatus}
 
 import java.util.UUID
@@ -32,22 +33,23 @@ private[report] object FinalizeLease:
             WHERE id = (
               SELECT id FROM replay candidate
               WHERE finished_at IS NULL
-                AND status IN ('running', 'finalizing', 'stopped')
+                AND status IN (${ReplayStatus.Running}, ${ReplayStatus.Finalizing}, ${ReplayStatus.Stopped})
                 AND finalize_attempts < $maxAttempts
                 AND""" ++ free(lease) ++
         fr"""AND NOT EXISTS (
                   SELECT FROM replay_hour
-                  WHERE replay_hour.replay_id = candidate.id AND replay_hour.status IN ('queued', 'running'))
+                  WHERE replay_hour.replay_id = candidate.id
+                    AND replay_hour.status IN (${HourStatus.Queued}, ${HourStatus.Running}))
               ORDER BY requested_at, id
               LIMIT 1
               FOR UPDATE SKIP LOCKED)
-            RETURNING id, finalize_attempts, handler, image_digest, coverage, status = 'stopped'""")
+            RETURNING id, finalize_attempts, handler, image_digest, coverage, status = ${ReplayStatus.Stopped}""")
         .query[FinalizeClaim]
         .option
     claimed.flatTap(_.traverse_(claim => move(claim.replay, ReplayStatus.Running, ReplayStatus.Finalizing)))
 
   private def move(replay: UUID, from: ReplayStatus, to: ReplayStatus): ConnectionIO[Int] =
-    sql"UPDATE replay SET status = ${to.word} WHERE id = $replay AND status = ${from.word}".update.run
+    sql"UPDATE replay SET status = $to WHERE id = $replay AND status = $from".update.run
 
   /** @return whether the claim still holds the lease */
   def renew(claim: FinalizeClaim, instance: UUID): ConnectionIO[Boolean] =
@@ -68,8 +70,8 @@ private[report] object FinalizeLease:
     val document = JsonStyle.printer.print(report.asJson)
     (fr"""UPDATE replay
           SET report = $document::jsonb, sign_off_ready = ${report.signOff.ready},
-              status = ${end.to.word}, failure = ${end.failure.map(_.word)}, finished_at = now()
-          WHERE status = ${end.from.word} AND""" ++ heldBy(claim, instance)).update.run.map(_ == 1)
+              status = ${end.to}, failure = ${end.failure}, finished_at = now()
+          WHERE status = ${end.from} AND""" ++ heldBy(claim, instance)).update.run.map(_ == 1)
 
   /** Ends, without a report, every replay whose attempts at one are used up and whose last holder is gone. The counts
     * of its hours stay as they are. A stopped replay stays `stopped`.
@@ -80,7 +82,7 @@ private[report] object FinalizeLease:
   def giveUp(lease: FiniteDuration, maxAttempts: Int): ConnectionIO[Int] =
     def end(from: ReplayStatus, to: ReplayStatus): ConnectionIO[Int] =
       (fr"""UPDATE replay
-            SET status = ${to.word}, failure = ${ReplayFailure.FinalizeFailed.word}, finished_at = now()
-            WHERE finished_at IS NULL AND status = ${from.word} AND finalize_attempts >= $maxAttempts
+            SET status = $to, failure = ${ReplayFailure.FinalizeFailed}, finished_at = now()
+            WHERE finished_at IS NULL AND status = $from AND finalize_attempts >= $maxAttempts
               AND""" ++ free(lease)).update.run
     (end(ReplayStatus.Finalizing, ReplayStatus.Failed), end(ReplayStatus.Stopped, ReplayStatus.Stopped)).mapN(_ + _)

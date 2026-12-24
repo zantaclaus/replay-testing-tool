@@ -12,15 +12,15 @@ import scala.util.Using
   */
 object Describe:
 
-  /** The adapters the image's manifest lists. With `handler`, that handler's alone. */
-  def image(folder: Path, handler: Option[String]): Described =
+  /** The adapter the image's manifest lists for `handler`. */
+  def image(folder: Path, handler: String): Described =
     Image.open(folder) match
       case None =>
         Described(AdapterApi.VERSION, Nil, List(DescribeFailure(AdapterFault.UnreadableImage, adapter = None)))
       case Some(image) =>
-        val listed = image.manifest.handlers.filter(listed => handler.forall(_ == listed.name)).map(_.adapter)
+        val listed = image.manifest.handlers.filter(_.name == handler).map(_.adapter)
         Using.resource(ImageClassLoader(image.classPath)): loader =>
-          described(image.manifest.adapterApi, image.classPath, loader, listed, handler)
+          described(image.manifest.adapterApi, image.classPath, loader, listed, Some(handler))
 
   /** The adapters registered on a class path that holds no test jar. With `handler`, that handler's alone. */
   def classPath(entries: List[Path], handler: Option[String]): Described =
@@ -38,9 +38,7 @@ object Describe:
     val loaded = adapterClasses.map: className =>
       Adapters
         .load(loader, className)
-        .filterOrElse(measuresSomeClass(_, classes), AdapterFault.ScopeMatchesNoClass)
-        .left
-        .map(fault => DescribeFailure(fault, Some(className)))
+        .filterOrElse(measuresSomeClass(_, classes), DescribeFailure(AdapterFault.ScopeMatchesNoClass, Some(className)))
     val asked = loaded.collect { case Right(adapter) if handler.forall(_ == adapter.description.handler) => adapter }
     val sameName = asked.groupBy(_.description.handler).values.filter(_.size > 1).flatten
     val missing = Option.when(asked.isEmpty)(DescribeFailure(AdapterFault.NoAdapter, adapter = None))

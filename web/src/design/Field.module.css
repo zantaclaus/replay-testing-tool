@@ -75,6 +75,11 @@
   appearance: none;
 }
 
+/* The box draws the focus ring, so the control inside must not draw a second one. */
+.control:focus-visible {
+  outline: none;
+}
+
 .control::placeholder {
   color: var(--color-text-faint);
 }
@@ -98,11 +103,4 @@
   top: 15px;
   pointer-events: none;
   display: inline-flex;
-}
-
-.adornment {
-  position: absolute;
-  right: 44px;
-  top: 12px;
-  pointer-events: none;
 }

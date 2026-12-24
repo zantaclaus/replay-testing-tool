@@ -36,6 +36,10 @@ export const attemptsOf = (timings: ReplayTimings): Attempt[] =>
 export const inFlight = (timings: ReplayTimings): Attempt[] =>
   attemptsOf(timings).filter((attempt) => attempt.cause === undefined);
 
+/** The instances that hold an hour of the replay right now. */
+export const instancesInFlight = (timings: ReplayTimings): Set<string> =>
+  new Set(inFlight(timings).map((attempt) => attempt.instance));
+
 /** The time the hours spent replaying runs: no claim, image pull, JVM start or save is in it. */
 export const replayMillis = (timings: ReplayTimings): number =>
   attemptsOf(timings).reduce((sum, attempt) => sum + (attempt.replayMillis ?? 0), 0);

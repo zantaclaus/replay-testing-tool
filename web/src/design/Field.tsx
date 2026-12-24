@@ -18,7 +18,7 @@ export function Field({ label, htmlFor, hint, invalid = false, className, childr
   return (
     <div className={classNames(styles.field, invalid && styles.invalid, className)}>
       <div className={styles.box}>
-        <label htmlFor={htmlFor} className={styles.label}>
+        <label id={`${htmlFor}-label`} htmlFor={htmlFor} className={styles.label}>
           {label}
         </label>
         {children}

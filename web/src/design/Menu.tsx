@@ -104,6 +104,7 @@ export function Menu({ label, icon, items }: Props) {
                   className={styles.item}
                   onClick={() => {
                     setPlace(undefined);
+                    button.current?.focus();
                     item.onSelect();
                   }}
                 >

@@ -33,13 +33,14 @@ test('no container log holds a recorded value', async () => {
 
 test('the database holds no recorded value', async () => {
   const [replay] = await tool1.replays();
+  if (replay === undefined) throw new Error('the suite left no replay behind');
   const dumped = await occurrences(
     ['exec', '--no-TTY', 'postgres', 'pg_dump', '--username=replay', 'replay'],
-    [canary, 'COPY public.non_match_run', replay?.id ?? 'no replay'],
+    [canary, 'COPY public.non_match_run', replay.id],
   );
 
   expect(dumped['COPY public.non_match_run']).toBe(1);
-  expect(dumped[replay?.id ?? 'no replay']).toBeGreaterThan(0);
+  expect(dumped[replay.id]).toBeGreaterThan(0);
   expect(dumped[canary]).toBe(0);
 });
 

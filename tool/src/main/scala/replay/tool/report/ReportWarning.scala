@@ -1,7 +1,9 @@
 package replay.tool.report
 
+import doobie.Meta
 import io.circe.Codec
 import replay.domain.FixedWord
+import replay.tool.database.StoredWords
 
 /** Why coverage was on and still not measured. A failure in coverage never fails a replay; it becomes one of these. */
 enum ReportWarning(val word: String):
@@ -15,3 +17,4 @@ enum ReportWarning(val word: String):
 
 object ReportWarning:
   given Codec[ReportWarning] = FixedWord.codec(values)(_.word)
+  given Meta[ReportWarning] = StoredWords.fixedWord(values)(_.word)

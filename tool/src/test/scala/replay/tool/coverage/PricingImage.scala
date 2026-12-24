@@ -4,6 +4,7 @@ import cats.effect.{IO, Resource}
 import fs2.io.file.Files as TemporaryFiles
 import io.circe.syntax.*
 import replay.domain.{CoverageScope, ImageHandler, ImageManifest}
+import replay.tool.images.ImageFolder
 
 import java.nio.file.{Files, Path}
 import java.time.Instant
@@ -22,6 +23,8 @@ final case class PricingImage(folder: Path, manifest: ImageManifest, classes: Pa
     InstrumentedRun.executionData(classes): loader =>
       val _ =
         loader.loadClass("com.example.pricing.Discount").getMethod("of", classOf[Int]).invoke(null, Int.box(amount))
+
+  def imageFolder: ImageFolder = ImageFolder(folder, manifest)
 
   def discountSource: Path =
     folder.resolve(ImageManifest.sourcesFolder).resolve(PricingImage.sourceRoot).resolve(PricingImage.discount)

@@ -1,6 +1,6 @@
 package replay.engine.wire
 
-import replay.engine.lanes.EngineThreads
+import replay.engine.EngineThreads
 import replay.protocol.{FromEngine, Framing}
 
 import java.nio.ByteBuffer

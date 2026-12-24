@@ -10,7 +10,7 @@ export function Steps({ steps }: { steps: Step[] }) {
       {steps.map((step, index) => (
         <li
           key={step.label}
-          aria-current={step.state === 'current' ? 'step' : undefined}
+          aria-current={step.state === 'current' || step.state === 'waiting' ? 'step' : undefined}
           className={classNames(styles.step, styles[step.state])}
         >
           <span className={styles.number}>{step.state === 'done' ? <CheckIcon /> : index + 1}</span>

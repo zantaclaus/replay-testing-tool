@@ -5,19 +5,19 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import replay.tool.database.PostgresSuite
+import replay.tool.TestSettings
+import replay.tool.database.{EmptyDatabase, ReplayRows}
 import replay.tool.health.DependencyState.{Down, Ok, Slow}
-import replay.tool.settings.QueueSettings
 
 import java.net.ServerSocket
 import java.util.UUID
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.util.Using
 
-class HealthSpec extends PostgresSuite:
+class HealthSpec extends EmptyDatabase:
 
   private val lease = 30.seconds
-  private val queue = QueueSettings(hourAttempts = 3, lease = lease, heartbeat = 10.seconds, poll = 2.seconds)
+  private val queue = TestSettings.queue.copy(lease = lease)
   private val failing = IO.raiseError[Unit](new IllegalStateException)
 
   private def health(
@@ -43,28 +43,24 @@ class HealthSpec extends PostgresSuite:
       .use: lift =>
         (sql"LOCK TABLE instance IN ACCESS EXCLUSIVE MODE".update.run *> lift.liftIO(test)).transact(transactor)
 
-  private val emptyQueue = sql"TRUNCATE instance, replay CASCADE".update.run
-
   private def instance(hoursInFlight: Int, heartbeatAge: FiniteDuration): ConnectionIO[Int] =
     sql"""INSERT INTO instance (id, hours_in_flight, heartbeat_at)
           VALUES (${UUID.randomUUID}, $hoursInFlight, now() - ${heartbeatAge.toSeconds} * interval '1 second')""".update.run
 
   /** One replay with one hour per given status; running hours carry a heartbeat of the given age. */
   private def hours(statuses: (String, FiniteDuration)*): ConnectionIO[Unit] =
-    val replay = UUID.randomUUID
-    val insertReplay =
-      sql"""INSERT INTO replay (id, handler, image_commit, image_digest, from_hour, to_hour, lanes, coverage)
-            VALUES ($replay, 'allocate-order', 'commit', 'sha256:digest', '2026120800', '2026120823', 4, true)""".update.run
-    val insertHours = statuses.toList.zipWithIndex.traverse_ { case ((status, heartbeatAge), index) =>
-      val hour = f"20261208$index%02d"
-      sql"""INSERT INTO replay_hour (replay_id, hour, status, holder, heartbeat_at)
-            VALUES ($replay, $hour, $status, ${UUID.randomUUID},
-                    now() - ${heartbeatAge.toSeconds} * interval '1 second')""".update.run
-    }
-    insertReplay *> insertHours
+    ReplayRows
+      .insertReplay()
+      .flatMap: replay =>
+        statuses.toList.zipWithIndex.traverse_ { case ((status, heartbeatAge), index) =>
+          val hour = f"20261208$index%02d"
+          sql"""INSERT INTO replay_hour (replay_id, hour, status, holder, heartbeat_at)
+              VALUES ($replay, $hour, $status, ${UUID.randomUUID},
+                      now() - ${heartbeatAge.toSeconds} * interval '1 second')""".update.run
+        }
 
   private def queueAfter(rows: ConnectionIO[?]): IO[QueueState] =
-    (emptyQueue *> rows).transact(transactor) *> health().serviceReadiness.map(_.queue)
+    rows.transact(transactor) *> health().serviceReadiness.map(_.queue)
 
   test("every dependency whose probe succeeds in time is ok"):
     val readiness = health().serviceReadiness
@@ -129,6 +125,13 @@ class HealthSpec extends PostgresSuite:
     )
 
     assertIO(queueAfter(waiting).map(_.waiting), 3)
+
+  test("the memory is that of the JVM that answers: a heap in use within its limit, and what it uses beside the heap"):
+    health().serviceReadiness.map: found =>
+      val memory = found.memory
+      assert(memory.heapUsedBytes > 0 && memory.heapUsedBytes <= memory.heapMaxBytes, memory)
+      assertEquals(memory.heapMaxBytes, Runtime.getRuntime.maxMemory)
+      assert(memory.nonHeapUsedBytes > 0, memory)
 
   test("with no instance and no hour, the queue is empty"):
     assertIO(queueAfter(FC.unit), QueueState(workers = 0, busy = 0, waiting = 0))

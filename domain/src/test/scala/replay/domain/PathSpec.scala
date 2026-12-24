@@ -28,6 +28,12 @@ class PathSpec extends FunSuite:
   for key <- List(
       "ada@example.com",
       "8f14e45f-ceea-467f-a9d1",
+      "c60e32ac-9f9d-c33d-4d91-7195af3a2f7e",
+      "c60e32ac9f9dc33d4d917195af3a2f7e",
+      "deadbeef-cafe-face-abcd-defacedfaded",
+      "CANARY-7f3a",
+      "ABC-123",
+      "order-2026-12-01",
       "Ada Lovelace",
       "4111111111111111",
       "",
@@ -37,10 +43,11 @@ class PathSpec extends FunSuite:
       "x" * 65
     )
   do
-    test(s"a map key that is not shaped like a name, such as '$key', becomes *"):
+    test(s"a map key that is not a name, such as '$key', becomes *"):
       assertEquals(Path.state(List("members", key, "tier")).text, "state:/members/*/tier")
 
-  for name <- List("total", "warehouseId", "warehouse_id", "warehouse-id", "_meta", "x1", "x" * 64) do
+  for name <- List("total", "warehouseId", "warehouse_id", "warehouse-id", "_meta", "x1", "ec2", "feedback", "x" * 64)
+  do
     test(s"the field name '$name' is kept"):
       assertEquals(Path.state(List(name)).text, s"state:/$name")
 
@@ -49,6 +56,8 @@ class PathSpec extends FunSuite:
 
   for (service, operation) <- List(
       ("quota", "ada@example.com"),
+      ("inventory", "CANARY-7f3a"),
+      ("c60e32ac-9f9d-c33d-4d91-7195af3a2f7e", "reserve"),
       ("42", "reserve"),
       ("quota.eu", "reserve"),
       ("", "reserve"),
@@ -77,6 +86,8 @@ class PathSpec extends FunSuite:
       "state:/lines/0/total",
       "state:/lines//total",
       "state:/ada@example.com",
+      "state:/members/CANARY-7f3a/tier",
+      "call:quota.reserve:request/c60e32ac-9f9d-c33d-4d91-7195af3a2f7e",
       "state:/lines/**",
       "call:quota",
       "call:quota.reserve:response/code",

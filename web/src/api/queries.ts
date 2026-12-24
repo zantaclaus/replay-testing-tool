@@ -13,17 +13,22 @@ import { getServiceReadiness } from './service';
 import { listSpeedTests, type SpeedTest } from './speedTests';
 
 const LIVE_POLL_MILLIS = 3_000;
-const READINESS_POLL_MILLIS = 30_000;
+const IDLE_POLL_MILLIS = 30_000;
 
-const pollWhile = (live: boolean | undefined) => (live ? LIVE_POLL_MILLIS : false);
-
-/** How often to ask again, in milliseconds, or `false` once nothing on the page can change. */
+/**
+ * How often to ask again, in milliseconds. A list is never done: a colleague or the other instance
+ * can add to it, and a first load that failed must be tried again, so it slows down and goes on.
+ * One replay that has ended cannot change, so it is `false`.
+ */
 export const pollOf = {
   replays: (list?: { replays: ReplaySummary[] }) =>
-    pollWhile(list?.replays.some((replay) => !hasEnded(replay.status))),
-  replay: (detail?: ReplayDetail) => pollWhile(detail && !hasEnded(detail.replay.status)),
+    list?.replays.some((replay) => !hasEnded(replay.status)) ? LIVE_POLL_MILLIS : IDLE_POLL_MILLIS,
+  replay: (detail?: ReplayDetail) =>
+    detail && !hasEnded(detail.replay.status) ? LIVE_POLL_MILLIS : false,
   speedTests: (list?: { speedTests: SpeedTest[] }) =>
-    pollWhile(list?.speedTests.some((test) => test.status === 'running')),
+    list?.speedTests.some((test) => test.status === 'running')
+      ? LIVE_POLL_MILLIS
+      : IDLE_POLL_MILLIS,
 };
 
 export const replaysQuery = queryOptions({
@@ -66,7 +71,7 @@ export const imageQuery = (reference: string) =>
 export const serviceReadinessQuery = queryOptions({
   queryKey: ['service', 'readiness'],
   queryFn: getServiceReadiness,
-  refetchInterval: READINESS_POLL_MILLIS,
+  refetchInterval: IDLE_POLL_MILLIS,
 });
 
 export const speedTestsQuery = queryOptions({

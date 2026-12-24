@@ -1,17 +1,17 @@
 package replay.engine.fixture
 
+import replay.adapter.ReplayAdapter
 import replay.domain.{Hour, NonMatchRun}
-import replay.engine.Engine
 import replay.engine.hour.HourRuns
 import replay.engine.image.Adapters
-import replay.engine.lanes.EngineThreads
+import replay.engine.{Engine, EngineThreads}
 import replay.protocol.{AttemptId, FromEngine, ToEngine}
-import replay.recording.{ExportFailure, PositionedRun, RecordedRun}
+import replay.recording.{ExportFailure, PositionedRun, RecordedRun, RunReader}
 
 import java.util.UUID
 import scala.annotation.tailrec
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.{CopyOnWriteArrayList, LinkedBlockingQueue, TimeUnit}
+import java.util.concurrent.{CopyOnWriteArrayList, CountDownLatch, LinkedBlockingQueue, TimeUnit}
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.jdk.CollectionConverters.*
 
@@ -20,24 +20,29 @@ import scala.jdk.CollectionConverters.*
   *
   * @param source
   *   opens an hour, as the export would
+  * @param make
+  *   runs for each adapter instance a lane asks for, with the counter of replays; the scripted adapter unless a test
+  *   says otherwise
   */
 final class EngineHarness(
     lanes: Int,
     source: Hour => Either[ExportFailure, HourRuns],
-    coverage: () => Option[Array[Byte]]
+    coverage: () => Option[Array[Byte]],
+    make: AtomicInteger => ReplayAdapter[?] = new ScriptedAdapter(_)
 ):
 
   val adaptersMade = new AtomicInteger
   val replays = new AtomicInteger
   private val frames = new LinkedBlockingQueue[FromEngine]
   private val halts = new CopyOnWriteArrayList[Int]
+  private val firstHalt = new CountDownLatch(1)
 
   private val adapter = Adapters
     .load(getClass.getClassLoader, classOf[ScriptedAdapter].getName)
     .fold(fault => throw new AssertionError(fault), identity)
     .copy(make = () =>
       adaptersMade.incrementAndGet()
-      new ScriptedAdapter(replays))
+      make(replays))
 
   private val engine =
     Engine.start(
@@ -46,11 +51,20 @@ final class EngineHarness(
       source,
       frames.put,
       coverage,
-      new EngineThreads(halts.add(_): Unit),
-      halts.add(_): Unit
+      new EngineThreads(halt),
+      halt
     )
 
+  private def halt(status: Int): Unit =
+    halts.add(status)
+    firstHalt.countDown()
+
   def halted: List[Int] = halts.asScala.toList
+
+  /** The halts so far, once there is one or the time is up. */
+  def awaitHalt(within: FiniteDuration = 10.seconds): List[Int] =
+    firstHalt.await(within.toMillis, TimeUnit.MILLISECONDS)
+    halted
 
   def start(attempt: AttemptId, runTimeLimit: FiniteDuration = 30.seconds, maxNonMatchRuns: Int = 10_000): Unit =
     engine.handle(ToEngine.StartHour(attempt, runTimeLimit, maxNonMatchRuns))
@@ -84,12 +98,13 @@ object EngineHarness:
   def apply(lanes: Int, hours: Map[Hour, Vector[Vector[RecordedRun]]]): EngineHarness =
     new EngineHarness(lanes, hour => hours.get(hour).map(inMemory).toRight(ExportFailure.NoExport), () => None)
 
-  /** An hour whose data files each hold the given runs, read in row groups of 500. */
+  /** An hour whose data files each hold the given runs, read in batches as a `RunReader` cuts them. */
   def inMemory(files: Vector[Vector[RecordedRun]]): HourRuns =
-    val rowGroups = files.zipWithIndex.flatMap((runs, file) => Runs.positioned(file, runs).grouped(500))
+    val batches =
+      files.zipWithIndex.flatMap((runs, file) => Runs.positioned(file, runs).grouped(RunReader.BatchRuns))
     HourRuns(
       files.map(_.size.toLong).sum,
-      rowGroups.iterator.map(Right[ExportFailure, Vector[PositionedRun]](_)),
+      batches.iterator.map(Right[ExportFailure, Vector[PositionedRun]](_)),
       () => ()
     )
 

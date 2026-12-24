@@ -36,7 +36,8 @@ final class FakeJvms private (script: AttemptId => IO[HourOutcome], withoutData:
           _ <- cancels.update(_.updated(attempt, cancelled))
           _ <- seen.update(asked => asked.copy(started = asked.started :+ attempt))
         yield HourAttempt(
-          progress = IO.pure(Some(AttemptProgress(runsDone = 1, runsTotal = 1))),
+          progress = IO.pure(Some(AttemptProgress(runsDone = 1, runsTotal = Some(1)))),
+          counted = IO.unit,
           outcome = ended.get.flatMap:
             case Some(already) => IO.pure(already)
             case None =>

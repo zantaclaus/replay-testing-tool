@@ -6,6 +6,6 @@ final case class CallName private (service: String, operation: String):
 
 object CallName:
 
-  /** None when either part is not shaped like a name; such a run is `unit failed`. */
+  /** None when either part is not a name; such a run is `unit failed`. */
   def parse(service: String, operation: String): Option[CallName] =
     Option.when(Name.isName(service) && Name.isName(operation))(CallName(service, operation))

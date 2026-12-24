@@ -2,9 +2,9 @@ package replay.domain
 
 import io.circe.{Codec, Decoder, Encoder}
 
-/** Where a difference is. A path is generalised when it is made: every segment that is not shaped like a name (a list
-  * index, an id, data used as a map key) is `*`. So the same difference in many runs is one path, and a path cannot
-  * carry a recorded value.
+/** Where a difference is. A path is generalised when it is made: every segment that is not a name (a list index, an id,
+  * data used as a map key) is `*`. So the same difference in many runs is one path. What `Name` cannot tell from a
+  * name, a map key that is a plain word, stays in the path.
   */
 sealed trait Path:
   def text: String

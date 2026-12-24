@@ -10,6 +10,7 @@ import {
   hourSpanLabel,
   hoursReplayed,
   parseHour,
+  startOfYesterday,
   type Hour,
 } from './hour';
 
@@ -73,6 +74,11 @@ describe.each(['Asia/Bangkok', 'America/Los_Angeles', 'Pacific/Kiritimati', 'UTC
     });
   },
 );
+
+it('yesterday starts at 00:00 of the Asia/Bangkok day before the one an instant falls in', () => {
+  expect(startOfYesterday(new Date('2026-12-08T16:59:59Z'))).toBe('2026120700');
+  expect(startOfYesterday(new Date('2026-12-08T17:00:00Z'))).toBe('2026120800');
+});
 
 it('an incomplete date makes no hour', () => {
   expect(hourOf('', 0)).toBeUndefined();

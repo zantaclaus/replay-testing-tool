@@ -41,12 +41,6 @@ class HourSpec extends FunSuite:
   test("an hour starts on the hour in Asia/Bangkok, seven hours ahead of UTC"):
     assertEquals(hour("2026120100").start, Instant.parse("2026-11-30T17:00:00Z"))
 
-  test("a run recorded late in the UTC day belongs to the next Bangkok day"):
-    assertEquals(Hour.at(Instant.parse("2026-12-01T17:30:00Z")), hour("2026120200"))
-
-  test("a run recorded at the last millisecond of an hour still belongs to it"):
-    assertEquals(Hour.at(Instant.parse("2026-12-01T02:59:59.999Z")), hour("2026120109"))
-
   test("the hour after 23 is hour 00 of the next day"):
     assertEquals(hour("2026123123").next, hour("2027010100"))
 

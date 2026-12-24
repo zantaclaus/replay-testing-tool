@@ -66,7 +66,7 @@ class HeartbeatSpec extends QueueSuite:
         replay <- replayOf("2026120800")
         claimed <- claimBy(queueOf(instance))
         whileRunning <- heartbeat.beat(List(noProgress(claimed)))
-        _ <- sql"UPDATE replay SET status = 'stopped' WHERE id = $replay".update.run.transact(transactor)
+        _ <- stop(replay)
         _ <- expireLease(claimed.attempt)
         onceStopped <- heartbeat.beat(List(noProgress(claimed)))
         age <- leaseAge(claimed.attempt)

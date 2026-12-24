@@ -14,6 +14,8 @@ drift. A test (`ApiDocumentSpec`) keeps this document in step with the samples a
 - Closed sets are fixed words, the same in the database and on the pages: verdicts (`match`, `expected mismatch`,
   `mismatch`, `couldn't replay`), reason kinds, rule kinds, difference kinds, statuses, causes and failures.
 - A reader ignores fields it does not know. A new field is always optional.
+- A HEAD is answered as the GET of the same path, without the body. An answer is gzip-compressed for a client that
+  accepts it.
 - No body ever holds a recorded value other than a run id.
 
 ## Endpoints
@@ -32,7 +34,7 @@ drift. A test (`ApiDocumentSpec`) keeps this document in step with the samples a
 | `POST /pull-tests` | 202 | request `contract/pull-tests.start.request.json`; response `contract/pull-tests.start.response.json` | 400, 409 `speed test already running` |
 | `GET /pull-tests` | 200 | `contract/pull-tests.list.json` | |
 | `GET /pull-tests/{id}` | 200 | `contract/pull-test.running.json`, `contract/pull-test.done.json`, `contract/pull-test.failed.json` | 404 `unknown speed test` |
-| `GET /service/readiness` | 200 | `contract/service.readiness.json`; each dependency is `ok`, `slow` or `down` | |
+| `GET /service/readiness` | 200 | `contract/service.readiness.json`; each dependency is `ok`, `slow` or `down`; `queue`; `memory` of the answering instance's own JVM in bytes (`heapUsedBytes`, `heapMaxBytes`, `nonHeapUsedBytes`) | |
 | `GET /startup`, `/readiness`, `/liveness` | 204 | none | 503 `not ready` |
 
 ### One replay
@@ -73,7 +75,7 @@ parameter at fault when there is one. Neither repeats anything that was sent.
 | 404 | `unknown source file` | the file was not measured, or its source text was not kept |
 | 404 | `unknown speed test` | |
 | 404 | `not found` | no such endpoint |
-| 409 | `replay already ended` | Stop after all hours ended |
+| 409 | `replay already ended` | Stop after all hours ended. Stop of a replay that is already `stopped` answers 204 |
 | 409 | `speed test already running` | one at a time per instance |
 | 500 | `internal error` | |
 | 502 | `registry failed` | |

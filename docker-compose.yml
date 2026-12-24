@@ -11,10 +11,8 @@
 name: replay
 
 x-tool: &tool
-  image: replay-tool
-  build:
-    context: .
-    target: tool
+  # Named after the project, so the stack of the tests builds an image of its own and leaves the playground's alone.
+  image: replay-tool:${COMPOSE_PROJECT_NAME:-replay}
   environment:
     DATABASE_URL: jdbc:postgresql://postgres:5432/replay
     DATABASE_USER: replay
@@ -142,6 +140,12 @@ services:
 
   tool-1:
     <<: *tool
+    # The one build of the image both instances run. Without the provenance record, which holds the time of the
+    # build, building unchanged sources again gives the same image, and `up` then recreates no container.
+    build:
+      context: .
+      target: tool
+      provenance: false
     ports:
       - 127.0.0.1:${TOOL_1_PORT:-8081}:8080
     volumes:

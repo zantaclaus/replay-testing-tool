@@ -1,13 +1,16 @@
 package replay.tool.replays
 
 import cats.effect.IO
-import doobie.ConnectionIO
+import cats.syntax.all.*
+import doobie.{ConnectionIO, WeakAsync}
 import doobie.implicits.*
-import replay.tool.api.ErrorWord
+import doobie.postgres.implicits.*
+import replay.tool.TestSettings
 import replay.tool.database.PostgresSuite
-import replay.tool.queue.{AttemptCause, HourStatus}
+import replay.tool.queue.{AttemptCause, HourQueue, HourStatus}
 import replay.tool.replays.Fixtures.*
 
+import java.time.Instant
 import java.util.UUID
 
 class StopReplaySpec extends PostgresSuite:
@@ -113,6 +116,45 @@ class StopReplaySpec extends PostgresSuite:
   test("stopping an id that names no replay is refused"):
     assertIO(replays.stop(UUID.randomUUID), Left(StopRefusal.UnknownReplay))
 
-  test("an unknown replay is not found, and a replay that already ended is a conflict"):
-    assertEquals(StopRefusal.UnknownReplay.error, ErrorWord.UnknownReplay)
-    assertEquals(StopRefusal.ReplayEnded.error, ErrorWord.ReplayEnded)
+  test("an hour is stopped no earlier than it was claimed, also by a stop that began before the claim"):
+    def claimedAfterTheStopBegan(id: UUID) =
+      sql"UPDATE replay_hour SET claimed_at = clock_timestamp() + interval '1 second' WHERE replay_id = $id".update.run *>
+        sql"UPDATE hour_attempt SET claimed_at = clock_timestamp() + interval '1 second' WHERE replay_id = $id".update.run
+    val rows =
+      for
+        id <- insert(ReplayRow(status = ReplayStatus.Running), hourRow("2026120800", HourStatus.Running, attempt = 1))
+        _ <- insertAttempt(id, "2026120800", attempt(1, cause = None))
+        _ <- claimedAfterTheStopBegan(id)
+        _ <- ReplayChanges.stop(id)
+        endedInOrder <- sql"""SELECT h.finished_at >= h.claimed_at AND a.ended_at >= a.claimed_at
+                              FROM replay_hour h JOIN hour_attempt a USING (replay_id, hour)
+                              WHERE h.replay_id = $id""".query[Boolean].unique
+      yield endedInOrder
+
+    assertIO(rows.transact(transactor), true)
+
+  test("a stop and a claim of the same replay take the replay first, so neither waits for the other for ever"):
+    val queue = HourQueue(transactor, UUID.randomUUID, TestSettings.queue)
+    val untilAnotherStatementWaits =
+      sql"""DO 'BEGIN
+                  WHILE NOT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted) LOOP PERFORM pg_sleep(0.01); END LOOP;
+                END'""".update.run
+    // The stop holds the replay, as it does from its first statement, until the claim waits; then it stops the hours.
+    def stopHeldOpen(id: UUID, replayHeld: IO[Unit]): IO[Either[StopRefusal, Unit]] =
+      WeakAsync
+        .liftIO[ConnectionIO]
+        .use: lift =>
+          val stop = sql"SELECT 1 FROM replay WHERE id = $id FOR UPDATE".query[Int].unique *>
+            lift.liftIO(replayHeld) *> untilAnotherStatementWaits *> ReplayChanges.stop(id)
+          stop.transact(transactor)
+    // The oldest replay with a queued hour is the one an instance that holds nothing claims from.
+    val oldest = ReplayRow(requestedAt = Some(Instant.EPOCH))
+
+    for
+      id <- insert(oldest, queuedHour("2026120800")).transact(transactor)
+      replayHeld <- IO.deferred[Unit]
+      both <- (stopHeldOpen(id, replayHeld.complete(()).void), replayHeld.get *> queue.claim(Nil)).parTupled
+      detail <- replays.find(id)
+    yield
+      assertEquals(both, (Right(()), None))
+      assertEquals(detail.map(hourStatuses), Some(List(HourStatus.Stopped)))

@@ -57,6 +57,12 @@ export const LinkIcon = icon(
 export const ReplayIcon = icon(
   <path d="M3 8a5 5 0 109-3M12 2v3H9" {...stroke} strokeWidth={1.7} />,
 );
+export const ClockIcon = icon(
+  <>
+    <circle cx="8" cy="8" r="5.5" {...stroke} strokeWidth={1.5} />
+    <path d="M8 5v3.2l2 1.3" {...stroke} strokeWidth={1.5} />
+  </>,
+);
 export const StopIcon = icon(
   <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />,
 );

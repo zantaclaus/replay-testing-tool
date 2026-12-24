@@ -44,6 +44,9 @@ class DescribeSpec extends FunSuite:
   private def faults(described: Described): List[(String, Option[String])] =
     described.failures.map(failure => (failure.fault.word, failure.adapter))
 
+  private def threw(className: String, thrown: String): DescribeFailure =
+    DescribeFailure(AdapterFault.AdapterThrew, Some(className), Some(thrown))
+
   private lazy val echoJar: Path = EchoHandler.jar(Files.createTempDirectory("echo"))
 
   test("a class path is described by the adapters registered on it: handler, task types, states, scope and rules"):
@@ -78,7 +81,7 @@ class DescribeSpec extends FunSuite:
   test("an image is described by the adapters its manifest lists"):
     val image = ImageFolder.echo(Files.createTempDirectory("image"))
 
-    val echo = Describe.image(image, handler = Some("echo"))
+    val echo = Describe.image(image, handler = "echo")
 
     assertEquals(echo.failures, Nil)
     assertEquals(
@@ -89,28 +92,60 @@ class DescribeSpec extends FunSuite:
   test("a handler the image does not hold has no adapter"):
     val image = ImageFolder.echo(Files.createTempDirectory("image"))
 
-    assertEquals(faults(Describe.image(image, handler = Some("release-order"))), List(("no adapter", None)))
+    assertEquals(faults(Describe.image(image, handler = "release-order")), List(("no adapter", None)))
 
   test("a folder without a manifest is an unreadable image"):
     assertEquals(
-      faults(Describe.image(Files.createTempDirectory("empty"), handler = None)),
+      faults(Describe.image(Files.createTempDirectory("empty"), handler = "echo")),
       List(("unreadable image", None))
     )
 
   test("a class path with no registered adapter has no adapter"):
     assertEquals(faults(described(registered = Nil, adapter("orders.OrdersReplay"))), List(("no adapter", None)))
 
-  test("a registered class that is not on the class path is not loaded, named by the class"):
+  test("a registered class that is not on the class path is not found, named by the class"):
     assertEquals(
       faults(described(registered = List("orders.Gone"))),
-      List(("adapter not loaded", Some("orders.Gone")), ("no adapter", None))
+      List(("adapter class not found", Some("orders.Gone")), ("no adapter", None))
     )
 
-  test("a registered class that is not an adapter is not loaded"):
+  test("a registered class that is not an adapter is named as no ReplayAdapter"):
     assertEquals(
       faults(described(registered = List("orders.Orders"))).head,
-      ("adapter not loaded", Some("orders.Orders"))
+      ("not a ReplayAdapter", Some("orders.Orders"))
     )
+
+  test("an adapter whose constructor throws is named with the class of what it threw"):
+    val throwing = adapter(
+      "orders.OrdersReplay",
+      members = """public OrdersReplay() { throw new IllegalStateException("no region"); }"""
+    )
+
+    assertEquals(
+      described(List("orders.OrdersReplay"), throwing).failures.head,
+      threw("orders.OrdersReplay", "java.lang.IllegalStateException")
+    )
+
+  test("an adapter that needs a class the class path does not hold is named with the missing class"):
+    val needingJson = adapter("orders.OrdersReplay", members = "private final json.Mapper mapper = new json.Mapper();")
+    val jar = FixtureJar.build(
+      Files.createTempDirectory("described"),
+      Map(needingJson, handlerClass),
+      registered = List("orders.OrdersReplay"),
+      leftOut = Map("json.Mapper" -> "package json; public final class Mapper {}")
+    )
+
+    assertEquals(
+      Describe.classPath(List(jar), handler = None).failures.head,
+      threw("orders.OrdersReplay", "java.lang.NoClassDefFoundError: json.Mapper")
+    )
+
+  for name <- List("Refund Payment!", "", "orders/eu") do
+    test(s"an adapter whose handler name is '$name' is named: it is not shaped like a name"):
+      assertEquals(
+        faults(described(List("orders.OrdersReplay"), adapter("orders.OrdersReplay", handler = name))).head,
+        ("invalid handler name", Some("orders.OrdersReplay"))
+      )
 
   test("an adapter without a public no-argument constructor is named"):
     val withArgument = adapter("orders.OrdersReplay", members = "public OrdersReplay(String region) {}")
@@ -147,6 +182,19 @@ class DescribeSpec extends FunSuite:
       ("invalid rule pattern", Some("orders.OrdersReplay"))
     )
 
+  for (what, rules) <- List(
+      ("has no kind", """List.of(new Rule(null, "state:/total", true, "agreed"))"""),
+      ("is null", "java.util.Arrays.asList((Rule) null)")
+    )
+  do
+    test(s"an adapter with a rule that $what is named, as one with an invalid rule pattern is"):
+      val broken = adapter("orders.OrdersReplay", members = s"public List<Rule> rules() { return $rules; }")
+
+      assertEquals(
+        faults(described(List("orders.OrdersReplay"), broken)).head,
+        ("invalid rule pattern", Some("orders.OrdersReplay"))
+      )
+
   for (what, scope) <- List(
       ("includes nothing", "new CoverageScope(List.of(), List.of())"),
       ("holds an entry the agent cannot take", """new CoverageScope(List.of("orders.*,output=file"), List.of())""")
@@ -181,7 +229,7 @@ class DescribeSpec extends FunSuite:
 
     assertEquals(faults(alone).head, ("coverage scope matches no class", Some("replayed.OrdersReplay")))
 
-  test("an adapter that throws when asked about itself is not loaded, and nothing of what it threw is kept"):
+  test("an adapter that throws when asked about itself is named with the class of what it threw, never its message"):
     val throwing = adapter(
       "orders.OrdersReplay",
       members = """public Set<String> taskTypes() { throw new IllegalStateException("ada@example.com"); }"""
@@ -189,7 +237,7 @@ class DescribeSpec extends FunSuite:
 
     val result = described(List("orders.OrdersReplay"), throwing)
 
-    assertEquals(faults(result).head, ("adapter not loaded", Some("orders.OrdersReplay")))
+    assertEquals(result.failures.head, threw("orders.OrdersReplay", "java.lang.IllegalStateException"))
     assert(!result.asJson.noSpaces.contains("ada@example.com"))
 
   test("the adapters that are in order are described beside the one that is not"):
@@ -199,7 +247,7 @@ class DescribeSpec extends FunSuite:
     )
 
     assertEquals(mixed.handlers.map(_.description.handler), List("orders"))
-    assertEquals(faults(mixed), List(("adapter not loaded", Some("orders.Gone"))))
+    assertEquals(faults(mixed), List(("adapter class not found", Some("orders.Gone"))))
 
   test("with a handler named, only that handler is described"):
     val two = FixtureJar.build(
@@ -219,14 +267,18 @@ class DescribeSpec extends FunSuite:
       handlers = Describe.classPath(List(echoJar), handler = None).handlers,
       failures = List(
         DescribeFailure(AdapterFault.NoAdapter, adapter = None),
-        DescribeFailure(AdapterFault.DuplicateHandler, Some("a.B"))
+        DescribeFailure(AdapterFault.DuplicateHandler, Some("a.B")),
+        threw("a.C", "java.lang.IllegalStateException")
       )
     )
 
     assertEquals(decode[Described](written.asJson.noSpaces), Right(written))
     assertEquals(
       written.asJson.hcursor.downField("failures").focus.map(_.noSpaces),
-      Some("""[{"fault":"no adapter"},{"fault":"duplicate handler name","adapter":"a.B"}]""")
+      Some(
+        """[{"fault":"no adapter"},{"fault":"duplicate handler name","adapter":"a.B"},""" +
+          """{"fault":"adapter threw","adapter":"a.C","thrown":"java.lang.IllegalStateException"}]"""
+      )
     )
 
   test("the manifest's handler list is what replay mode loads"):

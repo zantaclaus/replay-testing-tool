@@ -19,9 +19,9 @@ final class HourQueue(transactor: Transactor[IO], instance: UUID, settings: Queu
 
   /** Claims one more hour, if this instance may have one.
     *
-    * An instance that holds nothing binds to the oldest replay with queued hours. One that holds hours claims only from
-    * their replay, and nothing while an older replay has queued hours, so that it runs out of hours and binds again. A
-    * solo hour is held alone.
+    * An instance that holds nothing binds to the oldest replay with hours to claim. One that holds hours claims only
+    * from their replay, and nothing while an older replay has hours to claim, so that it runs out of hours and binds
+    * again. A solo hour is held alone. An hour that waits out its pause after a failed try is not there to claim.
     *
     * @param held
     *   the hours this instance has in flight, all of one replay
@@ -30,10 +30,10 @@ final class HourQueue(transactor: Transactor[IO], instance: UUID, settings: Queu
     val nothing = none[ClaimedHour].pure[ConnectionIO]
     val claimed = held match
       case Nil =>
-        Claim.oldestReplayWithQueuedHours.option.flatMap(_.fold(nothing)(Claim.from(_, instance, mayBeSolo = true)))
+        Claim.oldestReplayWithClaimableHours.option.flatMap(_.fold(nothing)(Claim.from(_, instance, mayBeSolo = true)))
       case hours if hours.exists(_.solo) => nothing
       case bound :: _ =>
-        Claim.oldestReplayWithQueuedHours.option.flatMap:
+        Claim.oldestReplayWithClaimableHours.option.flatMap:
           case Some(replay) if replay == bound.attempt.replay => Claim.from(replay, instance, mayBeSolo = false)
           case _ => nothing
     claimed.transact(transactor)
@@ -49,9 +49,8 @@ final class HourQueue(transactor: Transactor[IO], instance: UUID, settings: Queu
   /** The replay JVM could not replay the hour. A failure that may be retried gives the hour back to the queue. */
   def fail(attempt: AttemptId, failure: HourFailure, steps: AttemptSteps): IO[Boolean] =
     val cause = HourFailureCause.Engine(failure)
-    val hour =
-      if failure.retryable then AttemptEnd.backToQueue(AttemptCause.HourFailed, settings) else AttemptEnd.failed(cause)
-    end(attempt, hour, AttemptCause.HourFailed, Some(cause), steps)
+    if failure.retryable then backToQueue(attempt, AttemptCause.HourFailed, Some(cause), steps, ClaimAgain.AfterAPause)
+    else end(attempt, AttemptEnd.failed(cause), AttemptCause.HourFailed, Some(cause), steps)
 
   /** The replay JVM of the image speaks another protocol version: the hour fails and is not tried again. */
   def protocolMismatch(attempt: AttemptId, steps: AttemptSteps): IO[Boolean] =
@@ -64,29 +63,22 @@ final class HourQueue(transactor: Transactor[IO], instance: UUID, settings: Queu
     */
   def imageUnavailable(attempt: AttemptId, retryable: Boolean, steps: AttemptSteps): IO[Unit] =
     val cause = HourFailureCause.ImageUnavailable
-    if retryable then
-      end(
-        attempt,
-        AttemptEnd.backToQueue(AttemptCause.HourFailed, settings),
-        AttemptCause.HourFailed,
-        Some(cause),
-        steps
-      ).void
+    if retryable then backToQueue(attempt, AttemptCause.HourFailed, Some(cause), steps, ClaimAgain.AfterAPause).void
     else AttemptEnd.failReplay(attempt.replay, cause).transact(transactor)
 
   /** The replay JVM died, hung or could not be read. The hour is tried again, alone. */
   def jvmLost(attempt: AttemptId, steps: AttemptSteps): IO[Boolean] =
-    end(attempt, AttemptEnd.backToQueue(AttemptCause.JvmLost, settings), AttemptCause.JvmLost, None, steps)
+    backToQueue(attempt, AttemptCause.JvmLost, None, steps, ClaimAgain.AfterAPause)
 
-  /** This instance is shutting down and gives the hour back. */
+  /** This instance is shutting down and gives the hour back, for another instance to claim at once. */
   def release(attempt: AttemptId, steps: AttemptSteps): IO[Boolean] =
-    end(attempt, AttemptEnd.backToQueue(AttemptCause.Released, settings), AttemptCause.Released, None, steps)
+    backToQueue(attempt, AttemptCause.Released, None, steps, ClaimAgain.AtOnce)
 
-  /** For an attempt the heartbeat no longer renews: ends it as `stopped` when its hour was stopped. False when the
-    * lease was lost instead; the reaper has ended that attempt already.
+  /** This instance could not get as far as asking its replay JVM for the hour. The hour is given back without spending
+    * an attempt, because another instance may well start it; the cap on claims ends an hour that none can.
     */
-  def stopped(attempt: AttemptId, steps: AttemptSteps): IO[Boolean] =
-    AttemptEnd.closeStopped(attempt, steps).run.map(_ == 1).transact(transactor)
+  def notStarted(attempt: AttemptId, steps: AttemptSteps): IO[Boolean] =
+    backToQueue(attempt, AttemptCause.Released, None, steps, ClaimAgain.AfterAPause)
 
   /** The replay JVM cannot replay any hour of the replay: every hour of it that has not ended fails, whoever holds it,
     * and none is tried again.
@@ -94,6 +86,16 @@ final class HourQueue(transactor: Transactor[IO], instance: UUID, settings: Queu
   def startFailed(replay: UUID, failure: StartFailure): IO[Unit] =
     AttemptEnd.failReplay(replay, HourFailureCause.Start(failure)).transact(transactor)
 
+  private def backToQueue(
+      attempt: AttemptId,
+      cause: AttemptCause,
+      failure: Option[HourFailureCause],
+      steps: AttemptSteps,
+      again: ClaimAgain
+  ): IO[Boolean] =
+    end(attempt, AttemptEnd.backToQueue(cause, again, settings), cause, failure, steps)
+
+  /** @param hour the new values of the hour, which are written only while the attempt still holds it */
   private def end(
       attempt: AttemptId,
       hour: Fragment,

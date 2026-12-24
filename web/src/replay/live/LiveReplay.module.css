@@ -47,6 +47,11 @@
   box-shadow: 0 0 0 5px var(--tone-info-tint);
 }
 
+.waiting .number {
+  background: var(--color-text);
+  color: #ffffff;
+}
+
 .stepWords {
   margin-left: 12px;
   display: flex;
@@ -60,7 +65,8 @@
 }
 
 .done .stepLabel,
-.current .stepLabel {
+.current .stepLabel,
+.waiting .stepLabel {
   color: var(--color-text);
 }
 
@@ -160,10 +166,28 @@
   padding-top: var(--space-6);
 }
 
+.waitingFor {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.clock {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-active);
+  color: var(--color-text-muted);
+}
+
 .queueTitle {
-  font-size: 18px;
-  line-height: 28px;
-  font-weight: 600;
+  font-size: 20px;
+  line-height: 30px;
+  font-weight: 700;
 }
 
 .line {
@@ -186,6 +210,13 @@
   font-weight: 600;
   background: var(--color-active);
   color: var(--color-text-muted);
+}
+
+.next {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-faint);
 }
 
 .mine {
@@ -216,4 +247,8 @@
 
 .head {
   padding: var(--space-6) var(--space-6) var(--space-4);
+}
+
+.hoursInProgress {
+  --table-edge: 24px;
 }

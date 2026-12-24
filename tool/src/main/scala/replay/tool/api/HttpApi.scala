@@ -4,8 +4,10 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all.*
 import com.comcast.ip4s.{Port, ipv4}
 import org.http4s.ember.server.EmberServerBuilder
+import org.http4s.headers.`Accept-Encoding`
 import org.http4s.server.Server
-import org.http4s.{HttpApp, Response, Status}
+import org.http4s.server.middleware.GZip
+import org.http4s.{EmptyBody, HttpApp, Method}
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 
 import java.nio.file.Path
@@ -18,7 +20,7 @@ object HttpApi:
   /** @param webDir the folder of the built pages */
   def app(api: Api, webDir: Path): HttpApp[IO] =
     val routes = StaticPages.of(webDir) <+> ApiRoutes.of(api)
-    HttpApp: request =>
+    val answered = HttpApp[IO]: request =>
       routes
         .run(request)
         .getOrElseF(Answers.failed(ErrorWord.NotFound))
@@ -26,6 +28,14 @@ object HttpApi:
         .handleErrorWith: error =>
           logger.error(s"${request.method.name} ${request.pathInfo} failed: ${error.getClass.getName}") *>
             Answers.failed(ErrorWord.InternalError)
+    headAsGet(GZip(answered))
+
+  /** A HEAD is answered as the GET of the same path: its status and its headers, without its body. The GET is asked for
+    * uncompressed, so that the answer keeps the length of what a GET would send.
+    */
+  private def headAsGet(app: HttpApp[IO]): HttpApp[IO] = HttpApp: request =>
+    if request.method != Method.HEAD then app.run(request)
+    else app.run(request.withMethod(Method.GET).removeHeader[`Accept-Encoding`]).map(_.withBodyStream(EmptyBody))
 
   def server(port: Int, app: HttpApp[IO]): Resource[IO, Server] =
     Resource
@@ -37,5 +47,5 @@ object HttpApi:
           .withPort(port)
           .withHttpApp(app)
           .withErrorHandler: error =>
-            logger.error(s"a request failed: ${error.getClass.getName}").as(Response[IO](Status.InternalServerError))
+            logger.error(s"a request failed: ${error.getClass.getName}") *> Answers.failed(ErrorWord.InternalError)
           .build

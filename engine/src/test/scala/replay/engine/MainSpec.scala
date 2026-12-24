@@ -5,14 +5,13 @@ import com.dimafeng.testcontainers.munit.TestContainerForAll
 import io.circe.parser.decode
 import io.circe.syntax.*
 import munit.FunSuite
-import org.testcontainers.utility.DockerImageName
 import replay.adapter.AdapterApi
 import replay.domain.{Position, Reason, ReasonKind, RuleKind, VerdictCounts}
 import replay.engine.fixture.EngineHarness.{attempt, ends}
 import replay.engine.fixture.Values.approved
 import replay.engine.fixture.{ChildJvm, EchoHandler, ImageFolder, Runs, ToolSocket}
 import replay.protocol.{Described, EngineCommand, FromEngine, HourFailure, Protocol, StartFailure, ToEngine}
-import replay.recording.{Fixtures, RecordedRun}
+import replay.recording.{Fixtures, MinioImage, RecordedRun}
 import software.amazon.awssdk.auth.credentials.{AwsBasicCredentials, StaticCredentialsProvider}
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.regions.Region
@@ -30,10 +29,7 @@ class MainSpec extends FunSuite with TestContainerForAll:
 
   override val munitTimeout = 5.minutes
 
-  // minio/minio is no longer on Docker Hub; this is the community fork of it.
-  override val containerDef: MinIOContainer.Def = MinIOContainer.Def(
-    DockerImageName.parse("pgsty/minio:RELEASE.2026-08-04T00-00-00Z").asCompatibleSubstituteFor("minio/minio")
-  )
+  override val containerDef: MinIOContainer.Def = MinIOContainer.Def(MinioImage.name)
 
   private val bucket = "recorded-runs"
   private val prefix = "task-runs"
@@ -73,18 +69,22 @@ class MainSpec extends FunSuite with TestContainerForAll:
         val request = PutObjectRequest.builder().bucket(bucket).key(s"$folder/part-$file.parquet").build()
         val _ = open.putObject(request, RequestBody.fromBytes(Fixtures.exportFile(runs, rowsPerRowGroup = 60)))
 
-  private def bucketEnvironment(minio: MinIOContainer): Map[String, String] = Map(
-    "BUCKET_ENDPOINT" -> minio.s3URL,
-    "BUCKET_REGION" -> "us-east-1",
-    "BUCKET_ACCESS_KEY" -> minio.userName,
-    "BUCKET_SECRET_KEY" -> minio.password,
-    "BUCKET_NAME" -> bucket,
-    "BUCKET_PREFIX" -> prefix,
-    "BUCKET_PATH_STYLE" -> "true",
-    "BUCKET_CONNECT_TIMEOUT_MILLIS" -> "5000",
-    "BUCKET_READ_TIMEOUT_MILLIS" -> "10000",
-    "BUCKET_CALL_TIMEOUT_MILLIS" -> "30000"
-  )
+  private def bucketEnvironment(minio: MinIOContainer): Map[String, String] =
+    bucketAt(minio.s3URL, minio.userName, minio.password)
+
+  private def bucketAt(endpoint: String, user: String = "user", password: String = "password"): Map[String, String] =
+    Map(
+      "BUCKET_ENDPOINT" -> endpoint,
+      "BUCKET_REGION" -> "us-east-1",
+      "BUCKET_ACCESS_KEY" -> user,
+      "BUCKET_SECRET_KEY" -> password,
+      "BUCKET_NAME" -> bucket,
+      "BUCKET_PREFIX" -> prefix,
+      "BUCKET_PATH_STYLE" -> "true",
+      "BUCKET_CONNECT_TIMEOUT_MILLIS" -> "5000",
+      "BUCKET_READ_TIMEOUT_MILLIS" -> "10000",
+      "BUCKET_CALL_TIMEOUT_MILLIS" -> "30000"
+    )
 
   /** A replay JVM on the echo image with 4 lanes, and the socket it connected to. */
   private def withReplayJvm[A](handler: String = "echo", jvmOptions: List[String] = Nil)(
@@ -207,11 +207,11 @@ class MainSpec extends FunSuite with TestContainerForAll:
     assertEquals(described.handlers.map(_.description.handler), List("echo"))
     assertEquals(described.failures, Nil)
 
-  test("describe of a class path with a fault writes the fault and exits with the status that says so"):
+  test("describe of a handler the image does not hold writes the fault and exits with the status that says so"):
     val written = Files.createTempDirectory("described").resolve("none.json")
-    val noAdapters = Files.createTempDirectory("classes")
+    val arguments = EngineCommand.describeImage(image.toString, written.toString, handler = "release-order")
 
-    Using.resource(ChildJvm.start(List("describe", "class-path", noAdapters.toString, written.toString))): jvm =>
+    Using.resource(ChildJvm.start(arguments)): jvm =>
       assertEquals(jvm.exitStatus(within = 60.seconds), Some(Main.Faults))
 
     val described = decode[Described](Files.readString(written)).toOption.get
@@ -220,3 +220,23 @@ class MainSpec extends FunSuite with TestContainerForAll:
   test("arguments that are no mode end the JVM with the usage status"):
     Using.resource(ChildJvm.start(List("replay-everything"))): jvm =>
       assertEquals(jvm.exitStatus(within = 60.seconds), Some(Main.UsageError))
+
+  test("describe without a handler ends the JVM with the usage status"):
+    val written = Files.createTempDirectory("described").resolve("echo.json")
+
+    Using.resource(ChildJvm.start(List(EngineCommand.Describe, EngineCommand.Image, image.toString, written.toString))):
+      jvm => assertEquals(jvm.exitStatus(within = 60.seconds), Some(Main.UsageError))
+
+  test("a replay JVM started without its bucket ends with the usage status and prints nothing"):
+    val arguments = EngineCommand.replay("/no/socket", image.toString, handler = "echo", lanes = 4)
+
+    Using.resource(ChildJvm.start(arguments, environment = Map.empty)): jvm =>
+      assertEquals(jvm.exitStatus(within = 60.seconds), Some(Main.UsageError))
+      assertEquals(jvm.output, "")
+
+  test("a replay JVM started with no lane ends with the usage status and prints nothing"):
+    val arguments = EngineCommand.replay("/no/socket", image.toString, handler = "echo", lanes = 0)
+
+    Using.resource(ChildJvm.start(arguments, bucketAt("http://127.0.0.1:9"))): jvm =>
+      assertEquals(jvm.exitStatus(within = 60.seconds), Some(Main.UsageError))
+      assertEquals(jvm.output, "")

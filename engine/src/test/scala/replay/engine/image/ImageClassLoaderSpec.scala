@@ -13,7 +13,7 @@ class ImageClassLoaderSpec extends FunSuite:
   private val loader = ImageClassLoader(List(jar))
 
   private def echoAdapter: ReplayAdapter[?] =
-    Adapters.load(loader, EchoHandler.AdapterClass).fold(fault => fail(fault.word), identity).make()
+    Adapters.load(loader, EchoHandler.AdapterClass).fold(failure => fail(failure.fault.word), identity).make()
 
   private def replayed[I](adapter: ReplayAdapter[I], input: String): String =
     adapter.replay(adapter.input(input), (_, _, request) => request)

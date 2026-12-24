@@ -10,7 +10,7 @@ import java.nio.channels.SocketChannel
 import java.nio.file.Path
 import java.util.{Timer, TimerTask}
 import scala.collection.mutable
-import scala.concurrent.duration.DurationInt
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 /** Stands in for the engine: a main class the tests start as a real child JVM. It connects to the socket and plays a
   * [[FakeScript]].
@@ -31,7 +31,11 @@ object FakeEngine:
   val counts: VerdictCounts =
     VerdictCounts(matched = 0, expectedMismatch = 0, mismatch = 3, couldNotReplay = 0, replayErrors = 0)
   val timings: HourTimings = HourTimings(waiting = 5.millis, replaying = 40.millis)
-  val progress: AttemptProgress = AttemptProgress(runsDone = 1, runsTotal = 3)
+  val progress: AttemptProgress = AttemptProgress(runsDone = 1, runsTotal = Some(3))
+
+  /** How long the second hour of `MovesSecondHour` keeps moving before either hour ends. */
+  val secondHourMoves: FiniteDuration = 2.seconds
+  private val MovingSteps = 20
 
   private val totalChanged =
     Differences.of(List(Difference(replay.domain.Path.state(List("total")), DifferenceKind.Changed)))
@@ -109,13 +113,14 @@ object FakeEngine:
             wire.send(progressOf(attempt))
             idle()
           case MovesSecondHour if started == 2 =>
-            for runsDone <- 1 to 20 do
-              wire.send(FromEngine.Progress(attempt, runsDone, runsTotal = 20))
-              Thread.sleep(100)
+            for runsDone <- 1 to MovingSteps do
+              wire.send(FromEngine.Progress(attempt, runsDone, runsTotal = MovingSteps))
+              Thread.sleep((secondHourMoves / MovingSteps).toMillis)
             first.foreach(replay(_, withCoverage = true))
             replay(attempt, withCoverage = true)
           case Dies => dieAfterProgress(attempt)
           case DiesWithTwoHours if started == 2 => dieAfterProgress(attempt)
+          case NotCountedYet => wire.send(FromEngine.Progress(attempt, runsDone = 0, runsTotal = 0))
           case _ => wire.send(progressOf(attempt))
       case ToEngine.CancelHour(attempt) =>
         script match
@@ -139,7 +144,8 @@ object FakeEngine:
       wire.send(progressOf(attempt))
       halt(1)
 
-  private def progressOf(attempt: AttemptId) = FromEngine.Progress(attempt, progress.runsDone, progress.runsTotal)
+  private def progressOf(attempt: AttemptId) =
+    FromEngine.Progress(attempt, progress.runsDone, progress.runsTotal.getOrElse(0))
 
   private def hourDone(attempt: AttemptId, coverageChunks: Int) =
     FromEngine.HourDone(attempt, counts, groups, RuleHits.none, coverageChunks, timings)

@@ -6,7 +6,13 @@ import io.circe.syntax.*
 import munit.FunSuite
 import replay.protocol.Fixtures.*
 
+import scala.compiletime.constValue
+import scala.deriving.Mirror
+
 class FrameJsonSpec extends FunSuite:
+
+  private inline def ordinalsOf[A](using frames: Mirror.SumOf[A]): List[Int] =
+    List.range(0, constValue[Tuple.Size[frames.MirroredElemTypes]])
 
   for frame <- toEngine do
     test(s"the tool's frame ${frame.productPrefix} reads back from its JSON"):
@@ -17,8 +23,8 @@ class FrameJsonSpec extends FunSuite:
       assertEquals(frame.asJson.as[FromEngine], Right(frame))
 
   test("every frame of the protocol has a fixture, so none goes untested"):
-    assertEquals(toEngine.map(_.ordinal), List(0, 1, 2))
-    assertEquals(fromEngine.map(_.ordinal), List(0, 1, 2, 3, 4, 5, 6, 7))
+    assertEquals(toEngine.map(_.ordinal).sorted, ordinalsOf[ToEngine])
+    assertEquals(fromEngine.map(_.ordinal).sorted, ordinalsOf[FromEngine])
 
   test("a frame is a JSON object that names its type"):
     val expected = """{
@@ -28,13 +34,13 @@ class FrameJsonSpec extends FunSuite:
       "maxNonMatchRuns": 10000
     }"""
 
-    assertEquals(Right(toEngine.head.asJson), parse(expected))
+    assertEquals(Right(startHour.asJson), parse(expected))
 
   test("a frame without fields is only its type"):
     assertEquals((ToEngine.Shutdown: ToEngine).asJson, Json.obj("type" -> Json.fromString("Shutdown")))
 
   test("the first frame of an engine states the protocol and adapter-api versions as plain numbers"):
-    assertEquals(Right(fromEngine.head.asJson), parse("""{"type": "Ready", "protocol": 1, "adapterApi": 1}"""))
+    assertEquals(Right(ready.asJson), parse("""{"type": "Ready", "protocol": 1, "adapterApi": 1}"""))
 
   test("a failed hour carries a fixed word and nothing else"):
     val expected = """{
@@ -59,15 +65,15 @@ class FrameJsonSpec extends FunSuite:
 
   test("a frame of the other direction is not a frame"):
     assert((ToEngine.Shutdown: ToEngine).asJson.as[FromEngine].isLeft)
-    assert(fromEngine.head.asJson.as[ToEngine].isLeft)
+    assert(ready.asJson.as[ToEngine].isLeft)
 
   test("a field this version does not know is ignored"):
-    val newer = fromEngine.head.asJson.mapObject(_.add("build", "abc".asJson))
+    val newer = ready.asJson.mapObject(_.add("build", "abc".asJson))
 
-    assertEquals(newer.as[FromEngine], Right(fromEngine.head))
+    assertEquals(newer.as[FromEngine], Right(ready))
 
   test("coverage data that is not base64 is not a frame"):
-    val broken = fromEngine(4).asJson.mapObject(_.add("chunk", "not base64!".asJson))
+    val broken = coverage.asJson.mapObject(_.add("chunk", "not base64!".asJson))
 
     assert(broken.as[FromEngine].isLeft)
 

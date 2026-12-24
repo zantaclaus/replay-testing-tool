@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { instantSchema } from './instant';
 import { hourSchema } from '../time/hour';
 import { getJson, postJson } from './http';
 
@@ -10,8 +11,8 @@ export const speedTestSchema = z.object({
   hour: hourSchema,
   status: z.enum(['running', 'done', 'failed']),
   failure: z.string().optional(),
-  requestedAt: z.coerce.date(),
-  finishedAt: z.coerce.date().optional(),
+  requestedAt: instantSchema,
+  finishedAt: instantSchema.optional(),
   rows: z.number().optional(),
   bytes: z.number().optional(),
   steps: z.array(

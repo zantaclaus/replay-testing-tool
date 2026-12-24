@@ -13,8 +13,14 @@ const threeDayReplay = {
 };
 const replayDeadlineMillis = 25 * 60_000;
 
-/** The tool runs with -Xmx512m. What a JVM holds beside its heap (code, metaspace, threads) is allowed half as much again. */
-const memoryBoundMiB = 512 + 256;
+/** The heap the tool's image gives its JVM, in MiB: the default of the setting TOOL_JVM_HEAP. */
+async function toolHeapMiB(): Promise<number> {
+  const heap = (await inService('tool-1', ['printenv', 'TOOL_JVM_HEAP'])).trim();
+  const mib = /^(\d+)m$/.exec(heap)?.[1];
+  if (mib === undefined)
+    throw new Error(`TOOL_JVM_HEAP is ${heap}, not a number of MiB such as 512m`);
+  return Number(mib);
+}
 
 /** The resident memory of the tool's own process in each instance, in MiB. The replay JVM is another process. */
 function toolMemory(): Promise<number[]> {
@@ -68,6 +74,9 @@ test('replaying the three days three more times does not grow the memory of eith
     await memoryWhileReplaying(),
     await memoryWhileReplaying(),
   ];
+
+  // What a JVM holds beside its heap (code, metaspace, threads) is allowed half as much again.
+  const memoryBoundMiB = (await toolHeapMiB()) * 1.5;
 
   toolServices.forEach((service, instance) => {
     const medians = replays.map((memory) => median(memory[instance] ?? []));

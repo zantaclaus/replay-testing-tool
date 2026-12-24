@@ -1,9 +1,8 @@
 import { Label } from '../design/Label';
 import { Notice } from '../design/Notice';
-import { SelectField } from '../design/SelectField';
 import text from '../design/text.module.css';
 import { TextField } from '../design/TextField';
-import { hourOfDayLabel } from '../time/hour';
+import { HourOfDayField } from '../time/HourOfDayField';
 import { counted } from '../words';
 import { MAX_HOURS, type HourRange, type ReplayForm } from './form';
 import { FormStep } from './FormStep';
@@ -17,8 +16,6 @@ type Props = {
   range?: HourRange;
   problem?: string;
 };
-
-const HOURS_OF_DAY = Array.from({ length: 24 }, (_, hour) => hour);
 
 export function HoursStep({ fields, onChange, range, problem }: Props) {
   return (
@@ -44,6 +41,7 @@ export function HoursStep({ fields, onChange, range, problem }: Props) {
         <HourOfDayField
           id="from-hour"
           label="Start hour"
+          className={styles.hour}
           value={fields.fromHour}
           onChange={(fromHour) => {
             onChange({ fromHour });
@@ -64,6 +62,7 @@ export function HoursStep({ fields, onChange, range, problem }: Props) {
         <HourOfDayField
           id="end-hour"
           label="End hour"
+          className={styles.hour}
           value={fields.endHour}
           onChange={(endHour) => {
             onChange({ endHour });
@@ -81,32 +80,5 @@ export function HoursStep({ fields, onChange, range, problem }: Props) {
         )
       )}
     </FormStep>
-  );
-}
-
-type HourOfDayFieldProps = {
-  id: string;
-  label: string;
-  value: number;
-  onChange: (hourOfDay: number) => void;
-};
-
-function HourOfDayField({ id, label, value, onChange }: HourOfDayFieldProps) {
-  return (
-    <SelectField
-      id={id}
-      label={label}
-      className={styles.hour}
-      value={value}
-      onChange={(event) => {
-        onChange(Number(event.target.value));
-      }}
-    >
-      {HOURS_OF_DAY.map((hour) => (
-        <option key={hour} value={hour}>
-          {hourOfDayLabel(hour)}
-        </option>
-      ))}
-    </SelectField>
   );
 }

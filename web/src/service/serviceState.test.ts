@@ -6,6 +6,7 @@ const readiness = (states: Partial<ServiceReadiness> = {}): ServiceReadiness => 
   registry: 'ok',
   bucket: 'ok',
   queue: { workers: 4, busy: 0, waiting: 0 },
+  memory: { heapUsedBytes: 187_432_960, heapMaxBytes: 536_870_912, nonHeapUsedBytes: 96_468_992 },
   ...states,
 });
 

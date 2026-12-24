@@ -8,7 +8,7 @@ import replay.domain.Position
 
 import scala.jdk.CollectionConverters.*
 
-/** Reads the runs of one data file, one row group at a time. Of each row group only the columns of
+/** Reads the runs of one data file in small batches, one row group after another. Of each row group only the columns of
   * `ExportSchema.readColumns` are fetched, and only one row group is held at a time. For one thread at a time.
   */
 final class RunReader private (parquet: ParquetFileReader, file: Int) extends AutoCloseable:
@@ -20,13 +20,15 @@ final class RunReader private (parquet: ParquetFileReader, file: Int) extends Au
 
   def rows: Long = rowGroups.sum
 
-  /** The `count` runs that start at row `from`, one batch per row group they touch, each fetched when the iterator
-    * reaches it. A row group they do not touch is not fetched. The iterator ends after the first failure.
+  /** The `count` runs that start at row `from`, in batches of up to `BatchRuns`, each decoded when the iterator reaches
+    * it, so whoever takes the batches works while the rest of the row group is still to decode. A row group is fetched
+    * when its first batch is reached, and not at all when the runs do not touch it. The iterator ends after the first
+    * failure.
     */
   def read(from: Long, count: Long): Iterator[Either[ExportFailure, Vector[PositionedRun]]] =
     var failed = false
-    RowSlice.cut(rowGroups, from, count).iterator.takeWhile(_ => !failed).map { slice =>
-      val batch = ExportFailure.catching(runs(slice))
+    RowSlice.cut(rowGroups, from, count).iterator.flatMap(batches).takeWhile(_ => !failed).map { decode =>
+      val batch = ExportFailure.catching(decode())
       failed = batch.isLeft
       batch
     }
@@ -35,15 +37,23 @@ final class RunReader private (parquet: ParquetFileReader, file: Int) extends Au
 
   def close(): Unit = parquet.close()
 
-  private def runs(slice: RowSlice): Vector[PositionedRun] =
-    val records = columns.getRecordReader(parquet.readRowGroup(slice.rowGroup), new RunMaterializer)
-    Iterator.range(0L, slice.skip).foreach(_ => records.read())
+  /** What decodes each batch of a slice, in row order. Nothing is fetched before the first one is called. */
+  private def batches(slice: RowSlice): Iterator[() => Vector[PositionedRun]] =
+    lazy val records =
+      val fromRowGroupStart = columns.getRecordReader(parquet.readRowGroup(slice.rowGroup), new RunMaterializer)
+      Iterator.range(0L, slice.skip).foreach(_ => fromRowGroupStart.read())
+      fromRowGroupStart
     Iterator
-      .range(0L, slice.rows)
-      .map(row => PositionedRun(Position(file, slice.firstRow + row), records.read()))
-      .toVector
+      .range(0L, slice.rows, RunReader.BatchRuns.toLong)
+      .map: first =>
+        () =>
+          Vector.tabulate((slice.rows - first).min(RunReader.BatchRuns).toInt): row =>
+            PositionedRun(Position(file, slice.firstRow + first + row), records.read())
 
 object RunReader:
+
+  /** Small enough that the first runs of a row group are replayed while the rest are decoded. */
+  val BatchRuns = 128
 
   /** A reader over a whole data file held in memory, decoded the same way as one read from the bucket. */
   def inMemory(file: DataFile, bytes: Array[Byte]): Either[ExportFailure, RunReader] =

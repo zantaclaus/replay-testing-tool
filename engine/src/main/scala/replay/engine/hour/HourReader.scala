@@ -1,19 +1,16 @@
 package replay.engine.hour
 
 import replay.domain.Hour
-import replay.engine.lanes.Batch
 import replay.protocol.HourFailure
 import replay.recording.{ExportFailure, PositionedRun}
 
 import java.util.concurrent.BlockingQueue
 
-/** What an hour's reader thread does: reads the hour a row group at a time and hands it to the lanes in batches. It
+/** What an hour's reader thread does: reads the hour a batch at a time and hands each to the lanes as it is decoded. It
   * holds one row group and blocks while the lanes are busy. Anything it throws halts the JVM, so an hour is never left
   * waiting for runs that will not come.
   */
 private[engine] object HourReader:
-
-  val BatchRuns = 128
 
   def read(
       hour: HourInFlight,
@@ -27,26 +24,28 @@ private[engine] object HourReader:
         case Right(runs) =>
           try
             hour.counted(runs.total)
-            if feed(hour, turn, runs, work) then hour.allRead()
+            feed(hour, turn, runs.batches, work)
+            hour.allRead()
           finally runs.close()
     // Only a cancelled hour's reader is interrupted, and nothing is owed for a cancelled hour.
     catch case _: InterruptedException => ()
     finally turn.done()
 
-  /** False when the hour ended before all of it was fed. */
-  private def feed(hour: HourInFlight, turn: Turns#Turn, runs: HourRuns, work: BlockingQueue[Batch]): Boolean =
-    runs.rowGroups.forall:
-      case Left(failure) =>
-        hour.fail(word(failure))
-        false
-      case Right(rowGroup) =>
-        turn.await()
-        rowGroup.grouped(BatchRuns).forall(batch => !hour.isOver && fed(hour, batch, work))
-
-  private def fed(hour: HourInFlight, runs: Vector[PositionedRun], work: BlockingQueue[Batch]): Boolean =
-    hour.feeding()
-    work.put(Batch(hour, runs))
-    true
+  /** Hands over batch after batch, until the hour is over: a batch that cannot be read fails it. */
+  private def feed(
+      hour: HourInFlight,
+      turn: Turns#Turn,
+      batches: Iterator[Either[ExportFailure, Vector[PositionedRun]]],
+      work: BlockingQueue[Batch]
+  ): Unit =
+    while !hour.isOver && batches.hasNext do
+      batches.next() match
+        case Left(failure) => hour.fail(word(failure))
+        case Right(runs) =>
+          turn.await()
+          if !hour.isOver then
+            hour.feeding()
+            work.put(Batch(hour, runs))
 
   private def word(failure: ExportFailure): HourFailure = failure match
     case ExportFailure.NoExport => HourFailure.NoExport

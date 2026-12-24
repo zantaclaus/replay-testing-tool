@@ -1,5 +1,12 @@
 import { animate, motion, stagger, useReducedMotion, type Variants } from 'motion/react';
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+} from 'react';
 
 /** The one place the feel of the pages is set, so every page moves the same way. */
 export const duration = { fast: 0.12, base: 0.22, slow: 0.6, count: 0.8 } as const;
@@ -34,7 +41,7 @@ const pop: Variants = {
 };
 
 /** A small panel that opens beside what was pressed. */
-export function Pop(div: ComponentPropsWithoutRef<typeof motion.div>) {
+export function Pop(div: ComponentProps<typeof motion.div>) {
   return <motion.div variants={pop} {...useEntrance()} {...div} />;
 }
 

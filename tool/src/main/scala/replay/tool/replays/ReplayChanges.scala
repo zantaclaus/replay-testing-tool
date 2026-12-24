@@ -6,6 +6,7 @@ import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.domain.Hour
 import replay.tool.database.StoredWords.given
+import replay.tool.queue.{AttemptCause, HourStatus}
 
 import java.util.UUID
 
@@ -36,20 +37,25 @@ private[replays] object ReplayChanges:
           case _ => (markStopped(id, from) *> endAttempts(id)).as(().asRight)
       case Some(_) => StopRefusal.ReplayEnded.asLeft.pure
 
-  /** Holding the row makes two stops of one replay take turns. */
+  /** Holding the row makes two stops of one replay take turns, and keeps its hours from being claimed meanwhile: a
+    * claim locks the same row before it takes an hour.
+    */
   private def lockedStatus(id: UUID): ConnectionIO[Option[ReplayStatus]] =
     sql"SELECT status FROM replay WHERE id = $id FOR UPDATE".query[ReplayStatus].option
 
   private def stopHours(id: UUID): ConnectionIO[Int] =
-    sql"""UPDATE replay_hour SET status = 'stopped', finished_at = now()
-          WHERE replay_id = $id AND status IN ('queued', 'running')""".update.run
+    sql"""UPDATE replay_hour SET status = ${HourStatus.Stopped}, finished_at = ${Fragment.const(notBeforeItsClaim)}
+          WHERE replay_id = $id AND status IN (${HourStatus.Queued}, ${HourStatus.Running})""".update.run
 
   private def markStopped(id: UUID, from: ReplayStatus): ConnectionIO[Int] =
-    sql"UPDATE replay SET status = 'stopped' WHERE id = $id AND status = $from".update.run
+    sql"UPDATE replay SET status = ${ReplayStatus.Stopped} WHERE id = $id AND status = $from".update.run
 
   /** Only the attempt of an hour that was running is still open. Its holder learns of the stop at its next heartbeat; a
     * holder that died is not needed for the attempt to end.
     */
   private def endAttempts(id: UUID): ConnectionIO[Int] =
-    sql"""UPDATE hour_attempt SET ended_at = now(), cause = 'stopped'
+    sql"""UPDATE hour_attempt SET ended_at = ${Fragment.const(notBeforeItsClaim)}, cause = ${AttemptCause.Stopped}
           WHERE replay_id = $id AND ended_at IS NULL""".update.run
+
+  /** `now()` is when this transaction began, which may be a moment before the claim it then waited for. */
+  private val notBeforeItsClaim = "greatest(now(), claimed_at)"

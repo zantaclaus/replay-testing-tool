@@ -201,32 +201,19 @@ class AttemptEndSpec extends QueueSuite:
       rows <- List("2026120800", "2026120801").traverse(text => hourRow(replay, hour(text)))
     yield assertEquals(rows.map(row => (row.status, row.failure)), List.fill(2)(("failed", Some("image unavailable"))))
 
-  test("an attempt whose hour was stopped ends as stopped"):
+  test("a stop ends the attempt of a running hour as stopped, and its holder can end the hour no more"):
     val queue = queueOf()
     for
       replay <- replayOf("2026120800")
       claimed <- claimBy(queue)
       _ <- stop(replay)
-      wasStopped <- queue.stopped(claimed.attempt, noSteps)
+      stillHeld <- queue.release(claimed.attempt, noSteps)
       attempts <- attemptRows(claimed.attempt)
       row <- hourRow(claimed.attempt)
     yield
-      assert(wasStopped)
+      assert(!stillHeld)
       assertEquals(attempts.map(_.cause), List(Some("stopped")))
       assertEquals(row.status, "stopped")
-
-  test("an attempt that lost its lease is not ended as stopped"):
-    val queue = queueOf()
-    for
-      _ <- replayOf("2026120800")
-      claimed <- claimBy(queue)
-      _ <- expireLease(claimed.attempt)
-      _ <- reaper.reap
-      wasStopped <- queue.stopped(claimed.attempt, noSteps)
-      attempts <- attemptRows(claimed.attempt)
-    yield
-      assert(!wasStopped)
-      assertEquals(attempts.map(_.cause), List(Some("lease lost")))
 
   test("an attempt that lost its lease can no longer end the hour"):
     val late = queueOf()

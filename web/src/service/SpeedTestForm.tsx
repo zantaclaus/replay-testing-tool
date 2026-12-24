@@ -2,8 +2,9 @@ import { useState, type SubmitEvent } from 'react';
 import { speedTestSourceSchema, type StartSpeedTest } from '../api/speedTests';
 import { Button } from '../design/Button';
 import { SelectField } from '../design/SelectField';
+import { HourOfDayField } from '../time/HourOfDayField';
 import { TextField } from '../design/TextField';
-import { addHours, dateOf, hourAt, hourOf, hourOfDay, hourOfDayLabel } from '../time/hour';
+import { dateOf, hourOf, startOfYesterday } from '../time/hour';
 import styles from './SpeedTestForm.module.css';
 import { sourceName } from './speedTestRow';
 
@@ -12,14 +13,9 @@ type Props = {
   starting: boolean;
 };
 
-const HOURS_OF_DAY = Array.from({ length: 24 }, (_, hour) => hour);
-
 /** Picks a source and one hour in Asia/Bangkok; opens on the start of yesterday. */
 export function SpeedTestForm({ onStart, starting }: Props) {
-  const [yesterday] = useState(() => {
-    const thisHour = hourAt(new Date());
-    return addHours(thisHour, -hourOfDay(thisHour) - 24);
-  });
+  const [yesterday] = useState(() => startOfYesterday(new Date()));
   const [source, setSource] = useState<StartSpeedTest['source']>('s3');
   const [date, setDate] = useState(dateOf(yesterday));
   const [ofDay, setOfDay] = useState(0);
@@ -58,21 +54,13 @@ export function SpeedTestForm({ onStart, starting }: Props) {
           setDate(event.target.value);
         }}
       />
-      <SelectField
+      <HourOfDayField
         id="speed-test-hour"
         label="Hour"
         className={styles.hour}
         value={ofDay}
-        onChange={(event) => {
-          setOfDay(Number(event.target.value));
-        }}
-      >
-        {HOURS_OF_DAY.map((option) => (
-          <option key={option} value={option}>
-            {hourOfDayLabel(option)}
-          </option>
-        ))}
-      </SelectField>
+        onChange={setOfDay}
+      />
       <Button type="submit" size="large" disabled={!hour || starting}>
         {starting ? 'Starting…' : 'Start speed test'}
       </Button>

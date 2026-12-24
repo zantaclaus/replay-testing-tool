@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { instantSchema } from './instant';
 import { hourSchema } from '../time/hour';
 import { totalsSchema } from './totals';
 
@@ -49,8 +50,8 @@ const reportHourSchema = z.object({
   attempts: z.number(),
   totals: totalsSchema,
   replayMillis: z.number().optional(),
-  startedAt: z.coerce.date().optional(),
-  finishedAt: z.coerce.date().optional(),
+  startedAt: instantSchema.optional(),
+  finishedAt: instantSchema.optional(),
 });
 
 const lineRangeSchema = z.object({ first: z.number(), last: z.number() });

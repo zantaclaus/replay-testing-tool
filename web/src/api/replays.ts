@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { instantSchema } from './instant';
 import { hourSchema } from '../time/hour';
 import { getJson, post, postJson } from './http';
 import { imagePinSchema } from './images';
@@ -35,9 +36,9 @@ export const replaySummarySchema = z.object({
   coverage: z.boolean(),
   status: replayStatusSchema,
   failure: z.string().optional(),
-  requestedAt: z.coerce.date(),
-  startedAt: z.coerce.date().optional(),
-  finishedAt: z.coerce.date().optional(),
+  requestedAt: instantSchema,
+  startedAt: instantSchema.optional(),
+  finishedAt: instantSchema.optional(),
   queuePosition: z.number().optional(),
   readyToSignOff: z.boolean().optional(),
   hours: hourStatusCountsSchema,
@@ -52,8 +53,8 @@ const hourProgressSchema = z.object({
   runsDone: z.number(),
   runsTotal: z.number().optional(),
   totals: totalsSchema,
-  claimedAt: z.coerce.date().optional(),
-  finishedAt: z.coerce.date().optional(),
+  claimedAt: instantSchema.optional(),
+  finishedAt: instantSchema.optional(),
 });
 
 export const replayListSchema = z.object({ replays: z.array(replaySummarySchema) });
@@ -78,8 +79,8 @@ export const replayStartedSchema = z.object({ id: z.uuid() });
 const attemptTimingsSchema = z.object({
   number: z.number(),
   instance: z.uuid(),
-  claimedAt: z.coerce.date(),
-  endedAt: z.coerce.date().optional(),
+  claimedAt: instantSchema,
+  endedAt: instantSchema.optional(),
   cause: z
     .enum(['saved', 'hour failed', 'jvm lost', 'lease lost', 'released', 'stopped'])
     .optional(),

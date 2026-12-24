@@ -75,7 +75,13 @@ class DatabaseSpec extends PostgresSuite:
   test("migrating a database that is up to date changes nothing"):
     val applied = sql"SELECT count(*) FROM flyway_schema_history".query[Int].unique.transact(transactor)
 
-    assertIO(Database.migrate(database) *> applied, 1)
+    for
+      before <- applied
+      _ <- Database.migrate(database)
+      after <- applied
+    yield
+      assert(before > 0)
+      assertEquals(after, before)
 
   test("every connection of the pool has the statement timeout and the lock timeout"):
     val timeouts = (
@@ -126,7 +132,7 @@ class DatabaseSpec extends PostgresSuite:
       sql"ALTER TABLE replay ADD COLUMN requested_by text".update.run *>
         sql"""INSERT INTO flyway_schema_history
                 (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)
-              VALUES (2, '2', 'requested by', 'SQL', 'V2__requested_by.sql', 0, 'newer', 1, true)""".update.run
+              VALUES (1000, '1000', 'requested by', 'SQL', 'V1000__requested_by.sql', 0, 'newer', 1, true)""".update.run
     val writtenByThisVersion = insertReplay(UUID.randomUUID).transact(transactor)
 
     assertIO(newerVersionMigrates.transact(transactor) *> Database.migrate(database) *> writtenByThisVersion, 1)

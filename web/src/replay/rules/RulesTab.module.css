@@ -7,6 +7,15 @@
   gap: var(--space-3);
 }
 
+.words {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.table {
+  --table-edge: 24px;
+}
+
 .pattern {
   font-family: var(--font-mono);
   font-size: 12.5px;
@@ -15,7 +24,6 @@
 
 .table .number {
   text-align: right;
-  padding-right: 24px;
   font-variant-numeric: tabular-nums;
 }
 

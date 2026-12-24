@@ -51,10 +51,17 @@ private[coverage] object DescribeJvm:
     * the null device: adapter code may print anything.
     */
   private def exitCode(settings: ReplaySettings, command: List[String]): IO[Option[Int]] =
-    val start = IO.blocking:
-      ProcessBuilder(command.asJava).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD).start()
+    val start = IO.blocking(process(command).start())
     Resource
       .make(start)(process => IO.blocking(process.destroyForcibly()).void)
       .use(process => IO.interruptible(process.waitFor()).map(Option(_)).timeoutTo(settings.describeDeadline, IO.none))
+
+  /** The JVM gets none of the tool's environment: describing needs no variable, and the adapter's code must not find
+    * the tool's passwords in one.
+    */
+  private def process(command: List[String]): ProcessBuilder =
+    val builder = ProcessBuilder(command.asJava).redirectOutput(Redirect.DISCARD).redirectError(Redirect.DISCARD)
+    builder.environment.clear()
+    builder
 
   private def failed(why: String): IO[Option[Description]] = logger.warn(s"describe failed: $why").as(None)

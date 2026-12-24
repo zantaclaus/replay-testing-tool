@@ -25,25 +25,34 @@ class LanesDeterminismSpec extends FunSuite:
     val runId = s"run-$number"
     val faithful = Runs.faithful(runId, result = Json.obj("total" := number))
     number % 16 match
+      // Could not replay, and no replay error: the task type is out of scope, the state is, the output is missing.
       case 0 => faithful.copy(taskType = "release-order")
       case 1 => faithful.copy(state = "ARCHIVED")
       case 2 => faithful.copy(output = None)
+      // Could not replay, as a replay error: bad input, an output that is not JSON.
       case 3 => faithful.copy(input = Runs.bytes("{"))
       case 4 => faithful.copy(input = Runs.input(Nil, Json.obj(), ending = "garbage"))
+      // Mismatch: an unrecorded call, a new-path error, a changed value.
       case 5 => faithful.copy(input = Runs.input(List(Runs.ask("fraud", "screen")), Json.obj("total" := number)))
       case 6 => faithful.copy(input = Runs.input(Nil, Json.obj(), ending = "throw"))
       case 7 => faithful.copy(output = Runs.output(Nil, Json.obj("total" := -1)))
+      // Expected mismatch: the scripted adapter's rule on `renamed` is approved.
       case 8 => faithful.copy(output = Runs.output(Nil, Json.obj("total" := number, "renamed" := 1)))
+      // Mismatch: its rule on `rounded` is only proposed.
       case 9 => faithful.copy(input = Runs.input(Nil, Json.obj("total" := number, "rounded" := 2)))
+      // Match: the request differs by its trace id alone, which a rule ignores.
       case 10 =>
         faithful.copy(
           input = Runs.input(List(lookup), Json.obj()),
           calls = Runs.recordedCalls(List(recordedLookup)),
           output = Runs.output(List(recordedLookup), Json.obj())
         )
+      // Mismatch: a recorded call is no longer made.
       case 11 => faithful.copy(calls = Runs.recordedCalls(List(Runs.ask("quota", "reserve"))))
+      // Match.
       case _ => faithful
 
+  // Two runs that would be a Match hang and time out instead: one in the first data file, one in the last.
   private val slowRuns = Set(700, 2909)
 
   private def runs(count: Int): Vector[RecordedRun] =
@@ -73,8 +82,8 @@ class LanesDeterminismSpec extends FunSuite:
     assertEquals(sixteenLanes.nonMatchRuns, oneLane.nonMatchRuns)
 
   test("the hour holds every verdict: the counts are those of the runs that were written"):
-    // Per 16 runs: 5 Matches (one by the ignore rule), 1 expected mismatch, 5 mismatches, 5 that could not be replayed
-    // of which 2 are replay errors. The 2 slow runs replace a Match each and time out.
+    // 200 runs of each of the 16 kinds: 5 kinds are a Match, 1 an expected mismatch, 5 a mismatch, and 5 could not be
+    // replayed, 2 of them as replay errors. The 2 slow runs are a timeout each and not a Match.
     assertEquals(
       oneLane.done.counts,
       VerdictCounts(matched = 998, expectedMismatch = 200, mismatch = 1000, couldNotReplay = 1002, replayErrors = 402)

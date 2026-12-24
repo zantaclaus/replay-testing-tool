@@ -11,6 +11,7 @@ object RulePatterns:
     "state:/**",
     "state:/lines/**/warehouse-id",
     "state:/_meta/x1",
+    "state:/batches/ABC-123/total",
     "call:quota.reserve",
     "call:*.*",
     "call:quota.*",

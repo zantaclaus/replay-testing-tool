@@ -24,7 +24,8 @@ export const busyHours: MockData = {
   to: '2026120820',
   peak: 50_000,
   warehouse: false,
-  plantedFile: 'planted-busy.json',
+  // A space in the name: the loader's script has to pass on a path that holds one.
+  plantedFile: 'planted busy hours.json',
 };
 
 /** The busiest of the busy hours: 49,658 runs. */

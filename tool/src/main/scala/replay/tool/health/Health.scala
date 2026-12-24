@@ -36,13 +36,15 @@ final class Health(
     * as empty when the database gave no answer.
     */
   def serviceReadiness: IO[ServiceReadiness] =
-    (probe(queueState.transact(transactor)), probe(registry), probe(bucket)).parMapN: (database, registry, bucket) =>
-      ServiceReadiness(
-        database = state(database),
-        registry = state(registry),
-        bucket = state(bucket),
-        queue = database.getOrElse(QueueState(workers = 0, busy = 0, waiting = 0))
-      )
+    (probe(queueState.transact(transactor)), probe(registry), probe(bucket), Memory.now).parMapN:
+      (database, registry, bucket, memory) =>
+        ServiceReadiness(
+          database = state(database),
+          registry = state(registry),
+          bucket = state(bucket),
+          queue = database.getOrElse(QueueState(workers = 0, busy = 0, waiting = 0)),
+          memory = memory
+        )
 
   // Forgetting a probe that is over its time, not waiting for it to stop, is what keeps the answer within the timeout.
   private def probe[A](look: IO[A]): IO[Either[DependencyState, A]] =
@@ -60,11 +62,11 @@ final class Health(
     val leaseAgo = fr"now() - ${queue.lease.toMillis} * interval '1 millisecond'"
     sql"""SELECT (SELECT coalesce(sum(hours_in_flight), 0)::int FROM instance WHERE heartbeat_at > $leaseAgo),
                  (SELECT count(*)::int FROM replay_hour
-                  WHERE status = ${HourStatus.Running.word} AND heartbeat_at > $leaseAgo),
-                 (SELECT count(*)::int FROM replay_hour WHERE status = ${HourStatus.Queued.word})"""
+                  WHERE status = ${HourStatus.Running} AND heartbeat_at > $leaseAgo),
+                 (SELECT count(*)::int FROM replay_hour WHERE status = ${HourStatus.Queued})"""
       .query[QueueState]
       .unique
 
 object Health:
 
-  val ProbeTimeout: FiniteDuration = 2.seconds
+  private val ProbeTimeout: FiniteDuration = 2.seconds

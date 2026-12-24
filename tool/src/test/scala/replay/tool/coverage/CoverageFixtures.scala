@@ -9,11 +9,7 @@ import io.circe.syntax.*
 import replay.domain.{CoverageScope, Description}
 import replay.tool.images.ImagePin
 import replay.tool.queue.HourStatus
-import replay.tool.settings.{ByteSize, ReplaySettings}
-
-import java.nio.file.Path
 import java.util.UUID
-import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 object CoverageFixtures:
 
@@ -23,21 +19,6 @@ object CoverageFixtures:
 
   def description(handler: String, scope: CoverageScope): Description =
     Description(handler, taskTypes = Set(handler), states = Set("priced"), coverage = scope, rules = Nil)
-
-  def settings(engineClassPath: Path, describeDeadline: FiniteDuration = 30.seconds): ReplaySettings =
-    ReplaySettings(
-      lanes = 4,
-      hoursInFlight = 2,
-      runTimeLimit = 30.seconds,
-      maxNonMatchRuns = 10_000,
-      jvmHeap = ByteSize.megabytes(256),
-      engineClassPath = engineClassPath,
-      jacocoAgent = Path.of("jacocoagent.jar"),
-      readyDeadline = 1.minute,
-      readDeadline = 30.seconds,
-      stopDeadline = 10.seconds,
-      describeDeadline = describeDeadline
-    )
 
   /** One hour of a replay, as the queue left it. */
   final case class Hour(status: HourStatus, coverage: Option[Array[Byte]], coverageFailure: Option[String] = None)

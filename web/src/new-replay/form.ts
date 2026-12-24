@@ -3,10 +3,10 @@ import type { StartReplay } from '../api/replays';
 import {
   addHours,
   dateOf,
-  hourAt,
   hourOf,
   hourOfDay,
   hoursReplayed,
+  startOfYesterday,
   type Hour,
 } from '../time/hour';
 import { isImageReference, pinReference } from './imageReference';
@@ -33,9 +33,7 @@ export type ReplayForm = {
  * yesterday in Asia/Bangkok, a full day. Coverage always starts on.
  */
 export function initialForm(prefill: Prefill, now: Date): ReplayForm {
-  const thisHour = hourAt(now);
-  const today = addHours(thisHour, -hourOfDay(thisHour));
-  const from = prefill.from ?? addHours(today, -24);
+  const from = prefill.from ?? startOfYesterday(now);
   const end = addHours(prefill.to ?? addHours(from, 23), 1);
   return {
     image: prefill.image ?? '',

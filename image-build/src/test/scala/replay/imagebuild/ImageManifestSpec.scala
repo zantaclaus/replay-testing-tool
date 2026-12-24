@@ -103,7 +103,7 @@ class ImageManifestSpec extends FunSuite:
       toFix(build(List(jar))),
       List(
         "no public no-argument constructor: orders.OrdersReplay",
-        "adapter not loaded: refunds.RefundsReplay"
+        "adapter threw: refunds.RefundsReplay (java.lang.InstantiationException)"
       )
     )
 

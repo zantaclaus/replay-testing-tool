@@ -27,6 +27,56 @@ class SettingsSpec extends FunSuite:
     "WAREHOUSE_PASSWORD" -> "warehouse-password"
   )
 
+  /** Every variable that has a default, set to something else. */
+  private val ownVariables = Map(
+    "HTTP_PORT" -> "9090",
+    "WEB_DIR" -> "/srv/web",
+    "DATABASE_POOL_SIZE" -> "20",
+    "DATABASE_STATEMENT_TIMEOUT" -> "45s",
+    "DATABASE_LOCK_TIMEOUT" -> "800ms",
+    "REGISTRY_TIMEOUT" -> "7s",
+    "BUCKET_REGION" -> "ap-southeast-1",
+    "BUCKET_PATH_STYLE" -> "false",
+    "BUCKET_CONNECT_TIMEOUT" -> "2s",
+    "BUCKET_READ_TIMEOUT" -> "11s",
+    "BUCKET_CALL_TIMEOUT" -> "3m",
+    "WAREHOUSE_QUERY_TIMEOUT" -> "1h",
+    "REPLAY_LANES" -> "16",
+    "REPLAY_HOURS_IN_FLIGHT" -> "3",
+    "REPLAY_RUN_TIME_LIMIT" -> "12s",
+    "REPLAY_MAX_NON_MATCH_RUNS" -> "500",
+    "REPLAY_JVM_HEAP" -> "768m",
+    "REPLAY_ENGINE_CLASS_PATH" -> "/srv/engine",
+    "REPLAY_JACOCO_AGENT" -> "/srv/jacocoagent.jar",
+    "REPLAY_JVM_READY_DEADLINE" -> "90s",
+    "REPLAY_JVM_READ_DEADLINE" -> "13s",
+    "REPLAY_JVM_STOP_DEADLINE" -> "4s",
+    "REPLAY_DESCRIBE_DEADLINE" -> "25s",
+    "REPLAY_HOUR_ATTEMPTS" -> "5",
+    "QUEUE_LEASE" -> "1m",
+    "QUEUE_HEARTBEAT" -> "6s",
+    "QUEUE_POLL" -> "700ms",
+    "QUEUE_RETRY_PAUSE" -> "45s",
+    "IMAGE_CACHE_DIR" -> "/srv/images",
+    "IMAGE_CACHE_SIZE" -> "1g",
+    "SPEED_TEST_MEMORY_BUDGET" -> "64m",
+    "SPEED_TEST_FILES_AT_ONCE" -> "2",
+    "SIGN_OFF_MAX_ERROR_SHARE" -> "0.05",
+    "SIGN_OFF_MIN_FULL_DAYS" -> "0",
+    "SIGN_OFF_MAX_GAP_LINES" -> "8",
+    "REPORT_EXAMPLES_PER_GROUP" -> "25"
+  )
+
+  /** The variables that take any text, so that no value of theirs is wrong. */
+  private val anyText = Set(
+    "DATABASE_USER",
+    "DATABASE_PASSWORD",
+    "BUCKET_ACCESS_KEY",
+    "BUCKET_SECRET_KEY",
+    "WAREHOUSE_USER",
+    "WAREHOUSE_PASSWORD"
+  )
+
   private def load(changes: (String, String)*) = Settings.load(required ++ changes, heap)
 
   private def settings(changes: (String, String)*): Settings =
@@ -79,7 +129,13 @@ class SettingsSpec extends FunSuite:
         stopDeadline = 10.seconds,
         describeDeadline = 1.minute
       ),
-      QueueSettings(hourAttempts = 3, lease = 30.seconds, heartbeat = 10.seconds, poll = 2.seconds),
+      QueueSettings(
+        hourAttempts = 3,
+        lease = 30.seconds,
+        heartbeat = 10.seconds,
+        poll = 2.seconds,
+        retryPause = 30.seconds
+      ),
       ImageCacheSettings(folder = Path.of("/var/cache/replay/images"), size = ByteSize.gigabytes(5)),
       SpeedTestSettings(memoryBudget = ByteSize.megabytes(128), filesAtOnce = 4),
       SignOffSettings(maxErrorShare = 0.01, minFullDays = 3, maxGapLines = 20),
@@ -132,52 +188,20 @@ class SettingsSpec extends FunSuite:
         stopDeadline = 4.seconds,
         describeDeadline = 25.seconds
       ),
-      QueueSettings(hourAttempts = 5, lease = 1.minute, heartbeat = 6.seconds, poll = 700.millis),
+      QueueSettings(
+        hourAttempts = 5,
+        lease = 1.minute,
+        heartbeat = 6.seconds,
+        poll = 700.millis,
+        retryPause = 45.seconds
+      ),
       ImageCacheSettings(folder = Path.of("/srv/images"), size = ByteSize.gigabytes(1)),
       SpeedTestSettings(memoryBudget = ByteSize.megabytes(64), filesAtOnce = 2),
       SignOffSettings(maxErrorShare = 0.05, minFullDays = 0, maxGapLines = 8),
       examplesPerGroup = 25
     )
 
-    val loaded = settings(
-      "HTTP_PORT" -> "9090",
-      "WEB_DIR" -> "/srv/web",
-      "DATABASE_POOL_SIZE" -> "20",
-      "DATABASE_STATEMENT_TIMEOUT" -> "45s",
-      "DATABASE_LOCK_TIMEOUT" -> "800ms",
-      "REGISTRY_TIMEOUT" -> "7s",
-      "BUCKET_REGION" -> "ap-southeast-1",
-      "BUCKET_PATH_STYLE" -> "false",
-      "BUCKET_CONNECT_TIMEOUT" -> "2s",
-      "BUCKET_READ_TIMEOUT" -> "11s",
-      "BUCKET_CALL_TIMEOUT" -> "3m",
-      "WAREHOUSE_QUERY_TIMEOUT" -> "1h",
-      "REPLAY_LANES" -> "16",
-      "REPLAY_HOURS_IN_FLIGHT" -> "3",
-      "REPLAY_RUN_TIME_LIMIT" -> "12s",
-      "REPLAY_MAX_NON_MATCH_RUNS" -> "500",
-      "REPLAY_JVM_HEAP" -> "768m",
-      "REPLAY_ENGINE_CLASS_PATH" -> "/srv/engine",
-      "REPLAY_JACOCO_AGENT" -> "/srv/jacocoagent.jar",
-      "REPLAY_JVM_READY_DEADLINE" -> "90s",
-      "REPLAY_JVM_READ_DEADLINE" -> "13s",
-      "REPLAY_JVM_STOP_DEADLINE" -> "4s",
-      "REPLAY_DESCRIBE_DEADLINE" -> "25s",
-      "REPLAY_HOUR_ATTEMPTS" -> "5",
-      "QUEUE_LEASE" -> "1m",
-      "QUEUE_HEARTBEAT" -> "6s",
-      "QUEUE_POLL" -> "700ms",
-      "IMAGE_CACHE_DIR" -> "/srv/images",
-      "IMAGE_CACHE_SIZE" -> "1g",
-      "SPEED_TEST_MEMORY_BUDGET" -> "64m",
-      "SPEED_TEST_FILES_AT_ONCE" -> "2",
-      "SIGN_OFF_MAX_ERROR_SHARE" -> "0.05",
-      "SIGN_OFF_MIN_FULL_DAYS" -> "0",
-      "SIGN_OFF_MAX_GAP_LINES" -> "8",
-      "REPORT_EXAMPLES_PER_GROUP" -> "25"
-    )
-
-    assertEquals(loaded, expected)
+    assertEquals(settings(ownVariables.toSeq*), expected)
 
   test("an empty environment reports every variable that has no default"):
     val missing = Settings.load(Map.empty, heap).fold(_.toList.map(_.message), _ => Nil)
@@ -227,7 +251,8 @@ class SettingsSpec extends FunSuite:
     "REPLAY_DESCRIBE_DEADLINE",
     "QUEUE_LEASE",
     "QUEUE_HEARTBEAT",
-    "QUEUE_POLL"
+    "QUEUE_POLL",
+    "QUEUE_RETRY_PAUSE"
   )
 
   for variable <- durations do
@@ -357,13 +382,12 @@ class SettingsSpec extends FunSuite:
     )
 
   test("an error names its variable and never repeats the value that was wrong"):
-    val wrong = "hunter2-not-a-valid-value"
-    val everyVariable = required.keySet ++ wholeNumbers.map(_._1) ++ durations ++ sizes.map(_._1) ++
-      Set("BUCKET_PATH_STYLE", "SIGN_OFF_MAX_ERROR_SHARE", "REPLAY_ENGINE_CLASS_PATH", "IMAGE_CACHE_DIR")
+    val wrong = "hunter2 is not a valid value"
+    val everyVariable = required.keySet ++ ownVariables.keySet
 
     val found = Settings.load(everyVariable.map(_ -> wrong).toMap, heap).fold(_.toList, _ => Nil)
 
-    assert(found.nonEmpty)
+    assertEquals(found.map(_.variable).toSet, everyVariable -- anyText)
     found.foreach(error => assert(!error.message.contains(wrong), error.variable))
     found.foreach(error => assert(error.message.startsWith(error.variable), error.variable))
 

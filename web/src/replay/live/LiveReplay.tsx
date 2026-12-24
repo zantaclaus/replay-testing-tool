@@ -26,6 +26,7 @@ export function LiveReplay({ replay, hours, updatedAt }: Props) {
     <>
       <Banner
         live
+        compact
         tone="info"
         icon={<LiveDot tone="white" />}
         title={`Live. Updates every 3 s, last at ${localTime(updatedAt, { seconds: true })}.`}

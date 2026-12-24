@@ -94,6 +94,10 @@
   z-index: 1;
 }
 
+.table {
+  --table-edge: 24px;
+}
+
 .table tfoot th,
 .table tfoot td {
   position: sticky;

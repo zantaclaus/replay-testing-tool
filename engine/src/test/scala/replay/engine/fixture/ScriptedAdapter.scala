@@ -10,8 +10,16 @@ import scala.util.Try
 /** A handler that does what its input says: it makes the calls listed there and returns their answers with `result`,
   * unless `ending` says it ends another way. A run recorded from it is a Match; a test changes the recording or the
   * input to get any other verdict.
+  *
+  * @param replays
+  *   counts the runs handed to `replay`
+  * @param ignoringInterrupts
+  *   told the thread of a run that ends by `ignore interrupts`, when the run starts
   */
-final class ScriptedAdapter(replays: AtomicInteger) extends ReplayAdapter[ScriptedAdapter.Script]:
+final class ScriptedAdapter(replays: AtomicInteger, ignoringInterrupts: Thread => Unit)
+    extends ReplayAdapter[ScriptedAdapter.Script]:
+
+  def this(replays: AtomicInteger) = this(replays, _ => ())
 
   def this() = this(new AtomicInteger)
 
@@ -37,6 +45,7 @@ final class ScriptedAdapter(replays: AtomicInteger) extends ReplayAdapter[Script
         Thread.sleep(ScriptedAdapter.HangMillis)
         "{}"
       case "ignore interrupts" =>
+        ignoringInterrupts(Thread.currentThread)
         val until = System.nanoTime() + ScriptedAdapter.HangMillis * 1_000_000
         while System.nanoTime() < until do
           try Thread.sleep(ScriptedAdapter.HangMillis)
