@@ -1,6 +1,7 @@
 package replay.engine.image
 
 import replay.adapter.AdapterApi
+import replay.protocol.{AdapterFault, DescribeFailure, Described, DescribedHandler}
 
 import java.nio.file.Path
 import java.util.Properties
@@ -53,11 +54,9 @@ object Describe:
 
   /** The tool never measures test classes or the adapter itself, so a scope of only those measures nothing. */
   private def measuresSomeClass(adapter: LoadedAdapter, classes: List[String]): Boolean =
-    val scope = adapter.description.coverage
-    val excludes =
-      scope.excludes ++ List("*Spec", "*Spec$*", "*Test", "*Test$*", adapter.className, s"${adapter.className}$$*")
+    val scope = adapter.description.coverage.measuredFor(adapter.className)
     classes.exists: name =>
-      scope.includes.exists(ClassNames.matches(_, name)) && !excludes.exists(ClassNames.matches(_, name))
+      scope.includes.exists(ClassNames.matches(_, name)) && !scope.excludes.exists(ClassNames.matches(_, name))
 
   /** The version in the contract jar on the class path. Without one there, the handlers were built against the engine's
     * own.

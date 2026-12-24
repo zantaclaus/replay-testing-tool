@@ -8,7 +8,7 @@ enum JvmLoss(val word: String):
   /** Bytes that are not a frame, or a frame over the limit. */
   case UnreadableFrame extends JvmLoss("unreadable frame")
 
-  /** An attempt's progress stood still for its run time limit and the read deadline. */
+  /** No attempt in flight moved for the run time limit and the read deadline. */
   case Stalled extends JvmLoss("stalled")
   case WriteFailed extends JvmLoss("write failed")
 

@@ -6,7 +6,7 @@ import doobie.implicits.*
 import doobie.postgres.implicits.*
 import io.circe.parser.decode
 import io.circe.syntax.*
-import replay.domain.Hour
+import replay.tool.database.StoredWords.{fixedWord, given}
 import replay.tool.speedtest.SpeedTestStatus.{Done, Failed, Running}
 
 import java.util.UUID
@@ -17,13 +17,9 @@ private[speedtest] object SpeedTestTable:
 
   private val Listed = 100
 
-  private def fixedWord[A](values: Array[A])(word: A => String): Meta[A] =
-    Meta[String].tiemap(text => values.find(word(_) == text).toRight("not one of the fixed words"))(word)
-
   private given Meta[SpeedTestSource] = fixedWord(SpeedTestSource.values)(_.word)
   private given Meta[SpeedTestStatus] = fixedWord(SpeedTestStatus.values)(_.word)
   private given Meta[SpeedTestFailure] = fixedWord(SpeedTestFailure.values)(_.word)
-  private given Meta[Hour] = Meta[String].tiemap(Hour.parse(_).toRight("not an hour"))(_.text)
   private given Get[List[StepTiming]] =
     Get[String].temap(decode[List[StepTiming]](_).leftMap(_ => "not step timings"))
 

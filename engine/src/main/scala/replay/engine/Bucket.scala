@@ -1,5 +1,6 @@
 package replay.engine
 
+import replay.protocol.EngineCommand.Bucket as Variable
 import replay.recording.{BucketClient, BucketTimeouts, Export}
 
 import java.net.URI
@@ -30,14 +31,14 @@ private[engine] object Bucket:
   def from(environment: Map[String, String]): Option[Bucket] =
     def millis(variable: String) = environment.get(variable).flatMap(_.toLongOption).map(Duration.ofMillis)
     for
-      endpoint <- environment.get("BUCKET_ENDPOINT").flatMap(text => Try(URI.create(text)).toOption)
-      region <- environment.get("BUCKET_REGION")
-      accessKey <- environment.get("BUCKET_ACCESS_KEY")
-      secretKey <- environment.get("BUCKET_SECRET_KEY")
-      name <- environment.get("BUCKET_NAME")
-      prefix <- environment.get("BUCKET_PREFIX")
-      pathStyle <- environment.get("BUCKET_PATH_STYLE").flatMap(_.toBooleanOption)
-      connect <- millis("BUCKET_CONNECT_TIMEOUT_MILLIS")
-      read <- millis("BUCKET_READ_TIMEOUT_MILLIS")
-      total <- millis("BUCKET_CALL_TIMEOUT_MILLIS")
+      endpoint <- environment.get(Variable.Endpoint).flatMap(text => Try(URI.create(text)).toOption)
+      region <- environment.get(Variable.Region)
+      accessKey <- environment.get(Variable.AccessKey)
+      secretKey <- environment.get(Variable.SecretKey)
+      name <- environment.get(Variable.Name)
+      prefix <- environment.get(Variable.Prefix)
+      pathStyle <- environment.get(Variable.PathStyle).flatMap(_.toBooleanOption)
+      connect <- millis(Variable.ConnectTimeoutMillis)
+      read <- millis(Variable.ReadTimeoutMillis)
+      total <- millis(Variable.CallTimeoutMillis)
     yield Bucket(endpoint, region, accessKey, secretKey, name, prefix, pathStyle, BucketTimeouts(connect, read, total))

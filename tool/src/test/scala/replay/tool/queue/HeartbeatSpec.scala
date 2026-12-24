@@ -4,7 +4,7 @@ import cats.effect.{IO, Resource}
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.protocol.AttemptId
-import replay.tool.queue.Columns.given
+import replay.tool.database.StoredWords.given
 
 import java.util.UUID
 

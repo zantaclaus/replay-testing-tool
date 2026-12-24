@@ -15,6 +15,9 @@ class ImagesSpec extends RegistrySuite:
   private def described(image: FixtureImage, tag: Option[String]): Image =
     Image(image.pin, tag, image.manifest.builtAt, adapterApi = 1, List("allocate-order", "release-order"))
 
+  test("a registry that is up answers a ping, whatever was pushed to it"):
+    repository.flatMap(_.read().ping)
+
   test("a commit prefix names the one image built from a commit that starts with it"):
     for
       repository <- repository

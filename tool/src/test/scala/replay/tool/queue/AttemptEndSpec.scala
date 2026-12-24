@@ -1,12 +1,15 @@
 package replay.tool.queue
 
+import cats.effect.IO
 import cats.syntax.all.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
+import replay.domain.Hour
 import replay.protocol.{HourFailure, HourTimings, StartFailure}
-import replay.tool.queue.Columns.given
+import replay.tool.database.StoredWords.given
 import replay.tool.settings.QueueSettings
 
+import java.util.UUID
 import scala.concurrent.duration.DurationInt
 
 class AttemptEndSpec extends QueueSuite:
@@ -139,6 +142,35 @@ class AttemptEndSpec extends QueueSuite:
       )
       assert(!theirsStillHeld)
 
+  test("an hour claimed while a start failure is being written fails too, and its attempt ends"):
+    val queue = queueOf()
+    val theHour = hour("2026120800")
+    // The claim commits only once another statement waits for a lock: the start failure, at the row the claim holds.
+    val untilAnotherStatementWaits =
+      sql"""DO 'BEGIN
+                  WHILE NOT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted) LOOP PERFORM pg_sleep(0.01); END LOOP;
+                END'""".update.run
+    def claimHeldOpen(replay: UUID) =
+      (Claim.from(replay, UUID.randomUUID, mayBeSolo = true) <* untilAnotherStatementWaits).transact(transactor)
+    def untilTheHourIsLocked(replay: UUID): IO[Unit] =
+      sql"SELECT hour FROM replay_hour WHERE replay_id = $replay FOR UPDATE SKIP LOCKED"
+        .query[Hour]
+        .option
+        .transact(transactor)
+        .flatMap(free => (IO.sleep(10.millis) *> untilTheHourIsLocked(replay)).whenA(free.isDefined))
+    for
+      replay <- replayOf(theHour.text)
+      _ <- claimHeldOpen(replay).background.surround:
+        untilTheHourIsLocked(replay) *> queue.startFailed(replay, StartFailure.AdapterNotLoaded)
+      row <- hourRow(replay, theHour)
+      attempts <- attemptRows(replay, theHour)
+    yield
+      assertEquals((row.status, row.failure), ("failed", Some("adapter not loaded")))
+      assertEquals(
+        attempts.map(a => (a.cause, a.failure)),
+        List((Some("hour failed"), Some("adapter not loaded")))
+      )
+
   test("a start failure leaves the hours of other replays alone"):
     val queue = queueOf()
     for
@@ -147,6 +179,27 @@ class AttemptEndSpec extends QueueSuite:
       _ <- queue.startFailed(failing, StartFailure.AdapterApiUnsupported)
       row <- hourRow(other, hour("2026120900"))
     yield assertEquals(row.status, "queued")
+
+  test("an image that may be had later gives the hour back to the queue and uses up an attempt"):
+    val queue = queueOf()
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(queue)
+      _ <- queue.imageUnavailable(claimed.attempt, retryable = true, noSteps)
+      row <- hourRow(claimed.attempt)
+      attempts <- attemptRows(claimed.attempt)
+    yield
+      assertEquals((row.status, row.failure, row.failedAttempts), ("queued", None, 1))
+      assertEquals(attempts.map(a => (a.cause, a.failure)), List((Some("hour failed"), Some("image unavailable"))))
+
+  test("an image that will never be had fails every hour of the replay that has not ended"):
+    val queue = queueOf()
+    for
+      replay <- replayOf("2026120800", "2026120801")
+      claimed <- claimBy(queue)
+      _ <- queue.imageUnavailable(claimed.attempt, retryable = false, noSteps)
+      rows <- List("2026120800", "2026120801").traverse(text => hourRow(replay, hour(text)))
+    yield assertEquals(rows.map(row => (row.status, row.failure)), List.fill(2)(("failed", Some("image unavailable"))))
 
   test("an attempt whose hour was stopped ends as stopped"):
     val queue = queueOf()

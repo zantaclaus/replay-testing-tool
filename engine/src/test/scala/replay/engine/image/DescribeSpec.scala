@@ -7,6 +7,7 @@ import replay.adapter.AdapterApi
 import replay.domain.{CoverageScope, Description, ImageHandler, RuleKind}
 import replay.engine.fixture.Values.approved
 import replay.engine.fixture.{EchoHandler, FixtureJar, ImageFolder}
+import replay.protocol.{AdapterFault, DescribeFailure, Described, DescribedHandler}
 
 import java.nio.file.{Files, Path}
 

@@ -4,14 +4,18 @@ import cats.effect.{IO, Resource}
 import io.circe.parser.decode
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 import replay.domain.Description
+import replay.protocol.{Described, EngineCommand}
 import replay.tool.settings.ReplaySettings
+import replay.tool.supervisor.JvmCommand
 
 import java.lang.ProcessBuilder.Redirect
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 
-/** The short-lived JVM that asks an image's adapter for its description. */
+/** The short-lived JVM that asks an image's adapter for its description: the engine's `describe`, as
+  * [[replay.protocol.EngineCommand]] says it is started.
+  */
 private[coverage] object DescribeJvm:
 
   private val logger = Slf4jLogger.getLogger[IO]
@@ -21,15 +25,24 @@ private[coverage] object DescribeJvm:
     */
   def describe(settings: ReplaySettings)(imageFolder: Path, handler: String): IO[Option[Description]] =
     outputFile.use: output =>
-      exitCode(settings, DescribeCommand.line(settings.engineClassPath, imageFolder, handler, output)).flatMap:
+      exitCode(settings, command(settings, imageFolder, handler, output)).flatMap:
         case Some(0) =>
           IO.blocking(String(Files.readAllBytes(output), UTF_8))
-            .map(decode[Description])
-            .flatMap:
-              case Right(description) => IO.pure(Some(description))
-              case Left(_) => failed("unreadable description")
+            .map(decode[Described](_).toOption.flatMap(_.handlers.map(_.description).find(_.handler == handler)))
+            .flatMap(_.fold(failed("unreadable description"))(description => IO.pure(Some(description))))
         case Some(code) => failed(s"exit code $code")
         case None => failed("deadline")
+
+  /** The adapter's code runs in this JVM too, so it gets the flags of the replay JVM. */
+  private[coverage] def command(
+      settings: ReplaySettings,
+      imageFolder: Path,
+      handler: String,
+      output: Path
+  ): List[String] =
+    List(JvmCommand.java) ++ JvmCommand.safetyFlags ++ JvmCommand.engineClassPath(settings) ++
+      List(EngineCommand.MainClass) ++
+      EngineCommand.describeImage(imageFolder.toString, output.toString, handler)
 
   private val outputFile: Resource[IO, Path] =
     Resource.make(IO.blocking(Files.createTempFile("description", ".json")))(file => IO.blocking(Files.delete(file)))

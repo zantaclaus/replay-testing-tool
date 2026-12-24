@@ -4,7 +4,7 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.domain.Hour
-import replay.tool.replays.StoredWords.given
+import replay.tool.database.StoredWords.given
 
 import java.util.UUID
 

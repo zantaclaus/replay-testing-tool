@@ -38,6 +38,7 @@ class SettingsSpec extends FunSuite:
   test("with only the required variables set, every other setting has its default"):
     val expected = Settings(
       httpPort = 8080,
+      webDir = Path.of("/opt/replay/web"),
       DatabaseSettings(
         url = "jdbc:postgresql://db:5432/replay",
         user = "replay",
@@ -90,6 +91,7 @@ class SettingsSpec extends FunSuite:
   test("every setting can be set from its own variable"):
     val expected = Settings(
       httpPort = 9090,
+      webDir = Path.of("/srv/web"),
       DatabaseSettings(
         url = "jdbc:postgresql://db:5432/replay",
         user = "replay",
@@ -139,6 +141,7 @@ class SettingsSpec extends FunSuite:
 
     val loaded = settings(
       "HTTP_PORT" -> "9090",
+      "WEB_DIR" -> "/srv/web",
       "DATABASE_POOL_SIZE" -> "20",
       "DATABASE_STATEMENT_TIMEOUT" -> "45s",
       "DATABASE_LOCK_TIMEOUT" -> "800ms",
@@ -302,7 +305,7 @@ class SettingsSpec extends FunSuite:
       List("WAREHOUSE_URL must be an address that starts with jdbc:mysql://")
     )
 
-  for variable <- List("REPLAY_ENGINE_CLASS_PATH", "REPLAY_JACOCO_AGENT", "IMAGE_CACHE_DIR") do
+  for variable <- List("WEB_DIR", "REPLAY_ENGINE_CLASS_PATH", "REPLAY_JACOCO_AGENT", "IMAGE_CACHE_DIR") do
     test(s"$variable must be an absolute path"):
       assertEquals(errors(variable -> "relative/folder"), List(s"$variable must be an absolute path"))
 

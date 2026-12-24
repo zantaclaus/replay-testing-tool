@@ -6,6 +6,7 @@ import doobie.implicits.*
 import doobie.postgres.implicits.*
 import fs2.Stream
 import replay.protocol.AttemptId
+import replay.tool.replays.{ImageProblem, Replays}
 
 import java.util.UUID
 
@@ -159,3 +160,14 @@ class ClaimSpec extends QueueSuite:
       solo <- claimBy(queue)
       more <- queue.claim(List(solo))
     yield assertEquals(more, None)
+
+  test("no hour of a stopped replay is claimed, by an instance that holds nothing or by one that holds its hours"):
+    val queue = queueOf()
+    val replays = Replays(transactor, _ => IO.pure(Left(ImageProblem.UnknownImage)), defaultLanes = 4, 1)
+    for
+      replay <- replayOf("2026120800", "2026120801")
+      held <- claimBy(queue)
+      stopped <- replays.stop(replay)
+      byIdle <- queueOf().claim(Nil)
+      byHolder <- queue.claim(List(held))
+    yield assertEquals((stopped, byIdle, byHolder), (Right(()), None, None))

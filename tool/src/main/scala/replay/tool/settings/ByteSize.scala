@@ -5,6 +5,7 @@ opaque type ByteSize = Long
 
 object ByteSize:
 
+  def bytes(count: Long): ByteSize = count
   def megabytes(count: Long): ByteSize = count * 1024 * 1024
   def gigabytes(count: Long): ByteSize = megabytes(count) * 1024
 

@@ -1,10 +1,11 @@
 package replay.tool.queue
 
+import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.protocol.AttemptId
-import replay.tool.queue.Columns.given
+import replay.tool.database.StoredWords.given
 import replay.tool.settings.QueueSettings
 
 import java.util.UUID
@@ -73,20 +74,25 @@ private[queue] object AttemptEnd:
              WHERE h.replay_id = hour_attempt.replay_id AND h.hour = hour_attempt.hour
                AND h.attempt = hour_attempt.number AND h.status = 'stopped')""").update
 
-  /** Fails every hour of the replay that has not ended, whoever holds it, and ends the attempts in flight. */
-  def failReplay(replay: UUID, failure: HourFailureCause): Update0 =
-    sql"""WITH failed AS (
-            UPDATE replay_hour
+  /** Fails every hour of the replay that has not ended, whoever holds it, and ends the attempts in flight.
+    *
+    * Two statements, because an hour may be claimed while the first waits for its row: the first then fails that hour
+    * too, but could not see the attempt the claim wrote. The second statement can.
+    */
+  def failReplay(replay: UUID, failure: HourFailureCause): ConnectionIO[Unit] =
+    val failHours =
+      sql"""UPDATE replay_hour
             SET status = 'failed',
                 failure = ${failure.word},
                 finished_at = now(),
                 failed_attempts = failed_attempts + CASE WHEN status = 'running' THEN 1 ELSE 0 END,
                 holder = NULL,
                 heartbeat_at = NULL
-            WHERE replay_id = $replay AND status IN ('queued', 'running')
-            RETURNING replay_id, hour, attempt
-          )
-          UPDATE hour_attempt a
-          SET ended_at = now(), cause = ${AttemptCause.HourFailed.word}, failure = ${failure.word}
-          FROM failed f
-          WHERE a.replay_id = f.replay_id AND a.hour = f.hour AND a.number = f.attempt AND a.ended_at IS NULL""".update
+            WHERE replay_id = $replay AND status IN ('queued', 'running')"""
+    val endAttempts =
+      sql"""UPDATE hour_attempt a
+            SET ended_at = now(), cause = ${AttemptCause.HourFailed.word}, failure = ${failure.word}
+            FROM replay_hour h
+            WHERE a.replay_id = $replay AND a.ended_at IS NULL
+              AND h.replay_id = a.replay_id AND h.hour = a.hour AND h.attempt = a.number AND h.status = 'failed'"""
+    failHours.update.run *> endAttempts.update.run.void

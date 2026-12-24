@@ -58,6 +58,22 @@ final class HourQueue(transactor: Transactor[IO], instance: UUID, settings: Queu
     val cause = HourFailureCause.ProtocolMismatch
     end(attempt, AttemptEnd.failed(cause), AttemptCause.HourFailed, Some(cause), steps)
 
+  /** The image of the attempt's replay could not be had. When the registry may answer later, the hour goes back to the
+    * queue. When it never will (no such image, or one that cannot be unpacked) every hour of the replay that has not
+    * ended fails.
+    */
+  def imageUnavailable(attempt: AttemptId, retryable: Boolean, steps: AttemptSteps): IO[Unit] =
+    val cause = HourFailureCause.ImageUnavailable
+    if retryable then
+      end(
+        attempt,
+        AttemptEnd.backToQueue(AttemptCause.HourFailed, settings),
+        AttemptCause.HourFailed,
+        Some(cause),
+        steps
+      ).void
+    else AttemptEnd.failReplay(attempt.replay, cause).transact(transactor)
+
   /** The replay JVM died, hung or could not be read. The hour is tried again, alone. */
   def jvmLost(attempt: AttemptId, steps: AttemptSteps): IO[Boolean] =
     end(attempt, AttemptEnd.backToQueue(AttemptCause.JvmLost, settings), AttemptCause.JvmLost, None, steps)
@@ -76,7 +92,7 @@ final class HourQueue(transactor: Transactor[IO], instance: UUID, settings: Queu
     * and none is tried again.
     */
   def startFailed(replay: UUID, failure: StartFailure): IO[Unit] =
-    AttemptEnd.failReplay(replay, HourFailureCause.Start(failure)).run.transact(transactor).void
+    AttemptEnd.failReplay(replay, HourFailureCause.Start(failure)).transact(transactor)
 
   private def end(
       attempt: AttemptId,

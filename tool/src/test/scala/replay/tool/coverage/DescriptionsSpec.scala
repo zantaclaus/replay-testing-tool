@@ -92,6 +92,15 @@ class DescriptionsSpec extends PostgresSuite:
           assertEquals(List(first, second), List.fill(2)(Left(ReportWarning.DescribeFailed)))
           assertEquals(runs.size, 2)
 
+  test("a describe JVM that describes another handler than the one asked for is 'describe failed'"):
+    FakeEngine
+      .imageDescribedAs(description)
+      .use: folder =>
+        for
+          pin <- CoverageFixtures.newPin
+          described <- descriptions(folder).of(pin, "refund-order")
+        yield assertEquals(described, Left(ReportWarning.DescribeFailed))
+
   test("a describe JVM that writes something else than a description is 'describe failed'"):
     FakeEngine
       .imageDescribedAs("""{"handler": 7}""")

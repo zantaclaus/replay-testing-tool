@@ -7,7 +7,7 @@ import doobie.postgres.implicits.*
 import io.circe.syntax.*
 import replay.domain.Hour
 import replay.protocol.AttemptId
-import replay.tool.queue.Columns.given
+import replay.tool.database.StoredWords.given
 
 import java.util.UUID
 
@@ -71,7 +71,7 @@ private[queue] object HourSave:
     val (coverage, coverageFailure) = result.coverage match
       case HourCoverage.Recorded(data) => (Some(data), None)
       case HourCoverage.Off => (None, None)
-      case HourCoverage.NotRecorded(failure) => (None, Some(failure.word))
+      case HourCoverage.NotRecorded(warning) => (None, Some(warning.word))
     sql"""UPDATE replay_hour
           SET status = 'finished',
               finished_at = now(),

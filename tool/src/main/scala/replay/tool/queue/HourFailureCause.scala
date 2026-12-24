@@ -12,6 +12,9 @@ enum HourFailureCause(val word: String):
   /** The replay JVM of this image speaks another protocol version than the tool. */
   case ProtocolMismatch extends HourFailureCause("protocol mismatch")
 
+  /** The image of the replay could not be had from the registry. */
+  case ImageUnavailable extends HourFailureCause("image unavailable")
+
   /** Every attempt the hour may have ended in a failure that could be retried. */
   case AttemptsExhausted extends HourFailureCause("attempts exhausted")
 
@@ -19,6 +22,6 @@ object HourFailureCause:
 
   val all: List[HourFailureCause] =
     HourFailure.values.toList.map(Engine(_)) ++ StartFailure.values.toList.map(Start(_)) ++
-      List(ProtocolMismatch, AttemptsExhausted)
+      List(ProtocolMismatch, ImageUnavailable, AttemptsExhausted)
 
   given Codec[HourFailureCause] = FixedWord.codec(all.toArray)(_.word)

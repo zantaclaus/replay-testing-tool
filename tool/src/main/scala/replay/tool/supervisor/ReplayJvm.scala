@@ -1,7 +1,6 @@
 package replay.tool.supervisor
 
 import cats.effect.{IO, Resource}
-import replay.domain.CoverageScope
 import replay.protocol.AttemptId
 import replay.tool.settings.{BucketSettings, ReplaySettings}
 import replay.tool.supervisor.HourOutcome.{JvmEnded, JvmLost}
@@ -35,8 +34,12 @@ object ReplayJvm:
     * and is killed if it has not exited within the stop deadline.
     */
   def start(replay: BoundReplay, settings: ReplaySettings, bucket: BucketSettings): Resource[IO, ReplayJvm] =
-    orWithoutAgent(replay.coverage): coverage =>
-      launch(JvmCommand.of(replay.copy(coverage = coverage), settings, _), JvmCommand.environment(bucket), settings)
+    orWithoutAgent(replay.agentOption): agentOption =>
+      launch(
+        JvmCommand.of(replay.copy(agentOption = agentOption), settings, _),
+        JvmCommand.environment(bucket),
+        settings
+      )
 
   /** @param command
     *   the command line of a JVM that connects to the socket at the path given
@@ -65,13 +68,13 @@ object ReplayJvm:
     yield ReplayJvm(client.startHour, client.cancel, client.ended, agentDropped = false)
 
   /** A JVM that dies before `Ready` with the agent on is started once more without it. */
-  private[supervisor] def orWithoutAgent(coverage: Option[CoverageScope])(
-      launch: Option[CoverageScope] => Resource[IO, ReplayJvm]
+  private[supervisor] def orWithoutAgent(agentOption: Option[String])(
+      launch: Option[String] => Resource[IO, ReplayJvm]
   ): Resource[IO, ReplayJvm] =
-    coverage.fold(launch(None)): scope =>
+    agentOption.fold(launch(None)): option =>
       Resource
         .makeFull[IO, (ReplayJvm, IO[Unit])](poll =>
-          poll(launch(Some(scope)).allocated).flatMap: (jvm, release) =>
+          poll(launch(Some(option)).allocated).flatMap: (jvm, release) =>
             jvm.ended.flatMap:
               case Some(JvmLost(JvmLoss.Exited | JvmLoss.SocketClosed)) =>
                 release *> poll(launch(None).allocated)

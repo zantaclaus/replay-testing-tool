@@ -4,14 +4,15 @@ import cats.effect.{IO, Resource}
 import fs2.io.file.Files as TemporaryFiles
 import io.circe.syntax.*
 import replay.domain.Description
+import replay.protocol.{Described, DescribedHandler, EngineCommand}
 
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 
 /** Stands in for the engine's `describe`: a main class of the engine's name, in a jar, started as the real one is.
   *
-  * It notes its process id in the image folder, then answers with whatever the image folder holds as the description.
-  * The handler `hangs` never ends and the handler `crashes` exits with an error.
+  * It notes its process id in the image folder, then answers with whatever the image folder holds as the answer. The
+  * handler `hangs` never ends and the handler `crashes` exits with an error.
   */
 object FakeEngine:
 
@@ -22,10 +23,11 @@ object FakeEngine:
        |
        |public final class Main {
        |  public static void main(String[] arguments) throws Exception {
-       |    if (!arguments[0].equals("${DescribeCommand.describe}")) System.exit(64);
-       |    Path imageFolder = Path.of(arguments[1]);
-       |    String handler = arguments[2];
+       |    if (!arguments[0].equals("${EngineCommand.Describe}") || !arguments[1].equals("${EngineCommand.Image}"))
+       |      System.exit(64);
+       |    Path imageFolder = Path.of(arguments[2]);
        |    Path output = Path.of(arguments[3]);
+       |    String handler = arguments[4];
        |    Files.writeString(imageFolder.resolve("describe-runs"), ProcessHandle.current().pid() + "\\n",
        |        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
        |    if (handler.equals("hangs")) Thread.sleep(Long.MAX_VALUE);
@@ -53,7 +55,9 @@ object FakeEngine:
       .map(_.toNioPath)
       .evalTap(folder => IO.blocking(Files.writeString(folder.resolve("description.json"), answer)))
 
-  def imageDescribedAs(description: Description): Resource[IO, Path] = imageDescribedAs(description.asJson.noSpaces)
+  def imageDescribedAs(description: Description): Resource[IO, Path] =
+    val handler = DescribedHandler(adapter = "com.example.Replay", description)
+    imageDescribedAs(Described(adapterApi = 1, List(handler), failures = Nil).asJson.noSpaces)
 
   /** The process ids of the `describe` JVMs that ran on the image folder, in order. */
   def runs(imageFolder: Path): IO[List[Long]] = IO.blocking:

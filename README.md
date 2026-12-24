@@ -1,0 +1,179 @@
+# Replay Tool
+
+The Replay Tool proves that a rewritten task handler behaves like the one in production. It replays recorded runs
+through the new code, answers the new code's calls from the recording, compares what the new code produced with what
+production produced, and reports which runs match, which do not and why, and how much of the new code the replay ran.
+
+This repository holds the tool, a sample handler in two versions, a generator of mock recorded runs, and a playground
+that runs all of it on a laptop with `docker compose`. Nothing reaches outside the laptop at run time.
+
+- What it must do: [docs/requirement.md](docs/requirement.md)
+- How it is built and why: [docs/architecture.md](docs/architecture.md)
+- The handler contract, and how to add a handler: [docs/adapter.md](docs/adapter.md)
+- The HTTP API: [docs/api.md](docs/api.md)
+- Every setting: [docs/settings.md](docs/settings.md)
+- Measurements, and what was left out: [docs/measurements.md](docs/measurements.md)
+
+## From clone to a finished replay
+
+You need:
+
+- Docker with Compose: [colima](https://github.com/abiosoft/colima) (`colima start --cpu 8 --memory 12`) or Docker
+  Desktop, with at least 8 GB for the containers
+- JDK 21 and [sbt](https://www.scala-sbt.org), to build the sample images and the mock data on the host
+- Node 22.12 or newer, for the web checks and the end-to-end tests only
+- `make` and `bash`
+
+```
+git clone <this repository> replay-tool
+cd replay-tool
+make demo
+```
+
+`make demo` runs three steps, each also a target of its own:
+
+| Step | Does | Takes |
+|---|---|---|
+| `make up` | builds the tool's image and starts the playground, then waits until every service is healthy | a few minutes the first time, seconds after that |
+| `make images` | pushes the sample handler as `PR-1` (v1, what production ran), `PR-2` (v2, the rewrite) and `PR-3` (v2 with its rounding rule approved) | seconds, after sbt has compiled the build once |
+| `make data` | loads 3 days of mock recorded runs, 2026-12-01 to 2026-12-03, about 340,000 runs, into the bucket and the warehouse | half a minute |
+
+Then, in the browser:
+
+1. Open <http://localhost:8081/replays/new>.
+2. Pick the image `PR-2` and the handler `allocate-order`.
+3. Pick the hours 2026-12-01 09:00 to 2026-12-01 11:00 and start the replay.
+4. The replay's page shows live progress, and its report when it is done: the renamed field as an Expected mismatch,
+   and the rounding change, the new call and the bug as Mismatch groups.
+
+Replay `PR-1` over the hours 00:00 to 02:00 of the same day to see a replay where every run is a Match.
+<http://localhost:8082> is the second instance; both serve the same replays.
+
+`make down` stops the playground and keeps its data. `make reset` stops it and deletes the data.
+
+`make up` stops at once, naming the port, when another program holds one of the host ports 8081, 8082, 9000, 9001,
+5050 or 3306. Each has a variable that names another port, read by `docker-compose.yml` and the scripts alike:
+`TOOL_1_PORT`, `TOOL_2_PORT`, `MINIO_PORT`, `MINIO_CONSOLE_PORT`, `REGISTRY_PORT`, `MYSQL_PORT`.
+
+## The playground
+
+| Service | Stands in for | From the host | Notes |
+|---|---|---|---|
+| `tool-1`, `tool-2` | the production pods | <http://localhost:8081>, <http://localhost:8082> | one image, one database, an image cache each |
+| `postgres` | the tool's database | `docker compose exec postgres psql -U replay replay` | the only queue and the only store of results |
+| `minio` | the S3 bucket of recorded runs | `localhost:9000`, console <http://localhost:9001> | bucket `recordings`; the tool's user can only read it |
+| `minio-init` | | | creates the bucket and its two users, then exits |
+| `registry` | the image registry | <http://localhost:5050> | `registry:5000` inside the network; port 5000 on a Mac belongs to AirPlay |
+| `mysql` | the warehouse | `localhost:3306` | database `warehouse`; only the speed test reads it, as a user with `SELECT` and nothing else |
+
+The mock data loader has users of its own, `mock-data-loader` in the bucket and in the warehouse, which may write.
+The tool never gets them. All credentials are playground values and are written out in `docker-compose.yml` and
+`compose/`.
+
+The playground starts each instance with `SIGN_OFF_MIN_FULL_DAYS=0`, so a replay of a few hours can be ready to sign
+off. Every other setting keeps its default.
+
+### Mock data
+
+```
+scripts/load-mock-data.sh                                        # what make data runs
+scripts/load-mock-data.sh --peak 50000                           # the volume profile: 50,000 runs in a busy hour
+scripts/load-mock-data.sh --from 2026120100 --to 2026120102      # a few hours only
+```
+
+The data is a function of the seed (42), the hour and the peak. Loading an hour again replaces it. The loader writes
+`.playground/planted.json`: what it planted in each hour and what each replay will report for it, which is what the
+end-to-end tests assert against. [mock-data/README.md](mock-data/README.md) describes the hours and that file.
+
+## Tests
+
+```
+make test
+```
+
+runs, in this order, and stops at the first failure:
+
+1. the format check and every Scala test (`sbt scalafmtCheckAll scalafmtSbtCheck test`). The integration tests start
+   Postgres, MySQL, MinIO and a registry through Testcontainers, so Docker must be running
+2. the web checks: lint, type check, unit tests, build
+3. the end-to-end tests in `e2e/`: lint, type check, then Playwright against a stack of their own
+
+The end-to-end tests never touch the playground. They start the same `docker-compose.yml` from nothing as project
+`replay-e2e`, on host ports of their own (18081, 18082, 19000, 19001, 15050, 13306; `E2E_TOOL_1_PORT` and so on name
+others), push the sample images, load fourteen hours of seed 42 and twelve busy hours, and remove the stack when
+they end. A port held by another program stops them before anything is built. What the last run left is in
+`e2e/.stack/`: the planted files, every API answer, and the containers' logs.
+
+A missing Docker fails the command; nothing is skipped silently. It ends by naming the volume tests, which it does
+not run:
+
+| Command | Runs |
+|---|---|
+| `make test-volume-finalize` | the report of a 7-day replay in which nearly every run is a Mismatch: 1.68 million stored non-Match runs, under the default statement timeout and a 512 MB heap |
+| `make test-volume-replay` | a 3-day replay at 50,000 runs in a busy hour, about 1.7 million runs and half a gigabyte in the bucket, then three more of it while the memory of the tool's processes is read |
+| `make bench` | the busiest hour, 49,658 runs, replayed with 1, 2, 4 and 8 lanes with coverage on and with 8 lanes without; writes the table in [docs/measurements.md](docs/measurements.md) |
+
+The volume replay and the bench start the same stack of their own with their own hours, so they cannot run while
+`make test` does.
+
+To run one Scala module or one suite:
+
+```
+sbt tool/test
+sbt "tool/testOnly replay.tool.queue.*"
+npm --prefix web test
+```
+
+## Add a handler
+
+A handler is connected by one adapter class next to it, registered in
+`META-INF/services/replay.adapter.ReplayAdapter`, plus its rules. The guide is "Add a handler" in
+[docs/adapter.md](docs/adapter.md); `sample-handler-v1` is a handler that followed it.
+
+A handler repository needs two things from this one:
+
+- **The contract jar**, `io.replay:replay-adapter-api`, to compile the adapter against. `sbt adapter-api/publishLocal` puts
+  it in the local Ivy repository. Publishing it to a shared repository needs a `publishTo`, which this build does not
+  set.
+- **The image-build command**, which its CI job runs after the jars are built. As a container:
+
+  ```
+  docker build --target image-build -t replay-image-build .
+
+  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" replay-image-build \
+    --commit "$(git rev-parse HEAD)" --pull-request "$PR_NUMBER" \
+    --class-path "$RUNTIME_CLASS_PATH" --test-jar target/orders-tests.jar --source-root src/main/scala \
+    --registry https://registry.example.com --repository replay/orders
+  ```
+
+  The checkout is mounted at the container's working directory, so every path is given relative to the repository
+  root and every jar must lie under it. Without Docker, `sbt stage` lays the same jars out in
+  `target/stage/image-build/`, and the command is `java -cp 'target/stage/image-build/*' replay.imagebuild.Main`.
+
+The tool then replays the handler from the registry and repository named by its `REGISTRY_URL` and
+`REGISTRY_REPOSITORY`.
+
+## Layout
+
+| Path | Holds |
+|---|---|
+| `adapter-api/` | the handler contract. Java 17, no dependencies |
+| `domain/` | the shared vocabulary: hour, verdict, reason, difference, rule pattern, group |
+| `protocol/` | the frames between the tool and the replay JVM |
+| `recording/` | reading the export: hour folders, the Parquet schema, row groups in ranges from S3 |
+| `engine/` | the code that runs inside the replay JVM |
+| `image-build/` | the CLI that builds a replay image and pushes it |
+| `tool/` | the service: API, queue, replay JVM supervisor, images, coverage, report, speed test |
+| `web/` | the pages (React, TypeScript) |
+| `e2e/` | end-to-end tests against the playground (Playwright) |
+| `sample-handler-v1/`, `-v2/`, `-v2-approved/` | the handler under test with its adapter; stands in for another repository |
+| `mock-data/` | the generator of mock recorded runs |
+| `contract/` | one sample per API body, checked by the Scala codecs and by the pages |
+| `design/` | the design the pages follow |
+| `Dockerfile` | the tool's image, and the image-build command's |
+| `docker-compose.yml`, `compose/` | the playground, and what its services start with |
+| `scripts/` | what the `make` targets run |
+| `docs/` | requirement, architecture, adapter, API, settings, measurements |
+
+`sbt stage` lays out what the images copy: `target/stage/tool/`, `target/stage/engine/`,
+`target/stage/image-build/` and `target/stage/jacocoagent.jar`.

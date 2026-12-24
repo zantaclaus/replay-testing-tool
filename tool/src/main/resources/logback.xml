@@ -1,0 +1,12 @@
+<configuration>
+  <!-- One line per event. Of an exception only the classes are written, never a message (replay.tool.ThrownClasses). -->
+  <conversionRule conversionWord="thrown" class="replay.tool.ThrownClasses"/>
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSS'Z', UTC} %-5level %logger{30} %replace(%msg){'[\r\n]+', ' '}%thrown%n</pattern>
+    </encoder>
+  </appender>
+  <root level="INFO">
+    <appender-ref ref="STDOUT"/>
+  </root>
+</configuration>

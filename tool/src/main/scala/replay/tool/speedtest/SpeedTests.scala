@@ -44,6 +44,10 @@ final class SpeedTests private (
   private def run(id: UUID, request: StartSpeedTest): IO[Unit] =
     renewing(id).background
       .surround(read(request.source, request.hour))
+      .handleErrorWith: thrown =>
+        logger
+          .error(s"speed test $id broke down: ${thrown.getClass.getName}")
+          .as(Measurement(Nil, Left(SpeedTestFailure.InternalError)))
       .flatMap(measured => SpeedTestTable.finish(id, measured).transact(transactor).void)
       .handleErrorWith: thrown =>
         logger.error(s"speed test $id ended without a result: ${thrown.getClass.getName}")

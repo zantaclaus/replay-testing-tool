@@ -3,7 +3,7 @@ package replay.tool.supervisor
 import cats.effect.{IO, Resource}
 import cats.syntax.all.*
 import munit.CatsEffectSuite
-import replay.domain.{CoverageScope, Hour}
+import replay.domain.Hour
 import replay.protocol.{AttemptId, HourFailure, StartFailure}
 import replay.tool.settings.{ByteSize, ReplaySettings}
 import replay.tool.supervisor.FakeScript.*
@@ -160,9 +160,7 @@ class ReplayJvmSpec extends CatsEffectSuite:
     withEngine(Oversize): jvm =>
       outcomeOf(jvm, attempt(nine)).assertEquals(JvmLost(JvmLoss.UnreadableFrame))
 
-  test(
-    "a JVM that goes silent is lost once an hour's progress has stood still for its time limit and the read deadline"
-  ):
+  test("a JVM that goes silent is lost once no hour has moved for the run time limit and the read deadline"):
     withEngine(GoesSilent): jvm =>
       start(jvm, attempt(nine), runTimeLimit = 300.millis)
         .flatMap(_.outcome)
@@ -170,6 +168,27 @@ class ReplayJvmSpec extends CatsEffectSuite:
         .map: (took, outcome) =>
           assertEquals(outcome, JvmLost(JvmLoss.Stalled))
           assert(took >= 800.millis, took)
+
+  test("an hour that stands still while another hour of its JVM moves is not lost"):
+    withEngine(MovesSecondHour): jvm =>
+      for
+        waiting <- start(jvm, attempt(nine), runTimeLimit = 300.millis)
+        moving <- start(jvm, attempt(ten), runTimeLimit = 300.millis)
+        outcomes <- (waiting.outcome.timed, moving.outcome).tupled
+      yield
+        val ((stoodStill, waited), moved) = outcomes
+        assert(stoodStill >= 1600.millis, stoodStill)
+        assertEquals((replayed(waited).counts, replayed(moved).counts), (FakeEngine.counts, FakeEngine.counts))
+
+  test("a cancel whose caller gives up still frees the slot or ends the JVM"):
+    withEngine(IgnoresCancel): jvm =>
+      for
+        held <- start(jvm, attempt(nine))
+        other <- start(jvm, attempt(ten))
+        _ <- jvm.cancel(attempt(nine)).timeoutTo(100.millis, IO.unit)
+        _ <- held.outcome.assertEquals(Cancelled)
+        _ <- other.outcome.assertEquals(JvmLost(JvmLoss.CancelNotAcknowledged))
+      yield ()
 
   test("a JVM that dies in the middle of an hour is lost"):
     withEngine(Dies): jvm =>
@@ -273,11 +292,11 @@ class ReplayJvmSpec extends CatsEffectSuite:
       .timeout(30.seconds)
       .map(outcome => assert(died(outcome), outcome))
 
-  private val scope = CoverageScope(includes = List("com.example.allocation.*"), excludes = Nil)
+  private val agentOption = "includes=com.example.allocation.*,excludes=,output=none"
 
   test("a JVM that dies before Ready with the agent on is started once more without it"):
-    val started = ReplayJvm.orWithoutAgent(Some(scope)): coverage =>
-      engine(if coverage.isDefined then DiesBeforeReady else Happy)
+    val started = ReplayJvm.orWithoutAgent(Some(agentOption)): agentOption =>
+      engine(if agentOption.isDefined then DiesBeforeReady else Happy)
 
     inTimeAndLeavingNoChild(started): jvm =>
       outcomeOf(jvm, attempt(nine)).map: outcome =>
@@ -285,7 +304,7 @@ class ReplayJvmSpec extends CatsEffectSuite:
         assertEquals(replayed(outcome).counts, FakeEngine.counts)
 
   test("a JVM that starts with the agent on keeps it"):
-    inTimeAndLeavingNoChild(ReplayJvm.orWithoutAgent(Some(scope))(_ => engine(Happy))): jvm =>
+    inTimeAndLeavingNoChild(ReplayJvm.orWithoutAgent(Some(agentOption))(_ => engine(Happy))): jvm =>
       jvm.ended.map(ended => assertEquals((jvm.agentDropped, ended), (false, None)))
 
   test("a JVM that dies before Ready without the agent is not started again"):
@@ -301,7 +320,7 @@ class ReplayJvmSpec extends CatsEffectSuite:
     IO.ref(0)
       .flatMap: starts =>
         val started =
-          ReplayJvm.orWithoutAgent(Some(scope))(_ => Resource.eval(starts.update(_ + 1)) *> engine(StartFails))
+          ReplayJvm.orWithoutAgent(Some(agentOption))(_ => Resource.eval(starts.update(_ + 1)) *> engine(StartFails))
         inTimeAndLeavingNoChild(started): jvm =>
           (jvm.ended, starts.get).mapN: (ended, starts) =>
             assertEquals((ended, starts), (Some(StartFailed(StartFailure.AdapterNotLoaded)), 1))

@@ -51,6 +51,12 @@ class RegistryFailuresSpec extends CatsEffectSuite:
           assertEquals(one, unreachable)
           assertEquals(pull, unreachable)
 
+  test("a registry nothing listens at fails a ping"):
+    val closedPort = Using.resource(new ServerSocket(0))(_.getLocalPort)
+    val settings = RegistrySettings(URI.create(s"http://127.0.0.1:$closedPort"), "replay/handler", 2.seconds)
+
+    Registry.client(settings).use(Registry(_, settings).ping.attempt).map(answer => assert(answer.isLeft, answer))
+
   test("a registry that does not answer in time is unreachable"):
     val registry = Registry(Client.fromHttpApp(org.http4s.HttpApp[IO](_ => IO.never)), FakeRegistry.settings)
 

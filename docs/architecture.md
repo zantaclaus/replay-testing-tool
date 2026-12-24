@@ -41,7 +41,7 @@ sbt multi-project, Scala 3 LTS, JDK 21.
 |---|---|---|---|
 | `adapter-api` | `replay.adapter` | The handler contract. Java 17, no dependencies, published for handler repositories | |
 | `domain` | `replay.domain` | The shared vocabulary: Hour, Verdict, Reason, Difference, RulePattern, Group, NonMatchRun | circe |
-| `protocol` | `replay.protocol` | Frames between tool and replay JVM, their codec, the version | domain |
+| `protocol` | `replay.protocol` | Frames between tool and replay JVM, their codec, the version; the engine's command line and environment (`EngineCommand`) and what `describe` writes, so the tool and the engine cannot drift | domain |
 | `recording` | `replay.recording` | Reading the export: hour folders, Parquet schema, row groups in ranges from S3. Read-only | domain, parquet, AWS S3 |
 | `engine` | `replay.engine` | Main class of the replay JVM and of `describe` | adapter-api, protocol, recording |
 | `image-build` | `replay.imagebuild` | CLI for CI: describes the adapters, builds the three layers, pushes to a registry | engine |
@@ -59,14 +59,15 @@ implementation.
 | `settings` | Environment to a validated `Settings` |
 | `api` | Routes, request validation, JSON, static pages |
 | `replays` | Starting, listing, reading and stopping replays |
-| `queue` | Claiming hours, leases, attempts, the reaper, saving an hour |
+| `queue` | Claiming hours, leases, attempts, the reaper, saving an hour, the instance registry |
 | `supervisor` | The replay JVM process and the protocol client |
 | `worker` | The loop that ties queue, images and supervisor together |
 | `images` | Registry client, references and pins, pull, disk cache |
 | `coverage` | Description cache, merge, analysis, source text |
 | `report` | Finalize: totals, groups, rules, hours, sign-off |
 | `speedtest` | The speed test |
-| `health` | Health checks, readiness, the instance registry |
+| `health` | Health checks and readiness |
+| `database` | Migrations, the connection pool, how hours and fixed words are stored |
 
 **Stack and why.** `tool` uses cats-effect 3, http4s (ember), doobie, fs2, circe, Flyway. The service is leases,
 heartbeats, deadlines, cancellation and a child process whose every failure must end waiting hours; structured
@@ -237,9 +238,14 @@ Frames for an attempt the supervisor no longer tracks are dropped.
 
 One `Resource`: frame reader, frame writer, stall watchdog and process exit are raced. Whichever ends first fails
 every attempt in flight as `jvm lost`, and the finalizer kills the process (which unblocks the reads) and then closes
-the socket. The stall watchdog fails an attempt when its `Progress` has not advanced within the run time limit plus a
-read deadline. Every wait has a deadline: `Ready`, `HourCancelled`, process exit after `Shutdown` (then
-`destroyForcibly`).
+the socket. The stall watchdog is for the JVM as a whole: the JVM is lost when no attempt in flight has advanced (any
+change of its `Progress`) within the run time limit plus a read deadline. One attempt alone may stand still for longer,
+because readers hand over in start order and a later hour waits for an earlier one. Every wait has a deadline: `Ready`,
+`HourCancelled` (also when the caller of the cancel gave up), process exit after `Shutdown` (then `destroyForcibly`).
+
+The command line and the environment of the replay JVM are `replay.protocol.EngineCommand`, which the engine's `Main`
+reads them by: `replay <socket> <image folder> <handler> <lanes>`, and the bucket in ten `BUCKET_*` variables with
+its timeouts in whole milliseconds.
 
 ## 7. Queue, leases, finalize
 
@@ -258,10 +264,13 @@ heartbeat (`now()`) and a new attempt number, and inserts the `hour_attempt` row
 `REPLAY_HOURS_IN_FLIGHT` (default 2) hours; it claims the next when the unread remainder of those it holds falls
 under one row group, so two instances share a replay's hours.
 
-**Heartbeat.** One statement per instance on its own connection, outside the pool, every lease / 3:
-it renews every hour held by this instance whose replay is still `running`, writes `runs_done`/`runs_total`, and
-returns the rows renewed. An hour the instance holds in memory that is not returned has lost its lease or was
-stopped: it is cancelled in the JVM at once.
+**Heartbeat.** One statement per instance on its own connection, outside the pool, every `QUEUE_HEARTBEAT`
+(at most lease / 3). It writes the instance's row in `instance` (the heartbeat is the only writer of that table; health
+only reads it), renews each attempt the instance names whose hour it still holds in a replay that is still `running`,
+writes `runs_done`/`runs_total`, and returns the attempts renewed. An hour the database says the instance holds and
+the instance does not name (a claim whose answer was lost) is left to expire. An attempt that is named and not
+returned has lost its lease or was stopped: it is cancelled in the JVM at once. The instance removes its row when it
+shuts down.
 
 **Attempts.** Each attempt ends with a cause: `saved`, `hour failed`, `jvm lost`, `lease lost`, `released`, `stopped`.
 Only `hour failed`, `jvm lost` and `lease lost` count towards `REPLAY_HOUR_ATTEMPTS` (default 3). On SIGTERM an
@@ -270,7 +279,26 @@ instance cancels its hours and returns them to `queued` as `released`, so a roll
 attempts. A hard cap of 10 claims per hour ends anything that would loop.
 
 **Reaper.** Each poll: an hour with an expired lease returns to `queued`, or becomes `failed` (`attempts exhausted`)
-at the limit. A replay whose hours have all ended becomes claimable for finalize.
+at the limit, and the row of an instance that stopped renewing is removed. A replay whose hours have all ended becomes
+claimable for finalize.
+
+**Worker.** One loop per instance (`replay.tool.worker`), a pure decision (`NextStep`) and a thin shell:
+
+- Holding nothing, it claims the oldest replay's next hour and binds to that replay: the image out of the cache, held
+  for as long as the JVM runs on it; the description (always, so the report has its rules); the agent option when
+  coverage is on; the replay JVM. An image that cannot be had ends the hour as `image unavailable`: back to the queue
+  when the registry may answer later (unreachable, 5xx, a layer this instance could not unpack), and every remaining
+  hour of the replay `failed` when it never will (no such image, not a replay image, digest mismatch, unsafe entry).
+- It claims the next hour of its replay while it holds fewer than `REPLAY_HOURS_IN_FLIGHT`, none of them solo, and
+  less than one row group (25,000 runs) of what it holds is unread, by the `Progress` totals.
+- Each attempt ends in the queue the way it ended in the JVM: saved, `hour failed` with the engine's word, `jvm lost`
+  (the JVM is stopped once its hours have ended, and a new one is started for the next claim), or, for a JVM that
+  cannot replay the replay at all, every remaining hour fails: at once for `StartFailed`, hour by hour in the same
+  ended JVM for a protocol mismatch. No second JVM is started for either.
+- When the queue has no hour for it, it stops its JVM and lets the image go.
+- The reaper and "finalize one replay" run on every poll, on every instance.
+- On SIGTERM: stop claiming, cancel the hours in the JVM, release them, stop the JVM, remove the instance row, then
+  close the server and the pools. An hour whose JVM had already answered is still saved.
 
 **Saving an hour** is one transaction. Its first statement locks the hour row `WHERE holder = me AND attempt = n AND
 status = 'running'`; no row means nothing is written. Then groups, non-Match runs (plain batched inserts keyed by
@@ -279,6 +307,7 @@ exactly once whatever happened to leases.
 
 **Finalize** is claimed like an hour: a replay with no queued or running hour and no report, with a lease and at most
 3 attempts; after that the replay ends `failed` with the word `finalize failed`, and the per-hour counts stay visible.
+A replay that was stopped stays `stopped` and carries the same word.
 Status changes are `UPDATE … WHERE status = :from`; a write that changes no row has lost and is dropped. The replay
 ends `done` when at least one hour finished, `failed` when none did.
 
@@ -288,7 +317,8 @@ A stopped replay still gets a report of the hours that finished. Stop after all 
 
 **Report memory.** Totals and group counts are sums over `replay_hour` and `hour_group`, exact for every run. The
 stored non-Match runs are read one hour at a time, only to fill each group's first N examples and one example
-difference list, and reading stops when every group is full.
+difference list, and reading stops when every group is full. A report holds at most 200 groups; the rest count into
+one group with detail `other`.
 
 **Rolling deploy.** Migrations are additive within a release: new columns are nullable or defaulted; no rename, drop
 or type change. Every statement names its columns. Flyway ignores future migrations, so an older instance can restart
@@ -301,19 +331,26 @@ Tables: `replay`, `replay_hour`, `hour_attempt`, `hour_group`, `non_match_run`, 
 ## 8. Coverage
 
 - **Description.** The tool runs the engine's `describe` in a short-lived JVM under a hard deadline, once per image
-  digest and handler, and caches the description in Postgres. Scope entries must match `[A-Za-z0-9_.$*?]+` and the
+  digest and handler, and caches the description in Postgres. That JVM runs the adapter's code, so it has the
+  data-safety flags of the replay JVM (section 15). Scope entries must match `[A-Za-z0-9_.$*?]+` and the
   scope must not be empty; otherwise the replay runs without the agent and the report carries one warning.
 - **Agent.** `includes` from the scope; `excludes` `*Spec:*Spec$*:*Test:*Test$*` and the adapter class with its
-  nested classes; `output=none`. If the JVM dies before `Ready` with the agent on, it is started once more without it
-  and the report carries the warning.
+  nested classes; `output=none`. The fixed excludes are defined once, in `CoverageScope.measuredFor`, for the engine's
+  `describe`, the agent and the analysis. If the JVM dies before `Ready` with the agent on, it is started once more
+  without it and the report carries the warning.
+- **An hour without data.** A finished hour of a replay with coverage on that recorded no data is saved with the
+  report warning that says why (`replay_hour.coverage_failure`): `coverage scope unusable`, `describe failed`,
+  `coverage agent failed`, or `not every hour finished with coverage data` when the agent ran and gave nothing.
 - **Exact per replay.** At the end of each hour the engine reads the agent's execution data **without reset**. Data
   accumulates per JVM and a JVM is bound to one replay, so the union of all hours from all instances is what the
   replay ran. Per-hour data is an approximation and is never shown as exact.
 - **Measured** only when every hour of the replay finished and recorded data. Otherwise "not measured" with one
   warning.
 - **Analysis** at finalize: the instance gets the image through the cache like any other user, merges the hours' data
-  and analyses the scope's classes from the non-test jars with the same excludes. Lines per file, and gaps as missed
-  line ranges.
+  and analyses the scope's classes from the non-test jars with the same excludes. Lines per file, and gaps as ranges
+  of lines next to each other that did not fully run, which is what the source view marks, line by line. The sign-off
+  measures stretches instead: gaps with no covered line between them are one stretch, from its first line to its
+  last, so blank lines, comments and braces do not cut a long untested method into short gaps.
 - **Source text.** The manifest lists source roots. A measured file is `<root>/<package path>/<file name>`, first root
   in manifest order. Skipped and counted by fixed reason: `not under sources`, `not utf-8`, `over 512 KB`,
   `line over 4096`, `looks like a credential` (PEM header, AWS key id, `password|secret|token|api key` assignments).
@@ -331,7 +368,7 @@ Checks, each named in the report with the threshold used:
 | Error share at most | `SIGN_OFF_MAX_ERROR_SHARE` | 0.01 |
 | Full days replayed at least (all 24 hours of one Asia/Bangkok date finished) | `SIGN_OFF_MIN_FULL_DAYS` | 3 |
 | Coverage measured | | |
-| No coverage gap longer than (lines) | `SIGN_OFF_MAX_GAP_LINES` | 20 |
+| No stretch of lines that did not fully run longer than (lines; section 8) | `SIGN_OFF_MAX_GAP_LINES` | 20 |
 
 The playground sets `SIGN_OFF_MIN_FULL_DAYS=0` so the 3-hour end-to-end replay can be ready to sign off.
 
@@ -360,6 +397,7 @@ The playground sets `SIGN_OFF_MIN_FULL_DAYS=0` so the 3-hour end-to-end replay c
   files, each downloaded whole and decoded in memory. A file larger than the budget fails the test with
   `file larger than memory budget (SPEED_TEST_MEMORY_BUDGET)`. Steps timed: list, download, decode.
 - The row carries holder and heartbeat; a `running` test whose holder is gone reads as `failed: instance lost`.
+  A read that breaks down in a way that has no word of its own ends the test as `failed: internal error`.
 - This is the one place recorded bytes enter the tool's process. They are counted and dropped.
 
 ## 12. API
@@ -374,6 +412,12 @@ is generated from the same samples the Scala codecs and the zod schemas are test
   position (older replays with unfinished hours), and the report when it exists.
 - `GET /replays/{id}/timings`: per hour and attempt: claim (queued to claimed), image (pull or cache), JVM start
   (spawn to `Ready`), wait (`StartHour` to first run), replay (first to last run), save (the transaction).
+- A body or a query parameter that does not read is 400 `invalid request` with the name of the field; nothing that
+  was sent comes back or is logged. A request that breaks down is 500 `internal error`, and the log has the class of
+  the error only.
+- The tool serves the built pages from `WEB_DIR` on the same port. A GET whose path is a file in that folder gets the
+  file (`assets/`, named after their content, cached for good; everything else `no-cache`). Any other GET whose
+  `Accept` names `text/html` and not `application/json` gets `index.html`. Everything else is the API.
 - `/startup`: migrations applied. `/liveness`: the process. `/readiness`: the database. `/service/readiness`:
   database, registry and bucket, each under a 2 s timeout as `ok`, `slow` or `down`, and the queue (workers = live
   instances × hours in flight, busy = hours with a live lease, waiting = queued hours).
@@ -394,7 +438,7 @@ is generated from the same samples the Scala codecs and the zod schemas are test
 
 Only from the environment. `Settings.load` collects every error, names the variable, never echoes the value, and the
 process exits. Cross-checks: lease ≥ 3 × heartbeat; speed-test budget ≤ half the heap; lanes 1 to 64; hours in flight
-1 to 8; attempts ≥ 1. The full table is in `README.md`.
+1 to 8; attempts ≥ 1. The full table is in `docs/settings.md`.
 
 ## 15. Data safety
 
@@ -404,7 +448,8 @@ process exits. Cross-checks: lease ≥ 3 × heartbeat; speed-test budget ≤ hal
 - Recorded runs live in replay JVM memory and are dropped. On disk: image layers only (jars, and the image's sources,
   which are code and not recorded runs).
 - Both JVMs: `-XX:-HeapDumpOnOutOfMemoryError -XX:+ExitOnOutOfMemoryError -XX:+DisableAttachMechanism
-  -XX:-CreateCoredumpOnCrash -XX:ErrorFile=/dev/null`.
+  -XX:-CreateCoredumpOnCrash -XX:ErrorFile=/dev/null -XX:-UsePerfData`. The last one stops HotSpot from keeping its
+  counters in a file under the temporary folder, the one file a JVM writes unasked.
 - Tested with a canary: the mock personal fields carry a marker, and the end-to-end suite searches all container
   logs, a database dump and every API response for it.
 
@@ -446,3 +491,9 @@ lacks a call the handler makes. Personal fields carry the canary marker.
 One command (`make test`) runs unit, integration, web and end-to-end tests; a missing Docker fails it. Volume tests
 are a separate target that the main command reports as not run. Every test HTTP client has connect and request
 timeouts, and the stack fails fast when a port is taken.
+
+The end-to-end tests start `docker-compose.yml` from nothing under a project name and host ports of their own, so a
+developer's playground and its data are never touched. They run one at a time against that one stack, in three
+folders that run in name order: `api` (the replays, against what the loader planted), `pages` (the browser), and
+`safety`, which searches what the first two left behind. The volume replay and the bench (`docs/measurements.md`) use
+the same stack with their own hours.

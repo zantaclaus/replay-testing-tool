@@ -18,9 +18,11 @@ class SignOffInputsSpec extends FunSuite:
 
   private def gap(first: Int, last: Int, kind: GapKind = GapKind.Missed) = Gap(LineRange(first, last), kind)
 
-  private def measured(gaps: Gap*): Coverage =
-    val file = CoverageFile("com/example/Allocator.scala", LineCounts(10, 0, 0), gaps.toList, Nil, None)
-    Coverage.Measured(LineCounts(10, 0, 0), classes = 1, List(file), Nil)
+  private def file(name: String, gaps: Gap*): CoverageFile =
+    CoverageFile(s"com/example/$name.scala", LineCounts(10, 0, 0), gaps.toList, coveredLines = Nil, None)
+
+  private def measured(files: CoverageFile*): Coverage =
+    Coverage.Measured(LineCounts(10, 0, 0), classes = files.size, files.toList, Nil)
 
   private def failing(signOff: SignOff): List[SignOffCheck] = signOff.checks.filterNot(_.passed)
 
@@ -29,7 +31,7 @@ class SignOffInputsSpec extends FunSuite:
 
   test("the checks are every hour finished, error share, full days, coverage measured and coverage gaps"):
     assertEquals(
-      SignOff.of(threeDays, clean, measured(gap(4, 9)), thresholds).checks,
+      SignOff.of(threeDays, clean, measured(file("Allocator", gap(4, 9))), thresholds).checks,
       List(
         EveryHourFinished(finished = 72, total = 72),
         ErrorShare(share = 0.0, atMost = 0.01),
@@ -85,7 +87,7 @@ class SignOffInputsSpec extends FunSuite:
     )
 
   test("the longest gap of any file, missed or partly covered, is held against the threshold"):
-    val coverage = measured(gap(1, 5), gap(10, 30, GapKind.PartlyCovered))
+    val coverage = measured(file("Allocator", gap(1, 5)), file("Lines", gap(10, 30, GapKind.PartlyCovered)))
 
     assertEquals(failing(SignOff.of(threeDays, clean, coverage, thresholds)), List(CoverageGaps(Some(21), 20)))
 

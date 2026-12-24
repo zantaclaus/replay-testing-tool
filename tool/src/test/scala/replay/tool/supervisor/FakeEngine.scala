@@ -79,11 +79,13 @@ object FakeEngine:
 
   private final class Hours(script: FakeScript, wire: Wire):
     private var started = 0
+    private var first = Option.empty[AttemptId]
     private val cancelled = mutable.ListBuffer.empty[AttemptId]
 
     def handle(frame: ToEngine): Unit = frame match
       case ToEngine.StartHour(attempt, _, _) =>
         started += 1
+        first = first.orElse(Some(attempt))
         script match
           case Happy => replay(attempt, withCoverage = true)
           case WithoutCoverage => replay(attempt, withCoverage = false)
@@ -106,6 +108,12 @@ object FakeEngine:
           case GoesSilent =>
             wire.send(progressOf(attempt))
             idle()
+          case MovesSecondHour if started == 2 =>
+            for runsDone <- 1 to 20 do
+              wire.send(FromEngine.Progress(attempt, runsDone, runsTotal = 20))
+              Thread.sleep(100)
+            first.foreach(replay(_, withCoverage = true))
+            replay(attempt, withCoverage = true)
           case Dies => dieAfterProgress(attempt)
           case DiesWithTwoHours if started == 2 => dieAfterProgress(attempt)
           case _ => wire.send(progressOf(attempt))

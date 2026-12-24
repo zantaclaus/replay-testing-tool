@@ -2,6 +2,7 @@ package replay.engine.image
 
 import replay.adapter.{ReplayAdapter, Rule as AdapterRule}
 import replay.domain.{CoverageScope, Description, Rule, RuleKind, RulePattern}
+import replay.protocol.AdapterFault
 
 import java.lang.reflect.{Constructor, Modifier}
 import java.nio.charset.StandardCharsets.UTF_8

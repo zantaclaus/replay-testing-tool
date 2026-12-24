@@ -1,44 +1,44 @@
 package replay.tool.supervisor
 
+import replay.protocol.EngineCommand
 import replay.tool.settings.{BucketSettings, ReplaySettings}
 
 import java.nio.file.Path
 
-private[supervisor] object JvmCommand:
+/** The command line and the environment of a replay JVM, as [[replay.protocol.EngineCommand]] says the engine reads
+  * them.
+  */
+object JvmCommand:
 
-  /** Recorded runs live in the replay JVM's memory, so it must leave no dump of it and let nothing attach to it. */
+  /** Recorded runs live in the memory of a JVM that runs image code, so it must leave no dump of it, let nothing attach
+    * to it and write no file of its own: without `-XX:-UsePerfData` HotSpot keeps its counters in a file under the
+    * temporary folder.
+    */
   val safetyFlags: List[String] = List(
     "-XX:-HeapDumpOnOutOfMemoryError",
     "-XX:+ExitOnOutOfMemoryError",
     "-XX:+DisableAttachMechanism",
     "-XX:-CreateCoredumpOnCrash",
-    "-XX:ErrorFile=/dev/null"
+    "-XX:ErrorFile=/dev/null",
+    "-XX:-UsePerfData"
   )
 
   /** The JDK the tool itself runs on. */
   val java: String = Path.of(System.getProperty("java.home"), "bin", "java").toString
 
-  def of(replay: BoundReplay, settings: ReplaySettings, socket: Path): List[String] =
+  /** Every jar of the folder the engine was laid out in. */
+  def engineClassPath(settings: ReplaySettings): List[String] = List("-cp", s"${settings.engineClassPath}/*")
+
+  private[supervisor] def of(replay: BoundReplay, settings: ReplaySettings, socket: Path): List[String] =
     List(java, s"-Xmx${settings.jvmHeap.toBytes / 1024}k") ++
       safetyFlags ++
-      replay.coverage.map(CoverageAgent.option(settings.jacocoAgent, _)) ++
-      List(
-        "-cp",
-        s"${settings.engineClassPath}/*",
-        EngineArguments.MainClass,
-        EngineArguments.ReplayMode,
-        EngineArguments.Socket,
-        socket.toString,
-        EngineArguments.Image,
-        replay.image.toString,
-        EngineArguments.Handler,
-        replay.handler,
-        EngineArguments.Lanes,
-        replay.lanes.toString
-      )
+      replay.agentOption.map(option => s"-javaagent:${settings.jacocoAgent}=$option") ++
+      engineClassPath(settings) ++
+      List(EngineCommand.MainClass) ++
+      EngineCommand.replay(socket.toString, replay.image.toString, replay.handler, replay.lanes)
 
-  def environment(bucket: BucketSettings): Map[String, String] =
-    import EngineArguments.Bucket.*
+  private[supervisor] def environment(bucket: BucketSettings): Map[String, String] =
+    import EngineCommand.Bucket.*
     Map(
       Endpoint -> bucket.endpoint.toString,
       Region -> bucket.region,
@@ -47,7 +47,7 @@ private[supervisor] object JvmCommand:
       Name -> bucket.bucket,
       Prefix -> bucket.prefix,
       PathStyle -> bucket.pathStyle.toString,
-      ConnectTimeout -> s"${bucket.connectTimeout.toMillis}ms",
-      ReadTimeout -> s"${bucket.readTimeout.toMillis}ms",
-      CallTimeout -> s"${bucket.callTimeout.toMillis}ms"
+      ConnectTimeoutMillis -> bucket.connectTimeout.toMillis.toString,
+      ReadTimeoutMillis -> bucket.readTimeout.toMillis.toString,
+      CallTimeoutMillis -> bucket.callTimeout.toMillis.toString
     )

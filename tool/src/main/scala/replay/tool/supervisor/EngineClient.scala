@@ -25,13 +25,16 @@ private[supervisor] final class EngineClient private (
         state
           .flatModify:
             case running: Running =>
-              val inFlight = InFlight.started(now, runTimeLimit + settings.readDeadline, outcome)
+              val inFlight = InFlight.started(runTimeLimit + settings.readDeadline, outcome)
               val asked = commands.offer(ToEngine.StartHour(attempt, runTimeLimit, maxNonMatchRuns))
-              (running.tracking(attempt, Tracked.Replaying(inFlight)), asked)
+              (running.tracking(attempt, Tracked.Replaying(inFlight)).advanced(now), asked)
             case ended: Ended => (ended, outcome.complete(ended.how).void)
           .as(HourAttempt(progressOf(attempt), outcome.get))
 
-  /** Returns when the JVM has said the attempt's slot is free. A JVM that does not say so in time is ended. */
+  /** Returns when the JVM has said the attempt's slot is free. A JVM that does not say so in time is ended. The wait is
+    * not cancelled with its caller: a caller that gave up would leave a slot nobody frees, and the stop deadline ends
+    * the wait anyway.
+    */
   def cancel(attempt: AttemptId): IO[Unit] =
     IO.deferred[Unit]
       .flatMap: acknowledged =>
@@ -46,6 +49,7 @@ private[supervisor] final class EngineClient private (
               case None => (running, IO.pure(IO.unit))
           case ended: Ended => (ended, IO.pure(IO.unit))
       .flatMap(_.timeoutTo(settings.stopDeadline, end(JvmLost(JvmLoss.CancelNotAcknowledged))))
+      .uncancelable
 
   val ended: IO[Option[JvmEnded]] = state.get.map:
     case Ended(how) => Some(how)
@@ -79,7 +83,7 @@ private[supervisor] final class EngineClient private (
 
   private def end(how: JvmEnded): IO[Unit] =
     state.flatModify:
-      case Running(_, attempts) =>
+      case Running(_, attempts, _) =>
         val told = attempts.values.toList.traverse_ {
           case Tracked.Replaying(inFlight) => inFlight.outcome.complete(how).void
           case Tracked.Cancelling(acknowledged) => acknowledged.complete(()).void
@@ -102,7 +106,7 @@ private[supervisor] final class EngineClient private (
     * lost JVM.
     */
   private val unreadable: IO[JvmEnded] = state.get.map:
-    case Running(false, _) => HourOutcome.ProtocolMismatch(None, Protocol.Version)
+    case Running(false, _, _) => HourOutcome.ProtocolMismatch(None, Protocol.Version)
     case _ => JvmLost(JvmLoss.UnreadableFrame)
 
   private def write(socket: EngineSocket): IO[JvmEnded] =
@@ -113,18 +117,18 @@ private[supervisor] final class EngineClient private (
       .as(JvmLost(JvmLoss.WriteFailed))
 
   private val stalled: IO[JvmEnded] =
-    val anyStalled = (state.get, IO.monotonic).mapN:
+    val standsStill = (state.get, IO.monotonic).mapN:
       case (running: Running, now) => running.stalled(now)
       case (_: Ended, _) => false
-    (IO.sleep(settings.readDeadline / 10) *> anyStalled).iterateUntil(identity).as(JvmLost(JvmLoss.Stalled))
+    (IO.sleep(settings.readDeadline / 10) *> standsStill).iterateUntil(identity).as(JvmLost(JvmLoss.Stalled))
 
   /** Some when the frame ends the JVM. A frame for an attempt that is not being replayed is dropped. */
   private def receive(frame: FromEngine): IO[Option[JvmEnded]] =
     IO.monotonic.flatMap: now =>
       state.flatModify:
-        case starting @ Running(false, attempts) =>
+        case starting @ Running(false, _, _) =>
           frame match
-            case FromEngine.Ready(Protocol.Version, _) => (Running(true, attempts), started.complete(()).as(None))
+            case FromEngine.Ready(Protocol.Version, _) => (starting.copy(ready = true), started.complete(()).as(None))
             case FromEngine.Ready(other, _) =>
               (starting, IO.pure(Some(HourOutcome.ProtocolMismatch(Some(other), Protocol.Version))))
             case FromEngine.StartFailed(failure) => (starting, IO.pure(Some(HourOutcome.StartFailed(failure))))
@@ -147,7 +151,12 @@ private[supervisor] final class EngineClient private (
         )
     frame match
       case FromEngine.Progress(attempt, runsDone, runsTotal) =>
-        change(attempt)(_.at(AttemptProgress(runsDone, runsTotal), now))
+        val latest = Some(AttemptProgress(runsDone, runsTotal))
+        // A `Progress` that says nothing new is not a sign of life.
+        running.replaying(attempt).filter(_.progress != latest) match
+          case Some(inFlight) =>
+            (running.tracking(attempt, Tracked.Replaying(inFlight.copy(progress = latest))).advanced(now), IO.unit)
+          case None => (running, IO.unit)
       case FromEngine.NonMatchRuns(attempt, runs) =>
         change(attempt)(inFlight => inFlight.copy(nonMatchRuns = inFlight.nonMatchRuns ++ runs))
       case FromEngine.Coverage(attempt, chunk) =>
@@ -163,8 +172,9 @@ private[supervisor] final class EngineClient private (
 private[supervisor] object EngineClient:
 
   def apply(process: EngineProcess, settings: ReplaySettings): IO[EngineClient] =
-    (IO.ref[State](Running(ready = false, Map.empty)), Queue.unbounded[IO, ToEngine], IO.deferred[Unit])
-      .mapN(new EngineClient(_, _, _, process, settings))
+    (IO.monotonic, Queue.unbounded[IO, ToEngine], IO.deferred[Unit]).flatMapN: (now, commands, started) =>
+      IO.ref[State](Running(ready = false, Map.empty, advancedAt = now))
+        .map(new EngineClient(_, commands, started, process, settings))
 
   private enum Tracked:
     case Replaying(inFlight: InFlight)
@@ -176,8 +186,11 @@ private[supervisor] object EngineClient:
 
   /** @param ready
     *   whether `Ready` has come; until then the next frame must be it
+    * @param advancedAt
+    *   when an attempt was last started or the progress of one last moved
     */
-  private final case class Running(ready: Boolean, attempts: Map[AttemptId, Tracked]) extends State:
+  private final case class Running(ready: Boolean, attempts: Map[AttemptId, Tracked], advancedAt: FiniteDuration)
+      extends State:
 
     def replaying(attempt: AttemptId): Option[InFlight] =
       attempts.get(attempt).collect { case Tracked.Replaying(inFlight) => inFlight }
@@ -186,8 +199,14 @@ private[supervisor] object EngineClient:
 
     def without(attempt: AttemptId): Running = copy(attempts = attempts - attempt)
 
-    def stalled(now: FiniteDuration): Boolean = attempts.values.exists:
-      case Tracked.Replaying(inFlight) => inFlight.stalled(now)
-      case _: Tracked.Cancelling => false
+    def advanced(now: FiniteDuration): Running = copy(advancedAt = now)
+
+    /** The JVM as a whole stands still: no attempt it replays has moved for as long as the most patient of them allows.
+      * One attempt alone may stand still for longer, because readers hand over in start order and a later hour waits
+      * for an earlier one.
+      */
+    def stalled(now: FiniteDuration): Boolean =
+      val replaying = attempts.values.collect { case Tracked.Replaying(inFlight) => inFlight.stallAfter }
+      replaying.nonEmpty && now - advancedAt > replaying.max
 
   private final case class Ended(how: JvmEnded) extends State

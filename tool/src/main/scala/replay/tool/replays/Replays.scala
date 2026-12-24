@@ -67,6 +67,8 @@ final class Replays(
       .flatMap(_.traverse: (summary, hours, report) =>
         report.traverse(readReport).map(ReplayDetail(summary, hours, _)))
 
+  def exists(id: UUID): IO[Boolean] = ReplayQueries.exists(id).unique.transact(transactor)
+
   def stop(id: UUID): IO[Either[StopRefusal, Unit]] = ReplayChanges.stop(id).transact(transactor)
 
   /** None for an id that names no replay. */

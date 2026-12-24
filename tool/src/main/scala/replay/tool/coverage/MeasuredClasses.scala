@@ -29,13 +29,11 @@ final class MeasuredClasses private (scope: CoverageScope):
 
 object MeasuredClasses:
 
-  private val testClasses = List("*Spec", "*Spec$*", "*Test", "*Test$*")
-
   /** @param adapterClass
     *   the handler's adapter, as the image manifest names it
     * @return
     *   the warning of the report when the agent would misread the scope
     */
   def of(scope: CoverageScope, adapterClass: String): Either[ReportWarning, MeasuredClasses] =
-    val measured = scope.copy(excludes = scope.excludes ++ testClasses ++ List(adapterClass, s"$adapterClass$$*"))
+    val measured = scope.measuredFor(adapterClass)
     Either.cond(measured.isUsable, MeasuredClasses(measured), ReportWarning.CoverageScopeUnusable)

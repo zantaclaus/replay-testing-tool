@@ -7,7 +7,8 @@ import doobie.postgres.implicits.*
 import io.circe.parser.decode
 import replay.domain.*
 import replay.protocol.{AttemptId, HourGroup, HourTimings}
-import replay.tool.queue.Columns.given
+import replay.tool.database.StoredWords.given
+import replay.tool.report.ReportWarning
 
 import scala.concurrent.duration.DurationInt
 
@@ -144,15 +145,15 @@ class SaveSpec extends QueueSuite:
       coverage <- storedCoverage(claimed.attempt)
     yield assertEquals(coverage, (Some(List[Byte](1, 2, 3)), None))
 
-  test("an hour that recorded no coverage is saved with the word that says why"):
+  test("an hour that recorded no coverage is saved with the report warning that says why"):
     val queue = queueOf()
-    val withoutCoverage = result.copy(coverage = HourCoverage.NotRecorded(CoverageFailure.AgentUnreadable))
+    val withoutCoverage = result.copy(coverage = HourCoverage.NotRecorded(ReportWarning.CoverageAgentFailed))
     for
       _ <- replayOf("2026120800")
       claimed <- claimBy(queue)
       _ <- queue.save(claimed.attempt, withoutCoverage, noSteps)
       coverage <- storedCoverage(claimed.attempt)
-    yield assertEquals(coverage, (None, Some("agent unreadable")))
+    yield assertEquals(coverage, (None, Some("coverage agent failed")))
 
   test("an hour of a replay without coverage is saved with no coverage data and no failure"):
     val queue = queueOf()

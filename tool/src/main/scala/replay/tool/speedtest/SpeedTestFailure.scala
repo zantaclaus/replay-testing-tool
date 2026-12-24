@@ -15,5 +15,8 @@ enum SpeedTestFailure(val word: String):
   /** Named after the setting that holds the budget. */
   case FileOverBudget extends SpeedTestFailure("file larger than memory budget (SPEED_TEST_MEMORY_BUDGET)")
 
+  /** The read broke down in a way that has no word of its own. */
+  case InternalError extends SpeedTestFailure("internal error")
+
 object SpeedTestFailure:
   given Codec[SpeedTestFailure] = FixedWord.codec(values)(_.word)

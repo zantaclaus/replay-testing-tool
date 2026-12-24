@@ -4,7 +4,7 @@ import munit.FunSuite
 import replay.adapter.AdapterApi
 import replay.domain.ImageHandler
 import replay.engine.fixture.{EchoHandler, ImageFolder}
-import replay.protocol.StartFailure
+import replay.protocol.{Protocol, StartFailure}
 
 import java.nio.file.{Files, Path}
 
@@ -26,6 +26,9 @@ class ReplayStartSpec extends FunSuite:
     val newer = image(List(echo), adapterApi = AdapterApi.VERSION + 1)
 
     assertEquals(ReplayMode.adapter(newer, "echo").left.toOption, Some(StartFailure.AdapterApiUnsupported))
+
+  test("the adapter-api version the tool refuses newer images by is the engine's own"):
+    assertEquals(Protocol.AdapterApiVersion, AdapterApi.VERSION)
 
   test("an image built against an older adapter-api starts"):
     assert(ReplayMode.adapter(image(List(echo), adapterApi = AdapterApi.VERSION - 1), "echo").isRight)

@@ -4,6 +4,7 @@ import cats.effect.{IO, Resource}
 import doobie.implicits.*
 import fs2.io.file.Files as TemporaryFiles
 import replay.domain.CoverageScope
+import replay.tool.CapturedLogs
 import replay.tool.coverage.CoverageFixtures.{Hour, finished}
 import replay.tool.database.PostgresSuite
 import replay.tool.images.ImagePin

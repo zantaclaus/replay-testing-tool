@@ -155,7 +155,9 @@ lazy val `mock-data` = project
 
 lazy val JacocoAgent = config("jacocoAgent").hide
 lazy val stage =
-  taskKey[File]("Lays out what the tool's Docker image copies: the tool, the engine class path, the JaCoCo agent")
+  taskKey[File](
+    "Lays out what the Docker images copy: the tool, the engine class path, the JaCoCo agent, the image-build CLI"
+  )
 
 lazy val root = project
   .in(file("."))
@@ -181,10 +183,14 @@ lazy val root = project
       val folder = target.value / "stage"
       val toolJars = (tool / Runtime / fullClasspathAsJars).value
       val engineJars = (engine / Runtime / fullClasspathAsJars).value
+      val imageBuildJars = (`image-build` / Runtime / fullClasspathAsJars).value
       val agentJar = update.value.select(configurationFilter(JacocoAgent.name)).head
       def jarsInto(name: String, jars: Classpath) = jars.map(_.data).map(jar => jar -> folder / name / jar.getName)
       IO.delete(folder)
-      IO.copy(jarsInto("tool", toolJars) ++ jarsInto("engine", engineJars) :+ (agentJar -> folder / "jacocoagent.jar"))
+      IO.copy(
+        jarsInto("tool", toolJars) ++ jarsInto("engine", engineJars) ++ jarsInto("image-build", imageBuildJars) :+
+          (agentJar -> folder / "jacocoagent.jar")
+      )
       folder
     }
   )

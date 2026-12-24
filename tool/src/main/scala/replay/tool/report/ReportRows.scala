@@ -8,6 +8,7 @@ import fs2.Stream
 import io.circe.Decoder
 import io.circe.parser.decode
 import replay.domain.{Differences, Hour, Position, Reason, ReasonKind, RuleHits, VerdictCounts}
+import replay.tool.database.StoredWords.given
 import replay.tool.queue.{HourFailureCause, HourStatus}
 import replay.tool.replays.Totals
 
@@ -19,16 +20,8 @@ import java.util.UUID
   */
 private[report] object ReportRows:
 
-  private def fixedWord[A](values: Iterable[A])(word: A => String): Get[A] =
-    val byWord = values.map(value => word(value) -> value).toMap
-    Get[String].temap(byWord.get(_).toRight("not one of the fixed words"))
-
   private def json[A: Decoder]: Get[A] = Get[String].temap(decode[A](_).leftMap(_ => "not the JSON this column holds"))
 
-  private given Get[Hour] = Get[String].temap(Hour.parse(_).toRight("not an hour"))
-  private given Get[HourStatus] = fixedWord(HourStatus.values)(_.word)
-  private given Get[HourFailureCause] = fixedWord(HourFailureCause.all)(_.word)
-  private given Get[ReasonKind] = fixedWord(ReasonKind.values)(_.word)
   private given Get[RuleHits] = json
   private given Get[Differences] = json
 

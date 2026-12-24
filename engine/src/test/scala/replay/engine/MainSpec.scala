@@ -11,8 +11,7 @@ import replay.domain.{Position, Reason, ReasonKind, RuleKind, VerdictCounts}
 import replay.engine.fixture.EngineHarness.{attempt, ends}
 import replay.engine.fixture.Values.approved
 import replay.engine.fixture.{ChildJvm, EchoHandler, ImageFolder, Runs, ToolSocket}
-import replay.engine.image.Described
-import replay.protocol.{FromEngine, HourFailure, Protocol, StartFailure, ToEngine}
+import replay.protocol.{Described, EngineCommand, FromEngine, HourFailure, Protocol, StartFailure, ToEngine}
 import replay.recording.{Fixtures, RecordedRun}
 import software.amazon.awssdk.auth.credentials.{AwsBasicCredentials, StaticCredentialsProvider}
 import software.amazon.awssdk.core.sync.RequestBody
@@ -93,7 +92,7 @@ class MainSpec extends FunSuite with TestContainerForAll:
   ): A =
     withContainers: minio =>
       Using.resource(ToolSocket.listen()): socket =>
-        val arguments = List("replay", socket.path.toString, image.toString, handler, "4")
+        val arguments = EngineCommand.replay(socket.path.toString, image.toString, handler, lanes = 4)
         Using.resource(ChildJvm.start(arguments, bucketEnvironment(minio), jvmOptions)): jvm =>
           socket.accept(within = 60.seconds)
           test(socket, jvm)
@@ -199,9 +198,10 @@ class MainSpec extends FunSuite with TestContainerForAll:
   test("describe writes what the image's adapter says about itself to the file it is given, and prints nothing"):
     val written = Files.createTempDirectory("described").resolve("echo.json")
 
-    Using.resource(ChildJvm.start(List("describe", "image", image.toString, written.toString, "echo"))): jvm =>
-      assertEquals(jvm.exitStatus(within = 60.seconds), Some(Main.NoFault))
-      assertEquals(jvm.output, "")
+    Using.resource(ChildJvm.start(EngineCommand.describeImage(image.toString, written.toString, handler = "echo"))):
+      jvm =>
+        assertEquals(jvm.exitStatus(within = 60.seconds), Some(Main.NoFault))
+        assertEquals(jvm.output, "")
 
     val described = decode[Described](Files.readString(written)).toOption.get
     assertEquals(described.handlers.map(_.description.handler), List("echo"))

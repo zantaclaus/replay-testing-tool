@@ -21,7 +21,7 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
   * @param readyDeadline
   *   from starting the replay JVM to its `Ready`
   * @param readDeadline
-  *   added to the run time limit: an attempt whose progress stands still for that long is lost
+  *   added to the run time limit: a replay JVM none of whose attempts moves for that long is lost
   * @param stopDeadline
   *   the wait for `HourCancelled`, and for the process to exit after `Shutdown`
   * @param describeDeadline

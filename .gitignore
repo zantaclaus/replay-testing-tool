@@ -13,3 +13,4 @@ dist/
 /e2e/playwright-report/
 /.playground/
 /.claude/
+/e2e/.stack/

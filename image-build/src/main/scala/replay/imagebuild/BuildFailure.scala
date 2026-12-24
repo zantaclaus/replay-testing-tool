@@ -1,6 +1,6 @@
 package replay.imagebuild
 
-import replay.engine.image.DescribeFailure
+import replay.protocol.DescribeFailure
 
 /** Why no image was built. */
 enum BuildFailure:

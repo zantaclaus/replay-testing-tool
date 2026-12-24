@@ -38,7 +38,8 @@ final class Descriptions(
           .flatMap(_.traverse(description => keep(pin.digest, handler, description).as(description)))
           .map(_.toRight(ReportWarning.DescribeFailed))
 
-  private def kept(imageDigest: String, handler: String): IO[Option[Description]] =
+  /** The description of a handler of an image, when the image's code was asked before and answered. */
+  def kept(imageDigest: String, handler: String): IO[Option[Description]] =
     sql"""SELECT description::text FROM handler_description
           WHERE image_digest = $imageDigest AND handler = $handler"""
       .query[String]

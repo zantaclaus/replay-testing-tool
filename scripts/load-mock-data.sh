@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Loads mock recorded runs into the compose playground: the export into MinIO and the same rows into MySQL.
-# Any option of the loader may follow and replaces the default given here, for example:
-#   scripts/load-mock-data.sh --from 2026120100 --to 2026120102 --peak 50000 --skip-warehouse
+# The defaults load 3 days of hours from seed 42 with busy hours of about 10,000 runs, some 340,000 runs in all, in
+# under a minute. Any option of the loader may follow and replaces the default given here, for example the volume
+# profile of 50,000 runs in a busy hour, or a few hours only:
+#   scripts/load-mock-data.sh --peak 50000
+#   scripts/load-mock-data.sh --from 2026120100 --to 2026120102 --skip-warehouse
+# What was planted, and what each replay will report for it, is written to .playground/planted.json.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,8 +18,8 @@ export MOCK_DATA_WAREHOUSE_PASSWORD="${MOCK_DATA_WAREHOUSE_PASSWORD:-mock-data-l
 mkdir -p .playground
 
 exec sbt -batch "mock-data/run \
-  --seed 42 --from 2026120100 --to 2026120323 --peak 2000 \
-  --bucket-endpoint http://localhost:9000 --bucket-name recordings --bucket-prefix runs \
-  --warehouse-url jdbc:mysql://localhost:3306/warehouse --warehouse-user mock-data-loader \
+  --seed 42 --from 2026120100 --to 2026120323 --peak 10000 \
+  --bucket-endpoint http://localhost:${MINIO_PORT:-9000} --bucket-name recordings --bucket-prefix runs \
+  --warehouse-url jdbc:mysql://localhost:${MYSQL_PORT:-3306}/warehouse --warehouse-user mock-data-loader \
   --planted .playground/planted.json \
   $*"

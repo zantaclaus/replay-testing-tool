@@ -1,0 +1,80 @@
+package replay.tool.worker
+
+import cats.effect.{Deferred, IO, Ref, Resource}
+import cats.syntax.all.*
+import replay.domain.{RuleHits, VerdictCounts}
+import replay.protocol.{AttemptId, HourTimings}
+import replay.tool.images.ImageFailure
+import replay.tool.queue.HourCoverage
+import replay.tool.supervisor.HourOutcome.{Cancelled, Done, JvmEnded}
+import replay.tool.supervisor.{AttemptProgress, HourAttempt, HourOutcome, ReplayJvm}
+import replay.tool.worker.FakeJvms.Seen
+
+import java.util.UUID
+import scala.concurrent.duration.DurationInt
+
+/** Replay JVMs that live in the test. Each ends an hour the way the script says unless the hour is cancelled first,
+  * stays ended once the script has ended it, and says of every hour that all its runs are read.
+  */
+final class FakeJvms private (script: AttemptId => IO[HourOutcome], withoutData: HourCoverage, seen: Ref[IO, Seen]):
+
+  val whatWasAsked: IO[Seen] = seen.get
+
+  val bind: UUID => Resource[IO, Either[ImageFailure, Binding]] = replay =>
+    Resource.eval:
+      for
+        _ <- seen.update(asked => asked.copy(bound = asked.bound :+ replay))
+        ended <- IO.ref(Option.empty[JvmEnded])
+        cancels <- IO.ref(Map.empty[AttemptId, Deferred[IO, Unit]])
+      yield Right(Binding(jvm(ended, cancels), withoutData, FakeJvms.imageTime, FakeJvms.jvmStartTime))
+
+  private def jvm(ended: Ref[IO, Option[JvmEnded]], cancels: Ref[IO, Map[AttemptId, Deferred[IO, Unit]]]): ReplayJvm =
+    ReplayJvm(
+      startHour = (attempt, _, _) =>
+        for
+          cancelled <- IO.deferred[Unit]
+          _ <- cancels.update(_.updated(attempt, cancelled))
+          _ <- seen.update(asked => asked.copy(started = asked.started :+ attempt))
+        yield HourAttempt(
+          progress = IO.pure(Some(AttemptProgress(runsDone = 1, runsTotal = 1))),
+          outcome = ended.get.flatMap:
+            case Some(already) => IO.pure(already)
+            case None =>
+              IO.race(cancelled.get, script(attempt))
+                .map(_.fold(_ => Cancelled, identity))
+                .flatTap:
+                  case jvmEnded: JvmEnded => ended.set(Some(jvmEnded))
+                  case _ => IO.unit
+        ),
+      cancel = attempt =>
+        seen.update(asked => asked.copy(cancelled = asked.cancelled + attempt)) *>
+          cancels.get.flatMap(_.get(attempt).traverse_(_.complete(()))),
+      ended = ended.get,
+      agentDropped = false
+    )
+
+object FakeJvms:
+
+  /** @param bound the replays a JVM was started for, in order */
+  final case class Seen(bound: Vector[UUID], started: Vector[AttemptId], cancelled: Set[AttemptId])
+
+  val imageTime = 1200.millis
+  val jvmStartTime = 300.millis
+
+  val replayed: Done = Done(
+    VerdictCounts(matched = 7, expectedMismatch = 0, mismatch = 0, couldNotReplay = 0, replayErrors = 0),
+    groups = Nil,
+    RuleHits.none,
+    nonMatchRuns = Nil,
+    coverage = None,
+    HourTimings(waiting = 5.millis, replaying = 40.millis)
+  )
+
+  def create(script: AttemptId => IO[HourOutcome], withoutData: HourCoverage = HourCoverage.Off): IO[FakeJvms] =
+    IO.ref(Seen(Vector.empty, Vector.empty, Set.empty)).map(new FakeJvms(script, withoutData, _))
+
+  /** Every hour is replayed at once. */
+  val replaying: IO[FakeJvms] = create(_ => IO.pure(replayed))
+
+  /** No hour ends before it is cancelled. */
+  val holding: IO[FakeJvms] = create(_ => IO.never)

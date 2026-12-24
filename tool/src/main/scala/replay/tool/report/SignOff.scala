@@ -20,7 +20,7 @@ object SignOff:
     val finished = hours.collect { case hour if hour.status == HourStatus.Finished => hour.hour }
     val longestGap = coverage match
       case measured: Coverage.Measured =>
-        Some(measured.files.flatMap(_.gaps).map(gap => gap.lines.last - gap.lines.first + 1).maxOption.getOrElse(0))
+        Some(measured.files.map(_.longestGap).maxOption.getOrElse(0))
       case Coverage.Off | Coverage.NotMeasured => None
     SignOff(
       List(

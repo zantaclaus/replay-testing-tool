@@ -7,7 +7,7 @@ import doobie.postgres.implicits.*
 import replay.domain.Hour
 import replay.tool.database.PostgresSuite
 import replay.tool.settings.QueueSettings
-import replay.tool.speedtest.SpeedTestFailure.{InstanceLost, QueryTimeout}
+import replay.tool.speedtest.SpeedTestFailure.{InstanceLost, InternalError, QueryTimeout}
 import replay.tool.speedtest.SpeedTestSource.{S3, Warehouse}
 import replay.tool.speedtest.SpeedTestStatus.{Done, Failed, Running}
 import replay.tool.speedtest.SpeedTestStep.{Connect, Decode, Download, ListFiles}
@@ -127,15 +127,15 @@ class SpeedTestsSpec extends PostgresSuite:
         next <- tests.start(fromS3)
       yield assert(next.isRight)
 
-  test("the next speed test can start after one whose read broke down, which stays without a result"):
+  test("a speed test whose read broke down is failed as an internal error, and the next can start"):
     speedTests((_, _) => IO.raiseError(new IllegalStateException)).use: tests =>
       for
         broken <- started(tests)
+        shown <- ended(tests, broken)
         next <- (IO.sleep(20.millis) *> tests.start(fromS3)).iterateUntil(_.isRight).timeout(10.seconds)
-        shown <- tests.get(broken)
       yield
         assert(next.isRight)
-        assertEquals(shown.map(_.status), Some(Running))
+        assertEquals((shown.status, shown.failure, shown.steps), (Failed, Some(InternalError), Nil))
 
   test("a running speed test whose holder stopped renewing for longer than the lease reads as failed: instance lost"):
     for

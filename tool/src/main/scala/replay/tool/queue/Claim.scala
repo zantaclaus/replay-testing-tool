@@ -4,7 +4,7 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import replay.tool.queue.Columns.given
+import replay.tool.database.StoredWords.given
 
 import java.util.UUID
 

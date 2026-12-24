@@ -1,7 +1,6 @@
 package replay.tool.supervisor
 
 import munit.FunSuite
-import replay.domain.CoverageScope
 import replay.tool.settings.{BucketSettings, ByteSize, ReplaySettings, Secret}
 
 import java.net.URI
@@ -38,10 +37,10 @@ class JvmCommandSpec extends FunSuite:
   )
 
   private val socket = Path.of("/tmp/replay-1/socket")
-  private val scope = CoverageScope(includes = List("com.example.allocation.*"), excludes = List("*Spec"))
   private val withoutCoverage =
-    BoundReplay(image = Path.of("/cache/images/abc"), handler = "allocate-order", lanes = 8, coverage = None)
-  private val withCoverage = withoutCoverage.copy(coverage = Some(scope))
+    BoundReplay(image = Path.of("/cache/images/abc"), handler = "allocate-order", lanes = 8, agentOption = None)
+  private val withCoverage =
+    withoutCoverage.copy(agentOption = Some("includes=com.example.allocation.*,excludes=*Spec,output=none"))
 
   private def command(replay: BoundReplay) = JvmCommand.of(replay, settings, socket)
 
@@ -51,7 +50,8 @@ class JvmCommandSpec extends FunSuite:
       "-XX:+ExitOnOutOfMemoryError",
       "-XX:+DisableAttachMechanism",
       "-XX:-CreateCoredumpOnCrash",
-      "-XX:ErrorFile=/dev/null"
+      "-XX:ErrorFile=/dev/null",
+      "-XX:-UsePerfData"
     )
 
     assertEquals(flags.filterNot(command(withCoverage).contains), Nil)
@@ -72,18 +72,14 @@ class JvmCommandSpec extends FunSuite:
         "/opt/replay/engine/*",
         "replay.engine.Main",
         "replay",
-        "--socket",
         "/tmp/replay-1/socket",
-        "--image",
         "/cache/images/abc",
-        "--handler",
         "allocate-order",
-        "--lanes",
         "8"
       )
     )
 
-  test("with coverage the JVM runs under the JaCoCo agent, limited to the scope"):
+  test("with coverage the JVM runs under the JaCoCo agent, with the option it was given"):
     assert(
       command(withCoverage).contains(
         "-javaagent:/opt/replay/jacocoagent.jar=includes=com.example.allocation.*,excludes=*Spec,output=none"
@@ -98,7 +94,7 @@ class JvmCommandSpec extends FunSuite:
 
     assert(!command(withCoverage).exists(argument => keys.exists(argument.contains)))
 
-  test("the bucket reaches the engine through its environment, under the names the tool reads it from"):
+  test("the bucket reaches the engine through its environment, its timeouts in whole milliseconds"):
     assertEquals(
       JvmCommand.environment(bucket),
       Map(
@@ -109,8 +105,8 @@ class JvmCommandSpec extends FunSuite:
         "BUCKET_NAME" -> "recorded-runs",
         "BUCKET_PREFIX" -> "runs",
         "BUCKET_PATH_STYLE" -> "true",
-        "BUCKET_CONNECT_TIMEOUT" -> "5000ms",
-        "BUCKET_READ_TIMEOUT" -> "30000ms",
-        "BUCKET_CALL_TIMEOUT" -> "120000ms"
+        "BUCKET_CONNECT_TIMEOUT_MILLIS" -> "5000",
+        "BUCKET_READ_TIMEOUT_MILLIS" -> "30000",
+        "BUCKET_CALL_TIMEOUT_MILLIS" -> "120000"
       )
     )

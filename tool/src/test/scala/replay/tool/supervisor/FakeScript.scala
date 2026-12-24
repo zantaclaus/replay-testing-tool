@@ -41,6 +41,9 @@ enum FakeScript:
     */
   case GoesSilent
 
+  /** Holds its first hour after one `Progress`. Its second hour moves for two seconds, and then both are replayed. */
+  case MovesSecondHour
+
   /** Halts after an hour's first `Progress`. */
   case Dies
 

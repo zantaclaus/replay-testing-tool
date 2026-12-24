@@ -4,13 +4,18 @@ import cats.data.NonEmptyList
 import cats.syntax.all.*
 import replay.tool.settings.Environment.*
 
+import java.nio.file.Path
+
 /** Everything that can be set, read once at the start from the environment and nowhere else.
   *
+  * @param webDir
+  *   the folder of the built pages
   * @param examplesPerGroup
   *   example runs the report keeps for each group
   */
 final case class Settings(
     httpPort: Int,
+    webDir: Path,
     database: DatabaseSettings,
     registry: RegistrySettings,
     bucket: BucketSettings,
@@ -34,6 +39,7 @@ object Settings:
     val env = Environment(variables)
     (
       env.optional("HTTP_PORT", 8080)(wholeNumber(from = 1, to = 65535)),
+      env.optional("WEB_DIR", Path.of("/opt/replay/web"))(path),
       DatabaseSettings.read(env),
       RegistrySettings.read(env),
       BucketSettings.read(env),

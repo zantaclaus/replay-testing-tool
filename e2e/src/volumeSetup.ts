@@ -1,0 +1,6 @@
+import { threeDays } from './data';
+import { startStack } from './stack/lifecycle';
+
+export default async function setup(): Promise<void> {
+  await startStack(threeDays);
+}

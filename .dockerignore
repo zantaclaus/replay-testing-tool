@@ -1,0 +1,32 @@
+# The images are built from the build definition, the main sources and web/. Everything else stays out of the
+# build context, so editing a test or a document rebuilds nothing.
+.git
+.playground
+.claude
+.idea
+.vscode
+.bsp
+.metals
+.bloop
+**/target
+**/node_modules
+**/dist
+**/src/test
+# web/src/test is test support that the pages' type check reads, not a Scala test tree.
+!web/src/test
+**/*.log
+**/.DS_Store
+web/screenshots
+web/test-results
+e2e
+docs
+design
+contract
+compose
+scripts
+mock-data
+sample-handler-*
+Dockerfile
+docker-compose.yml
+Makefile
+README.md

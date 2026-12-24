@@ -8,7 +8,7 @@ import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.protocol.AttemptId
 import replay.tool.database.Database
-import replay.tool.queue.Columns.given
+import replay.tool.database.StoredWords.given
 import replay.tool.settings.{DatabaseSettings, QueueSettings}
 
 import java.util.UUID

@@ -1,0 +1,164 @@
+# The playground: everything the Replay Tool needs, on one laptop. No service reaches outside it at run time, and
+# every published port is bound to 127.0.0.1. All credentials here are playground values.
+#
+#   docker compose down      keeps the data
+#   docker compose down -v   resets it
+#
+# A second stack runs beside this one under another project name and other host ports, which is how the end-to-end
+# tests leave the playground's data alone: COMPOSE_PROJECT_NAME, TOOL_1_PORT, TOOL_2_PORT, MINIO_PORT,
+# MINIO_CONSOLE_PORT, REGISTRY_PORT and MYSQL_PORT. The scripts in scripts/ read the same variables.
+
+name: replay
+
+x-tool: &tool
+  image: replay-tool
+  build:
+    context: .
+    target: tool
+  environment:
+    DATABASE_URL: jdbc:postgresql://postgres:5432/replay
+    DATABASE_USER: replay
+    DATABASE_PASSWORD: replay-secret
+    REGISTRY_URL: http://registry:5000
+    REGISTRY_REPOSITORY: replay/sample-handler
+    BUCKET_ENDPOINT: http://minio:9000
+    BUCKET_ACCESS_KEY: replay-tool
+    BUCKET_SECRET_KEY: replay-tool-secret
+    BUCKET_NAME: recordings
+    BUCKET_PREFIX: runs
+    WAREHOUSE_URL: jdbc:mysql://mysql:3306/warehouse
+    WAREHOUSE_USER: replay-tool
+    WAREHOUSE_PASSWORD: replay-tool-secret
+    # The default asks for 3 full days before a replay is ready to sign off. The playground asks for none, so the
+    # 3-hour replay of the end-to-end tests can be ready.
+    SIGN_OFF_MIN_FULL_DAYS: 0
+  depends_on:
+    postgres:
+      condition: service_healthy
+    minio-init:
+      condition: service_completed_successfully
+    registry:
+      condition: service_healthy
+    mysql:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://localhost:8080/readiness"]
+    interval: 5s
+    timeout: 3s
+    retries: 3
+    start_period: 60s
+    start_interval: 1s
+  # On SIGTERM an instance cancels its hours in the replay JVM, returns them to the queue and stops that JVM.
+  # Docker's default of 10 s would kill it half-way, and the hours would wait for their lease to expire.
+  stop_grace_period: 1m
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: replay
+      POSTGRES_USER: replay
+      POSTGRES_PASSWORD: replay-secret
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "--username=replay", "--dbname=replay"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: server /data --console-address :9001
+    environment: &minio-root
+      MINIO_ROOT_USER: playground-root
+      MINIO_ROOT_PASSWORD: playground-root-secret
+    ports:
+      - 127.0.0.1:${MINIO_PORT:-9000}:9000
+      - 127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001
+    volumes:
+      - minio:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://localhost:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+
+  minio-init:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    entrypoint: ["/init/init.sh"]
+    environment:
+      <<: *minio-root
+      TOOL_ACCESS_KEY: replay-tool
+      TOOL_SECRET_KEY: replay-tool-secret
+      LOADER_ACCESS_KEY: mock-data-loader
+      LOADER_SECRET_KEY: mock-data-loader-secret
+    volumes:
+      - ./compose/minio:/init:ro
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  registry:
+    image: registry:2
+    ports:
+      # 5000 on a Mac belongs to AirPlay Receiver. Inside the network the registry is still registry:5000; an image
+      # pushed through either address has the same digest.
+      - 127.0.0.1:${REGISTRY_PORT:-5050}:5000
+    volumes:
+      - registry:/var/lib/registry
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "--timeout=2", "http://localhost:5000/v2/"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+
+  mysql:
+    image: mysql:8.4
+    # Nothing replicates from the warehouse, and the binary log would double the disk a load takes.
+    command: --disable-log-bin
+    environment:
+      MYSQL_DATABASE: warehouse
+      MYSQL_ROOT_PASSWORD: playground-root-secret
+    ports:
+      - 127.0.0.1:${MYSQL_PORT:-3306}:3306
+    volumes:
+      - mysql:/var/lib/mysql
+      - ./compose/mysql/users.sql:/docker-entrypoint-initdb.d/users.sql:ro
+    healthcheck:
+      # Over TCP: while the entrypoint creates the database and the users, the server listens on its socket only.
+      test: ["CMD-SHELL", "mysqladmin ping --host=127.0.0.1 --user=root --password=$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+  tool-1:
+    <<: *tool
+    ports:
+      - 127.0.0.1:${TOOL_1_PORT:-8081}:8080
+    volumes:
+      - image-cache-1:/var/cache/replay/images
+
+  tool-2:
+    <<: *tool
+    ports:
+      - 127.0.0.1:${TOOL_2_PORT:-8082}:8080
+    volumes:
+      - image-cache-2:/var/cache/replay/images
+
+volumes:
+  postgres:
+  minio:
+  registry:
+  mysql:
+  # An image cache belongs to one instance and is never shared.
+  image-cache-1:
+  image-cache-2:

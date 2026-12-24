@@ -2,6 +2,7 @@ package replay.tool.images
 
 import cats.data.EitherT
 import cats.effect.{IO, Resource}
+import cats.syntax.all.*
 import fs2.Stream
 import io.circe.Decoder
 import io.circe.parser.decode
@@ -36,6 +37,12 @@ final class Registry(client: Client[IO], settings: RegistrySettings, tagsPerPage
     from((repository / "tags" / "list").withQueryParam("n", tagsPerPage)).value.map:
       case Left(UnknownImage) => Right(Nil)
       case listed => listed
+
+  /** Succeeds when the registry answers its version check, and fails when it does not: what a readiness probe asks.
+    */
+  val ping: IO[Unit] =
+    inTime(get(root / "v2" / "", Registry.json)(_ => IO.pure(Right(()))))
+      .flatMap(answer => IO.fromEither(answer.leftMap(failure => IllegalStateException(failure.toString))))
 
   /** The layers of the image a tag or a digest names. The digest is worked out from the bytes the registry sent, so it
     * names what was read whatever the registry says.
