@@ -144,14 +144,14 @@ final class Worker private (
   /** Waits for the attempt to end in the JVM and ends it in the queue. Once the JVM has answered, the queue is told
     * even when this instance is shutting down, so an hour that was replayed is not replayed again for that.
     *
-    * There may be room for one more hour when the JVM has counted the hour's runs, when it has answered for the hour,
-    * and when the hour has left this instance's hands.
+    * There may be room for one more hour whenever the JVM says how far it is with the hour, when it has answered for
+    * the hour, and when the hour has left this instance's hands.
     */
   private def end(flight: Flight, inJvm: HourAttempt, binding: Binding): IO[Unit] =
     val attempt = flight.claimed.attempt
     val thereMayBeRoom = roomMade.tryOffer(()).void
     IO.uncancelable: poll =>
-      poll((inJvm.counted *> thereMayBeRoom).background.surround(inJvm.outcome)).flatMap: outcome =>
+      poll((inJvm.moved *> thereMayBeRoom).foreverM.background.surround(inJvm.outcome)).flatMap: outcome =>
         state.update(_.answered(attempt)) *> thereMayBeRoom *>
           inQueue(attempt, flight.steps, binding, outcome)
             .handleErrorWith:

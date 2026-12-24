@@ -6,7 +6,7 @@ object Fixtures:
 
   def call(service: String, operation: String): CallName = CallName.parse(service, operation).get
 
-  def path(text: String): Path = Path.parse(text).get
+  def path(text: String): Path = Path.read(text).get
 
   def pattern(text: String): RulePattern = RulePattern.parse(text).get
 

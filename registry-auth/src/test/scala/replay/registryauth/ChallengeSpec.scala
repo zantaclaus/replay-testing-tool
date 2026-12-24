@@ -1,4 +1,4 @@
-package replay.imagebuild
+package replay.registryauth
 
 import munit.FunSuite
 

@@ -4,6 +4,13 @@
   gap: var(--space-6);
 }
 
+.notLoaded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .on {
   color: var(--color-text-muted);
   font-weight: 400;

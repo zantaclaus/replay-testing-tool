@@ -95,17 +95,36 @@ class ReplayJvmSpec extends CatsEffectSuite:
     withEngine(HoldsHours): jvm =>
       start(jvm, attempt(nine)).flatMap(hour => eventuallySeen(hour.progress)(_ == Some(FakeEngine.progress))).void
 
-  test("an hour is counted as soon as the engine says how many runs it has, long before it ends"):
-    withEngine(HoldsHours): jvm =>
-      start(jvm, attempt(nine)).flatMap(_.counted)
+  private def movesWithin(hour: HourAttempt, within: FiniteDuration): IO[Boolean] =
+    hour.moved.as(true).timeoutTo(within, IO.pure(false))
 
-  test("an hour whose runs the engine has not counted yet shows no total, and is not counted"):
+  test("an hour has moved as soon as the engine says how many runs it has, long before it ends"):
+    withEngine(HoldsHours): jvm =>
+      start(jvm, attempt(nine)).flatMap(_.moved)
+
+  test("an hour moves again each time the engine says something new of it"):
+    withEngine(MovesSecondHour): jvm =>
+      for
+        _ <- start(jvm, attempt(nine))
+        second <- start(jvm, attempt(ten))
+        _ <- second.moved.replicateA_(3).timeout(FakeEngine.secondHourMoves)
+      yield ()
+
+  test("an hour of which the engine says nothing new has not moved"):
+    withEngine(HoldsHours): jvm =>
+      for
+        hour <- start(jvm, attempt(nine))
+        _ <- hour.moved
+        again <- movesWithin(hour, 200.millis)
+      yield assert(!again)
+
+  test("an hour whose runs the engine has not counted yet shows no total, and has not moved"):
     withEngine(NotCountedYet): jvm =>
       for
         hour <- start(jvm, attempt(nine))
         _ <- eventuallySeen(hour.progress)(_ == Some(AttemptProgress(runsDone = 0, runsTotal = None)))
-        counted <- hour.counted.as(true).timeoutTo(200.millis, IO.pure(false))
-      yield assert(!counted)
+        moved <- movesWithin(hour, 200.millis)
+      yield assert(!moved)
 
   test("an hour that has ended shows no progress"):
     withEngine(Happy): jvm =>

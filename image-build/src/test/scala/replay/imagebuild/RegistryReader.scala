@@ -2,6 +2,7 @@ package replay.imagebuild
 
 import io.circe.Json
 import io.circe.parser.parse
+import replay.registryauth.Credentials
 
 import java.net.URI
 import java.net.http.HttpResponse.BodyHandlers

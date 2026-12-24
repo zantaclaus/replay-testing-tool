@@ -350,3 +350,30 @@
   text-align: center;
   white-space: nowrap;
 }
+
+/* Failed hours card */
+
+.failedHead {
+  padding: 20px var(--space-6);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.failedTable {
+  --table-edge: 24px;
+}
+
+.failedTable .attempts {
+  text-align: right;
+}
+
+.allFailed {
+  padding: 14px var(--space-6);
+  border-top: 1px dashed var(--color-line);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

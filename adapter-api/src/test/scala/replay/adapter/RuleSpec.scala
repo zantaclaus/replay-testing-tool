@@ -44,4 +44,32 @@ class RuleSpec extends FunSuite:
   test("a rule without a reason is refused"):
     val refused = intercept[IllegalArgumentException](Rule.ignore("state:/summary").approved("  "))
 
-    assertEquals(refused.getMessage, "the rule on state:/summary needs a reason")
+    assertEquals(
+      refused.getMessage,
+      "the rule on state:/summary needs a reason: say why in approved(...) or proposed(...)"
+    )
+
+  test("a rule whose reason is null is refused like one without a reason"):
+    val refused = intercept[IllegalArgumentException](Rule.ignore("state:/summary").proposed(null))
+
+    assertEquals(
+      refused.getMessage,
+      "the rule on state:/summary needs a reason: say why in approved(...) or proposed(...)"
+    )
+
+  test("a rule made with a null kind is refused, and told the factories that give it one"):
+    val refused = intercept[IllegalArgumentException](Rule(null, "state:/summary", true, why))
+
+    assertEquals(
+      refused.getMessage,
+      "a rule needs a kind: make it with Rule.ignore, Rule.presence, Rule.mask or Rule.expected"
+    )
+
+  test("a rule made with a null pattern is refused, and told the forms a pattern has"):
+    val refused = intercept[IllegalArgumentException](Rule.ignore(null).approved(why))
+
+    assertEquals(
+      refused.getMessage,
+      "a rule needs a pattern (a pattern is state:/a/*/b, call:<service>.<operation>:request/a/*/b" +
+        " or call:<service>.<operation>; a list index is written *)"
+    )

@@ -9,7 +9,7 @@ import { ReplaysPage } from '../replays/ReplaysPage';
 import { ServicePage } from '../service/ServicePage';
 
 /** The pages already at hand, so that a test sees a page the moment it is opened. */
-const pages: Pages = {
+const pagesAtHand: Pages = {
   Replays: ReplaysPage,
   NewReplay: NewReplayPage,
   Replay: ReplayPage,
@@ -22,12 +22,15 @@ function Address() {
 }
 
 /** Opens the app at a path, as a browser would, with a user to act on it. */
-export function renderApp(path: string): { user: UserEvent; address: () => string } {
+export function renderApp(
+  path: string,
+  pages: Partial<Pages> = {},
+): { user: UserEvent; address: () => string } {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
-        <AppRoutes pages={pages} />
+        <AppRoutes pages={{ ...pagesAtHand, ...pages }} />
         <Address />
       </MemoryRouter>
     </QueryClientProvider>,

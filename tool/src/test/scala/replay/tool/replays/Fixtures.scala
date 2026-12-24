@@ -5,7 +5,7 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.domain.{Hour, VerdictCounts}
-import replay.tool.images.{Image, ImagePin}
+import replay.tool.images.{Digest, Image, ImagePin}
 import replay.tool.queue.{AttemptCause, HourStatus}
 
 import java.time.Instant
@@ -15,7 +15,7 @@ object Fixtures:
 
   val pin: ImagePin = ImagePin(
     commit = "7d3c0e5a9b1f4c2d8e6a0b3f5c7d9e1a2b4c6d80",
-    digest = "sha256:b7e2d9c4a1f6e3b8d5c0a7f2e9b4d1c6a3f8e5b0d7c2a9f4e1b6d3c8a5f0e7b2"
+    digest = Digest.parse("sha256:b7e2d9c4a1f6e3b8d5c0a7f2e9b4d1c6a3f8e5b0d7c2a9f4e1b6d3c8a5f0e7b2").get
   )
 
   val supportedAdapterApi = 1

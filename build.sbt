@@ -41,6 +41,8 @@ lazy val recording = project
       (hadoopForParquetWriter ++ testcontainers ++ minioContainer).map(_ % Test)
   )
 
+lazy val `registry-auth` = project.settings(scalaModule, libraryDependencies += circeParser)
+
 lazy val engine = project
   .dependsOn(`adapter-api`, protocol, recording % "compile->compile;test->test")
   .settings(
@@ -54,7 +56,7 @@ lazy val pushSampleImages =
   inputKey[Unit]("Pushes the three sample handler images: pushSampleImages <registry url> <repository>")
 
 lazy val `image-build` = project
-  .dependsOn(engine % "compile->compile;test->test")
+  .dependsOn(engine % "compile->compile;test->test", `registry-auth`)
   .settings(
     scalaModule,
     libraryDependencies ++= commonsCompress +: testcontainers.map(_ % Test),
@@ -93,7 +95,7 @@ def sampleImage(handler: Project, pullRequest: Int) = Def.task {
 }
 
 lazy val tool = project
-  .dependsOn(protocol, recording % "compile->compile;test->test")
+  .dependsOn(protocol, recording % "compile->compile;test->test", `registry-auth`)
   .settings(
     scalaModule,
     readOnlyBucketCheck,
@@ -109,7 +111,8 @@ lazy val tool = project
       awsS3
     ) ++
       http4s ++ doobie ++ flyway ++ logging ++
-      (Seq(munitCatsEffect) ++ testcontainers ++ postgresContainer ++ mysqlContainer ++ minioContainer).map(_ % Test),
+      (Seq(munitCatsEffect, catsEffectTestkit) ++ testcontainers ++ postgresContainer ++ mysqlContainer ++
+        minioContainer).map(_ % Test),
     // The API samples and their document are checked against the codecs; the web tests read the same samples.
     Test / javaOptions ++= Seq(
       s"-Dreplay.contract=${(ThisBuild / baseDirectory).value / "contract"}",
@@ -138,7 +141,7 @@ lazy val `sample-handler-v2-approved` = project
   )
 
 lazy val `mock-data` = project
-  .dependsOn(`sample-handler-v1`, recording, `adapter-api` % Test)
+  .dependsOn(`sample-handler-v1`, recording % "compile->compile;test->test", `adapter-api` % Test)
   .settings(
     scalaModule,
     libraryDependencies ++= (mysql +: hadoopForParquetWriter) ++
@@ -166,6 +169,7 @@ lazy val root = project
     domain,
     protocol,
     recording,
+    `registry-auth`,
     engine,
     `image-build`,
     tool,

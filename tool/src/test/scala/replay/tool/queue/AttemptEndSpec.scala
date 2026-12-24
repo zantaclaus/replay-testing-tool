@@ -171,6 +171,24 @@ class AttemptEndSpec extends QueueSuite:
         List((Some("hour failed"), Some("adapter not loaded")))
       )
 
+  test("a start failure ends an hour no earlier than it was claimed, also when it began before the claim"):
+    val queue = queueOf()
+    def claimedAfterTheFailureBegins(replay: UUID) =
+      sql"UPDATE replay_hour SET claimed_at = now() + interval '1 second' WHERE replay_id = $replay".update.run *>
+        sql"UPDATE hour_attempt SET claimed_at = now() + interval '1 second' WHERE replay_id = $replay".update.run
+    val endedInOrder =
+      for
+        replay <- replayOf("2026120800")
+        _ <- claimBy(queue)
+        _ <- claimedAfterTheFailureBegins(replay).transact(transactor)
+        _ <- queue.startFailed(replay, StartFailure.AdapterNotLoaded)
+        inOrder <- sql"""SELECT h.finished_at >= h.claimed_at AND a.ended_at >= a.claimed_at
+                         FROM replay_hour h JOIN hour_attempt a USING (replay_id, hour)
+                         WHERE h.replay_id = $replay""".query[Boolean].unique.transact(transactor)
+      yield inOrder
+
+    assertIO(endedInOrder, true)
+
   test("a start failure leaves the hours of other replays alone"):
     val queue = queueOf()
     for

@@ -2,5 +2,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
   gap: var(--space-6);
-  align-items: start;
+}
+
+.instance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
 }

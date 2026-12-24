@@ -24,9 +24,9 @@ class ImageCacheSpec extends CatsEffectSuite:
   private val b = pinOf('b')
   private val c = pinOf('c')
 
-  private def pinOf(character: Char): ImagePin = ImagePin(commit(character.toString), digest(character).written)
+  private def pinOf(character: Char): ImagePin = ImagePin(commit(character.toString), digest(character))
 
-  private def folderOf(pin: ImagePin): String = pin.digest.replace(':', '-')
+  private def folderOf(pin: ImagePin): String = pin.digest.written.replace(':', '-')
 
   /** A cache with room for this many of the test's images. */
   private def settings(folder: Path, images: Int): ImageCacheSettings =
@@ -169,11 +169,6 @@ class ImageCacheSpec extends CatsEffectSuite:
             found <- List(first, second).traverse(_.joinWithNever)
           yield found
       yield assertEquals(found, List(Left(UnknownImage), Left(UnknownImage)))
-
-  test("a digest that is not one names no image, and nothing is pulled"):
-    cacheOf(images = 2): (cache, _, asked) =>
-      cache.use(ImagePin(commit("a"), "sha256:../../elsewhere")).use(IO.pure).assertEquals(Left(UnknownImage)) >>
-        asked.get.assertEquals(Nil)
 
   test("after a restart the cache holds what it held, and what a pull left unfinished is gone"):
     temporaryFolder.use: folder =>

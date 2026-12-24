@@ -4,6 +4,7 @@ import {
   coveredShare,
   fileRows,
   filterFiles,
+  filterGaps,
   gapLabel,
   gapRows,
   gapSentence,
@@ -79,6 +80,13 @@ it('every gap is listed with its lines, its kind and the line a link lands on', 
     ['Line 44', 'partly covered', 44, 'LineAllocator.scala'],
   ]);
   expect(gapLabel({ first: 7, last: 7 })).toBe('Line 7');
+});
+
+it('a search of the gaps keeps the gaps of the files whose path has the text', () => {
+  const gaps = gapRows(measured().files);
+
+  expect(filterGaps(gaps, 'lineALLOCATOR')).toEqual(gaps);
+  expect(filterGaps(gaps, 'Codecs')).toEqual([]);
 });
 
 it('the summary says how many lines have a gap and in how many files', () => {

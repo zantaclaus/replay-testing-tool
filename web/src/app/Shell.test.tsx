@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react';
+import { lazy } from 'react';
 import { answer, fakeApi, sampleRoutes } from '../test/fakeApi';
 import { sample } from '../test/contract';
 import { renderApp } from '../test/renderApp';
@@ -102,4 +103,32 @@ it('says so when an address leads to no page', () => {
   renderApp('/nowhere');
 
   expect(screen.getByRole('heading', { name: 'No such page' })).toBeVisible();
+});
+
+it('holds the place of a page whose code is on its way', async () => {
+  fakeApi();
+  const never = new Promise<never>(() => undefined);
+
+  renderApp('/service', { Service: lazy(() => never) });
+
+  expect(await screen.findByRole('status', { name: 'Loading the page' })).toBeVisible();
+  expect(navigation().getByRole('link', { name: /^Service/ })).toBeVisible();
+});
+
+it('keeps the navigation and says so when the code of a page cannot be fetched, until the reader goes elsewhere', async () => {
+  fakeApi();
+  // React reports what the boundary caught; the report is not what this test is about.
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const gone = lazy(() =>
+    Promise.reject(new TypeError('Failed to fetch dynamically imported module')),
+  );
+  const { user } = renderApp('/service', { Service: gone });
+
+  expect(
+    await screen.findByRole('heading', { name: 'This page could not be loaded' }),
+  ).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await user.click(navigation().getByRole('link', { name: /^Replays/ }));
+
+  expect(await screen.findByRole('heading', { name: 'Replays' })).toBeVisible();
 });

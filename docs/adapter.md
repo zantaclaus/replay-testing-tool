@@ -181,14 +181,20 @@ is a `missing` difference at `call:<service>.<operation>`.
 Before a path is stored or shown it is generalised: every segment that is not a name becomes `*`. A name has the
 shape `[A-Za-z_][A-Za-z0-9_-]{0,63}`, and none of its hyphen-separated parts starts with a digit or is eight or more
 hex digits. So `warehouse-id`, `x1` and `_meta` are names; a list index, a UUID, a hash, `ABC-123` and
-`order-2026-12-01` become `*`. The same difference in many runs is then one group, and an id used as a map key is not
-shown. Service and operation names follow the same rule. A difference has a kind: `missing`
-(recorded only), `added` (new only), `changed` (the value differs) or `type` (the JSON type differs).
+`order-2026-12-01` become `*`. The same difference in many runs is then one group, and an id of those shapes used as
+a map key is not shown. Service and operation names follow the same rule. The rule looks at the shape only, and it
+costs real names that have such a part: a field `address-line-1` or `utf-8` is shown as `*`, and a call to a service
+or an operation named `charge-3ds` or `deadbeef` makes the run `unit failed` with `call name`. Name fields and calls
+without a part that starts with a digit; underscores are never split, so `address_line_1` is a name. A difference has
+a kind: `missing` (recorded only), `added` (new only), `changed` (the value differs) or `type` (the JSON type
+differs).
 
 **Rules.** A rule is a kind on a path pattern. A pattern has the three forms of a path; a segment is a name, `*`
 (exactly one segment) or `**` (any number, also none), and a service or operation is a name or `*`. Because paths are
-generalised, a pattern cannot name a list index: write `state:/lines/*/total`. A `Rule` checks its pattern when it is
-made, and the exception lists the three forms, so a unit test that touches the rules catches a bad pattern. A pattern
+generalised, a pattern cannot name a list index: write `state:/lines/*/total`. A `Rule` checks itself when it is
+made: a pattern that is missing or not one of the three forms (the exception lists them), a missing kind, and a
+reason that is missing or blank are each an `IllegalArgumentException` that says what to write. So a unit test that
+touches the rules catches a bad one. A pattern
 may name any segment of the plain shape; one that names an id-like segment, such as `state:/batches/ABC-123/total`, is
 accepted and never matches, because that segment is always shown as `*`.
 
@@ -318,9 +324,15 @@ adapter is unit-tested by passing a lambda.
 - Clocks, random values and generated ids are handled only by `ignore` or `mask` rules.
 - A handler with no constructor seam for its clients cannot be adapted without changing it.
 - Service and operation names are strings. A typo makes every run an `unrecorded call`.
-- Generalising looks at the shape of a path segment. A recorded value that is used as a map key or a call name and
-  is a plain word, such as a surname, passes as a name and would be shown. Ids, hashes and anything with a part that
-  starts with a digit do not pass.
+- Generalising looks at the shape of a path segment, and the shape is a guess that is wrong both ways.
+  - A recorded value used as a map key passes as a name, and is stored and shown, when it starts with a letter and
+    none of its hyphen-separated parts starts with a digit or is eight or more hex digits: a surname, `SKU_12345`,
+    `user42`, `WH-A12`, `john_doe_1985`. Only a hyphen splits a name, so nothing joined by underscores is looked
+    into. A handler whose output or requests are keyed by such values shows them in its paths. Closing this needs the
+    adapter to say which paths are maps, which the contract does not have.
+  - A real name with a part that looks like an id is taken for one: `address-line-1`, `utf-8`, `charge-3ds`,
+    `deadbeef`. As a field it is shown as `*`, and a rule that names it never matches. As a service or an operation
+    it makes every run that calls it `unit failed`.
 - `bad input` does not name the field that was malformed.
 - The adapter and the handler see raw recorded JSON. The replay JVM discards what they print, but an adapter that
   writes to a file or a socket of its own is not stopped.
@@ -407,7 +419,7 @@ overwrite each other's `PR-7`.
    | `--registry`, `--repository` | where to push. They must name the registry and the repository the tool reads, its `REGISTRY_URL` and `REGISTRY_REPOSITORY`. A push anywhere else succeeds and the tool never lists it |
    | `--pull-request` | optional; also pushes `PR-<n>`, which the New replay page lists |
    | `--built-at` | optional; the time the image says it was built at. Default: now |
-   | `REGISTRY_USER`, `REGISTRY_PASSWORD` | environment, optional, both or neither: the user to push as. Basic and Bearer-token registries are answered. They are never read from the command line and never printed |
+   | `REGISTRY_USER`, `REGISTRY_PASSWORD` | environment, optional, both or neither: the user to push as. Basic and Bearer-token registries are answered. They are never read from the command line and never printed, and they go only to the registry's own host and to the token service it names. The tool reads the registry with variables of the same two names (`docs/settings.md`) |
 
    - **The class path.** Build tools print class folders by default, which are refused. Ask for jars:
 

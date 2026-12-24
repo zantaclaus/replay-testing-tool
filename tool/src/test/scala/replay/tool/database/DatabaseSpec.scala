@@ -20,7 +20,7 @@ class DatabaseSpec extends PostgresSuite:
 
   private def insertReplay(id: UUID, status: String = "queued"): ConnectionIO[Int] =
     sql"""INSERT INTO replay (id, handler, image_commit, image_digest, from_hour, to_hour, lanes, coverage, status)
-          VALUES ($id, 'allocate-order', 'commit', 'sha256:digest', $hour, $hour, 4, true, $status)""".update.run
+          VALUES ($id, 'allocate-order', 'commit', ${ReplayRows.imageDigest}, $hour, $hour, 4, true, $status)""".update.run
 
   private def insertHour(replay: UUID, status: String = "queued"): ConnectionIO[Int] =
     sql"INSERT INTO replay_hour (replay_id, hour, status) VALUES ($replay, $hour, $status)".update.run

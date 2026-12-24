@@ -20,6 +20,7 @@ help:
 	@echo
 	@echo "The end-to-end tests, the volume replay and the bench start a stack of their own (project replay-e2e),"
 	@echo "from nothing, beside the playground. Its host ports are in e2e/src/stack/stack.ts."
+	@echo "The volume replay and the bench give that stack 8 CPUs, the cores of the targets: E2E_CPUS names another number."
 
 up:
 	scripts/up.sh

@@ -135,4 +135,6 @@ export interface ServiceReadiness {
   registry: string;
   bucket: string;
   queue: { workers: number; busy: number; waiting: number };
+  /** Of the instance that answers, not of its replay JVM. */
+  memory: { heapUsedBytes: number; heapMaxBytes: number; nonHeapUsedBytes: number };
 }

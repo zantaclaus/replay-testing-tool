@@ -5,7 +5,7 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import io.circe.syntax.*
-import replay.domain.Hour
+import replay.domain.{Hour, ReasonKind}
 import replay.protocol.AttemptId
 import replay.tool.database.StoredWords.given
 
@@ -28,7 +28,7 @@ private[queue] object HourSave:
     sql"""SELECT 1
           FROM replay_hour
           WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour}
-            AND holder = $holder AND attempt = ${attempt.number} AND status = 'running'
+            AND holder = $holder AND attempt = ${attempt.number} AND status = ${HourStatus.Running}
           FOR UPDATE""".query[Int]
 
   private def groups(attempt: AttemptId, result: HourResult): ConnectionIO[Int] =
@@ -37,13 +37,13 @@ private[queue] object HourSave:
         attempt.replay,
         attempt.hour,
         seq,
-        group.reason.kind.word,
+        group.reason.kind,
         group.reason.detail,
         group.runs,
         group.first.file,
         group.first.row
       )
-    Update[(UUID, Hour, Int, String, String, Long, Int, Long)](
+    Update[(UUID, Hour, Int, ReasonKind, String, Long, Int, Long)](
       """INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs, first_file, first_row)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)"""
     ).updateMany(rows)
@@ -56,11 +56,11 @@ private[queue] object HourSave:
         run.position.file,
         run.position.row,
         run.runId,
-        run.reason.kind.word,
+        run.reason.kind,
         run.reason.detail,
         run.differences.asJson.noSpaces
       )
-    Update[(UUID, Hour, Int, Long, String, String, String, String)](
+    Update[(UUID, Hour, Int, Long, String, ReasonKind, String, String)](
       """INSERT INTO non_match_run
            (replay_id, hour, position_file, position_row, run_id, reason_kind, reason_detail, differences)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb)"""
@@ -71,9 +71,9 @@ private[queue] object HourSave:
     val (coverage, coverageFailure) = result.coverage match
       case HourCoverage.Recorded(data) => (Some(data), None)
       case HourCoverage.Off => (None, None)
-      case HourCoverage.NotRecorded(warning) => (None, Some(warning.word))
+      case HourCoverage.NotRecorded(warning) => (None, Some(warning))
     sql"""UPDATE replay_hour
-          SET status = 'finished',
+          SET status = ${HourStatus.Finished},
               finished_at = now(),
               holder = NULL,
               heartbeat_at = NULL,
@@ -87,4 +87,4 @@ private[queue] object HourSave:
               rule_hits = ${result.ruleHits.asJson.noSpaces}::jsonb,
               coverage = $coverage,
               coverage_failure = $coverageFailure
-          WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour} AND status = 'running'""".update
+          WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour} AND status = ${HourStatus.Running}""".update

@@ -1,6 +1,7 @@
 package replay.tool.settings
 
 import munit.FunSuite
+import replay.registryauth.Credentials
 
 import java.net.URI
 import java.nio.file.Path
@@ -27,13 +28,15 @@ class SettingsSpec extends FunSuite:
     "WAREHOUSE_PASSWORD" -> "warehouse-password"
   )
 
-  /** Every variable that has a default, set to something else. */
+  /** Every variable that may be left out, set to something else than what leaving it out gives. */
   private val ownVariables = Map(
     "HTTP_PORT" -> "9090",
     "WEB_DIR" -> "/srv/web",
     "DATABASE_POOL_SIZE" -> "20",
     "DATABASE_STATEMENT_TIMEOUT" -> "45s",
     "DATABASE_LOCK_TIMEOUT" -> "800ms",
+    "REGISTRY_USER" -> "reader",
+    "REGISTRY_PASSWORD" -> "registry-password",
     "REGISTRY_TIMEOUT" -> "7s",
     "BUCKET_REGION" -> "ap-southeast-1",
     "BUCKET_PATH_STYLE" -> "false",
@@ -71,6 +74,8 @@ class SettingsSpec extends FunSuite:
   private val anyText = Set(
     "DATABASE_USER",
     "DATABASE_PASSWORD",
+    "REGISTRY_USER",
+    "REGISTRY_PASSWORD",
     "BUCKET_ACCESS_KEY",
     "BUCKET_SECRET_KEY",
     "WAREHOUSE_USER",
@@ -97,7 +102,12 @@ class SettingsSpec extends FunSuite:
         statementTimeout = 30.seconds,
         lockTimeout = 5.seconds
       ),
-      RegistrySettings(URI("http://registry:5000"), repository = "replay/handlers", timeout = 30.seconds),
+      RegistrySettings(
+        URI("http://registry:5000"),
+        repository = "replay/handlers",
+        credentials = None,
+        timeout = 30.seconds
+      ),
       BucketSettings(
         endpoint = URI("http://minio:9000"),
         region = "us-east-1",
@@ -156,7 +166,12 @@ class SettingsSpec extends FunSuite:
         statementTimeout = 45.seconds,
         lockTimeout = 800.millis
       ),
-      RegistrySettings(URI("http://registry:5000"), repository = "replay/handlers", timeout = 7.seconds),
+      RegistrySettings(
+        URI("http://registry:5000"),
+        repository = "replay/handlers",
+        credentials = Some(Credentials("reader", "registry-password")),
+        timeout = 7.seconds
+      ),
       BucketSettings(
         endpoint = URI("http://minio:9000"),
         region = "ap-southeast-1",
@@ -391,9 +406,18 @@ class SettingsSpec extends FunSuite:
     found.foreach(error => assert(!error.message.contains(wrong), error.variable))
     found.foreach(error => assert(error.message.startsWith(error.variable), error.variable))
 
-  test("a secret does not show its value when it is printed"):
-    val loaded = settings()
+  test("the registry's user and password are set together or not at all"):
+    assertEquals(errors("REGISTRY_USER" -> "reader"), List("REGISTRY_PASSWORD is not set, and REGISTRY_USER is"))
+    assertEquals(
+      errors("REGISTRY_PASSWORD" -> "registry-password"),
+      List("REGISTRY_USER is not set, and REGISTRY_PASSWORD is")
+    )
+    assertEquals(errors("REGISTRY_USER" -> "", "REGISTRY_PASSWORD" -> " "), Nil)
 
+  test("a secret does not show its value when it is printed"):
+    val loaded = settings("REGISTRY_USER" -> "reader", "REGISTRY_PASSWORD" -> "registry-password")
+
+    assert(!loaded.toString.contains("registry-password"))
     assert(!loaded.toString.contains("database-password"))
     assert(!loaded.toString.contains("bucket-secret-key"))
     assert(!loaded.toString.contains("warehouse-password"))

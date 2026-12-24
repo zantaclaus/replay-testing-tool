@@ -84,8 +84,8 @@ final class Registry(client: Client[IO], settings: RegistrySettings, tagsPerPage
 
 object Registry:
 
-  /** An HTTP client for a registry. No read from it waits longer than the timeout, and it follows a registry that keeps
-    * its layers in another store.
+  /** An HTTP client for a registry. No read from it waits longer than the timeout. It follows a registry that keeps its
+    * layers in another store, and reads as the user of the settings without telling that store who the user is.
     */
   def client(settings: RegistrySettings): Resource[IO, Client[IO]] =
     EmberClientBuilder
@@ -93,6 +93,7 @@ object Registry:
       .withTimeout(Duration.Inf)
       .withIdleConnectionTime(settings.timeout)
       .build
+      .evalMap(Authorized(settings))
       .map(FollowRedirect(maxRedirects = 3))
 
   private val json = Accept(MediaType.application.json)

@@ -12,7 +12,7 @@ import replay.tool.images.Fixtures.*
 import replay.tool.images.ImageFailure.{RegistryFailed, UnknownImage}
 import replay.tool.images.ImageReference.PullRequest
 import replay.tool.images.RegistryFault.*
-import replay.tool.settings.{ByteSize, ImageCacheSettings, RegistrySettings}
+import replay.tool.settings.{ByteSize, ImageCacheSettings}
 
 import java.net.{ServerSocket, URI}
 import java.nio.charset.StandardCharsets.UTF_8
@@ -34,7 +34,7 @@ class RegistryFailuresSpec extends CatsEffectSuite:
 
   test("a registry nothing listens at is unreachable, for a listing, an image and a pull"):
     val closedPort = Using.resource(new ServerSocket(0))(_.getLocalPort)
-    val settings = RegistrySettings(URI.create(s"http://127.0.0.1:$closedPort"), "replay/handler", 2.seconds)
+    val settings = FakeRegistry.settings.copy(url = URI.create(s"http://127.0.0.1:$closedPort"), timeout = 2.seconds)
 
     Registry
       .client(settings)
@@ -53,7 +53,7 @@ class RegistryFailuresSpec extends CatsEffectSuite:
 
   test("a registry nothing listens at fails a ping"):
     val closedPort = Using.resource(new ServerSocket(0))(_.getLocalPort)
-    val settings = RegistrySettings(URI.create(s"http://127.0.0.1:$closedPort"), "replay/handler", 2.seconds)
+    val settings = FakeRegistry.settings.copy(url = URI.create(s"http://127.0.0.1:$closedPort"), timeout = 2.seconds)
 
     Registry.client(settings).use(Registry(_, settings).ping.attempt).map(answer => assert(answer.isLeft, answer))
 

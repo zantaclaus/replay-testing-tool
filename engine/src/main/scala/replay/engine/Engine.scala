@@ -65,7 +65,9 @@ private[engine] object Engine:
 
   private val ProgressEveryMillis = 1000L
 
-  /** Starts the lanes, and the thread that reports progress about once a second. */
+  /** Starts the lanes, and the thread that reports progress about once a second: an hour whose runs are slow, or that
+    * waits for its turn, still shows that it is alive. What the tool sends the next hour by, each hour reports itself.
+    */
   def start(
       adapter: LoadedAdapter,
       lanes: Int,

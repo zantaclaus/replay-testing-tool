@@ -2,6 +2,7 @@ package replay.imagebuild
 
 import munit.FunSuite
 import replay.imagebuild.Fixtures.{Commit, arguments}
+import replay.registryauth.Credentials
 
 import java.io.File
 import java.net.URI

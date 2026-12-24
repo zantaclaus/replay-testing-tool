@@ -74,7 +74,7 @@ object Heartbeat:
                  ${held.map(_.runsTotal).toArray}::bigint[]
                ) AS held (replay_id, hour, attempt, runs_done, runs_total)
           JOIN replay r ON r.id = held.replay_id
-          WHERE h.holder = $instance AND h.status = 'running'
+          WHERE h.holder = $instance AND h.status = ${HourStatus.Running.inStatement}
             AND h.replay_id = held.replay_id AND h.hour = held.hour AND h.attempt = held.attempt
             AND r.status = 'running'
           RETURNING h.replay_id, h.hour, h.attempt""".query[AttemptId]

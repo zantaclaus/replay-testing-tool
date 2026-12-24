@@ -221,6 +221,15 @@ describe('Coverage', () => {
     );
   });
 
+  it('a search in the gaps view leaves the gaps of the files that match', async () => {
+    const { user } = open('done-ready', 'coverage?view=gaps');
+
+    await user.type(await screen.findByRole('searchbox', { name: 'Search files' }), 'Codecs');
+
+    expect(await screen.findByText('No gap is in a file that matches this search.')).toBeVisible();
+    expect((await card('Gaps')).queryByRole('link', { name: /^Lines? / })).not.toBeInTheDocument();
+  });
+
   it('files can be narrowed to those with a gap', async () => {
     const { id, user, address } = open('done-ready', 'coverage');
 

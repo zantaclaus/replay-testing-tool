@@ -39,7 +39,7 @@ class DescribeSpec extends FunSuite:
 
   private def described(registered: List[String], sources: (String, String)*): Described =
     val jar = FixtureJar.build(Files.createTempDirectory("described"), sources.toMap + handlerClass, registered)
-    Describe.classPath(List(jar), handler = None)
+    Describe.classPath(List(jar))
 
   private def faults(described: Described): List[(String, Option[String])] =
     described.failures.map(failure => (failure.fault.word, failure.adapter))
@@ -50,7 +50,7 @@ class DescribeSpec extends FunSuite:
   private lazy val echoJar: Path = EchoHandler.jar(Files.createTempDirectory("echo"))
 
   test("a class path is described by the adapters registered on it: handler, task types, states, scope and rules"):
-    val echo = Describe.classPath(List(echoJar), handler = None)
+    val echo = Describe.classPath(List(echoJar))
 
     assertEquals(echo.failures, Nil)
     assertEquals(
@@ -75,8 +75,8 @@ class DescribeSpec extends FunSuite:
     Files.createDirectories(statingVersion7.resolve("META-INF"))
     Files.writeString(statingVersion7.resolve(AdapterApi.VERSION_RESOURCE), "version=7\n")
 
-    assertEquals(Describe.classPath(List(echoJar, statingVersion7), handler = None).adapterApi, 7)
-    assertEquals(Describe.classPath(List(echoJar), handler = None).adapterApi, AdapterApi.VERSION)
+    assertEquals(Describe.classPath(List(echoJar, statingVersion7)).adapterApi, 7)
+    assertEquals(Describe.classPath(List(echoJar)).adapterApi, AdapterApi.VERSION)
 
   test("an image is described by the adapters its manifest lists"):
     val image = ImageFolder.echo(Files.createTempDirectory("image"))
@@ -93,6 +93,18 @@ class DescribeSpec extends FunSuite:
     val image = ImageFolder.echo(Files.createTempDirectory("image"))
 
     assertEquals(faults(Describe.image(image, handler = "release-order")), List(("no adapter", None)))
+
+  test("a handler the manifest lists with an adapter that says it is for another handler has no adapter"):
+    val image = ImageFolder.create(
+      Files.createTempDirectory("image"),
+      EchoHandler.jar(Files.createTempDirectory("echo")),
+      ImageFolder.manifest(List(ImageHandler("release-order", EchoHandler.AdapterClass)))
+    )
+
+    val releaseOrder = Describe.image(image, handler = "release-order")
+
+    assertEquals(releaseOrder.handlers, Nil)
+    assertEquals(faults(releaseOrder), List(("no adapter", None)))
 
   test("a folder without a manifest is an unreadable image"):
     assertEquals(
@@ -136,7 +148,7 @@ class DescribeSpec extends FunSuite:
     )
 
     assertEquals(
-      Describe.classPath(List(jar), handler = None).failures.head,
+      Describe.classPath(List(jar)).failures.head,
       threw("orders.OrdersReplay", "java.lang.NoClassDefFoundError: json.Mapper")
     )
 
@@ -249,22 +261,10 @@ class DescribeSpec extends FunSuite:
     assertEquals(mixed.handlers.map(_.description.handler), List("orders"))
     assertEquals(faults(mixed), List(("adapter class not found", Some("orders.Gone"))))
 
-  test("with a handler named, only that handler is described"):
-    val two = FixtureJar.build(
-      Files.createTempDirectory("described"),
-      Map(adapter("orders.OrdersReplay"), adapter("orders.ReturnsReplay", handler = "returns"), handlerClass),
-      registered = List("orders.OrdersReplay", "orders.ReturnsReplay")
-    )
-
-    val returns = Describe.classPath(List(two), handler = Some("returns"))
-
-    assertEquals(returns.handlers.map(_.adapter), List("orders.ReturnsReplay"))
-    assertEquals(returns.failures, Nil)
-
   test("what is described is written and read back as JSON, a fault of the whole image without a class"):
     val written = Described(
       adapterApi = 1,
-      handlers = Describe.classPath(List(echoJar), handler = None).handlers,
+      handlers = Describe.classPath(List(echoJar)).handlers,
       failures = List(
         DescribeFailure(AdapterFault.NoAdapter, adapter = None),
         DescribeFailure(AdapterFault.DuplicateHandler, Some("a.B")),

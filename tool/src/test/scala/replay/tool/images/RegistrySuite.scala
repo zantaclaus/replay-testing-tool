@@ -4,12 +4,8 @@ import cats.effect.{IO, Ref, Resource}
 import cats.syntax.all.*
 import munit.CatsEffectSuite
 import org.http4s.client.Client
-import org.testcontainers.containers.GenericContainer
-import org.testcontainers.containers.wait.strategy.Wait
-import org.testcontainers.utility.DockerImageName
 import replay.tool.settings.RegistrySettings
 
-import java.net.URI
 import java.util.UUID
 import scala.concurrent.duration.{Duration, DurationInt}
 
@@ -18,20 +14,11 @@ trait RegistrySuite extends CatsEffectSuite:
 
   override def munitIOTimeout: Duration = 2.minutes
 
-  private final class RegistryContainer extends GenericContainer[RegistryContainer](DockerImageName.parse("registry:2"))
-
-  private val started: Resource[IO, URI] =
-    Resource
-      .make(IO.blocking {
-        val container = RegistryContainer().withExposedPorts(5000).waitingFor(Wait.forHttp("/v2/"))
-        container.start()
-        container
-      })(container => IO.blocking(container.stop()))
-      .map(container => URI.create(s"http://${container.getHost}:${container.getMappedPort(5000)}"))
-
   private val registry = ResourceSuiteLocalFixture(
     "registry",
-    started.mproduct(url => Registry.client(RegistrySettings(url, "any", 10.seconds)))
+    RegistryContainer.open.mproduct(url =>
+      Registry.client(RegistrySettings(url, "any", credentials = None, 10.seconds))
+    )
   )
 
   override def munitFixtures = List(registry)
@@ -55,4 +42,6 @@ trait RegistrySuite extends CatsEffectSuite:
 
   def repository: IO[Repository] =
     IO.ref(List.empty[String])
-      .map(Repository(RegistrySettings(registry()._1, s"replay/${UUID.randomUUID()}", 10.seconds), _))
+      .map(
+        Repository(RegistrySettings(registry()._1, s"replay/${UUID.randomUUID()}", credentials = None, 10.seconds), _)
+      )

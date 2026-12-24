@@ -154,6 +154,16 @@ class ReportBuilderSpec extends PostgresSuite:
       List(statusChanged -> Some(statusDifference), fraudScreen -> None)
     )
 
+  test(
+    "a run stored when an id still passed for a name gives its group the difference with the id read as any segment"
+  ):
+    val storedEarlier = """{"kept":[{"path":"state:/lines/ABC-123/status","kind":"changed"}],"total":1}"""
+    val replay = stored: replay =>
+      insertFinishedHour(replay, midnight, 0, statusChanged -> 1) *>
+        insertRunAsStored(replay, midnight, row = 0, statusChanged, storedEarlier)
+
+    assertIO(replay.flatMap(reportOf(_)).map(_.groups.map(_.differences)), List(Some(statusDifference)))
+
   test("the stored runs of a later hour are not read once every group has its examples"):
     val replay = stored: replay =>
       insertFinishedHour(replay, midnight, 0, statusChanged -> 5) *>

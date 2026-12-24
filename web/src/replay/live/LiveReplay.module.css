@@ -36,6 +36,16 @@
   color: var(--color-text-muted);
 }
 
+/* A step that is reached changes colour, it does not jump. */
+.number,
+.stepLabel,
+.road {
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+
 .done .number {
   background: var(--accent-fill);
   color: #ffffff;

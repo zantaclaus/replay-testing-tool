@@ -6,6 +6,7 @@ import doobie.*
 import doobie.implicits.*
 
 import replay.protocol.AttemptId
+import replay.tool.database.ReplayRows
 
 import java.util.UUID
 
@@ -19,7 +20,7 @@ class QueryPlanSpec extends QueueSuite:
     val history =
       sql"""INSERT INTO replay
               (id, handler, image_commit, image_digest, from_hour, to_hour, lanes, coverage, status, finished_at)
-            SELECT gen_random_uuid(), 'allocate-order', 'commit', 'sha256:digest', '2026120100', '2026120104', 4, true,
+            SELECT gen_random_uuid(), 'allocate-order', 'commit', ${ReplayRows.imageDigest}, '2026120100', '2026120104', 4, true,
                    'done', now()
             FROM generate_series(1, 2000)""".update.run *>
         sql"""INSERT INTO replay_hour (replay_id, hour, status)

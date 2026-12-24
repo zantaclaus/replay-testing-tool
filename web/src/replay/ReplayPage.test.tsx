@@ -25,6 +25,23 @@ it('says so when the replay is not known', async () => {
 
   expect(await screen.findByText('There is no such replay.')).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Replay 00000000' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
+it('asks for the replay again on "Try again" after it could not be loaded', async () => {
+  const { id, routes } = replayRoutes('done-ready');
+  const detail = routes[`GET /replays/${id}`];
+  routes[`GET /replays/${id}`] = answer(500, { error: 'internal error' });
+  fakeApi(routes);
+  const { user } = renderApp(`/replays/${id}/overview`);
+  const tryAgain = await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.getByRole('alert')).toHaveTextContent('The tool failed to answer.');
+
+  routes[`GET /replays/${id}`] = detail;
+  await user.click(tryAgain);
+
+  expect(await screen.findByRole('navigation', { name: 'Report' })).toBeVisible();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('a tab the page does not have is not found', async () => {
@@ -117,6 +134,19 @@ it('the question keeps the keyboard between its two answers', async () => {
   expect(screen.getByRole('button', { name: 'Keep running' })).toHaveFocus();
 });
 
+it('a click on the words of the question leaves the keyboard with the question', async () => {
+  const { user } = open('running');
+
+  await user.click(await screen.findByRole('button', { name: 'Stop' }));
+  await user.click(screen.getByText(/This cannot be undone\./));
+  await user.tab({ shift: true });
+  expect(screen.getByRole('button', { name: 'Keep running' })).toHaveFocus();
+  await user.click(screen.getByText(/This cannot be undone\./));
+  await user.keyboard('{Escape}');
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+});
+
 it('Stop replay stops the replay once confirmed', async () => {
   const { id, routes } = replayRoutes('running');
   const api = fakeApi({
@@ -129,6 +159,27 @@ it('Stop replay stops the replay once confirmed', async () => {
   await user.click(screen.getByRole('button', { name: 'Stop replay' }));
 
   expect(api.sent).toContainEqual({ method: 'POST', path: `/replays/${id}/stop`, body: undefined });
+  expect(screen.getByRole('button', { name: /^Stop(ping)?$/ })).toHaveFocus();
+});
+
+it('Stop keeps the focus while the replay is being stopped, and does not ask again', async () => {
+  const { id, routes } = replayRoutes('running');
+  const unanswered = new Promise<Response>(() => undefined);
+  fakeApi(routes);
+  const { user } = renderApp(`/replays/${id}/overview`);
+  await user.click(await screen.findByRole('button', { name: 'Stop' }));
+  const tool = vi.fn(() => unanswered);
+  vi.stubGlobal('fetch', tool);
+  await user.click(screen.getByRole('button', { name: 'Stop replay' }));
+
+  const stopping = await screen.findByRole('button', { name: 'Stopping' });
+  expect(stopping).toHaveFocus();
+  // A browser takes the focus from a button that becomes disabled; jsdom does not.
+  expect(stopping).toBeEnabled();
+  expect(stopping).toHaveAttribute('aria-disabled', 'true');
+  await user.click(stopping);
+
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
 });
 
 it('says so when the replay could not be stopped', async () => {
@@ -240,13 +291,29 @@ it('the overview sums up measured coverage and names the files with gaps', async
 });
 
 it('a failed replay names its failure above a report without runs', async () => {
-  open('failed');
+  const { id } = open('failed');
 
   expect(await screen.findByText('Replay failed: no hour finished')).toBeVisible();
   expect(screen.getByRole('heading', { name: 'No runs replayed' })).toBeVisible();
   expect(screen.getByText('Warning: not every hour finished with coverage data.')).toBeVisible();
-  expect(screen.getByRole('link', { name: 'See the hours' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'See the failed hours' })).toHaveAttribute(
+    'href',
+    `/replays/${id}/hours?show=failed`,
+  );
   expect(screen.getByRole('img', { name: '2 hours: 2 failed' })).toBeVisible();
+});
+
+it('the overview of a replay with a failed hour names the hour, why it failed and its attempts', async () => {
+  const { id } = open('done-not-ready.coverage-off');
+
+  const [failed] = (await card('Failed hours')).getAllByRole('row').slice(1);
+  expect(failed).toHaveTextContent('8 Dec 02:00');
+  expect(failed).toHaveTextContent('Attempts exhausted');
+  expect(failed).toHaveTextContent('3 attempts');
+  expect(within(failed as HTMLElement).getByRole('link')).toHaveAttribute(
+    'href',
+    `/replays/${id}/hours?show=failed&hour=2026120802`,
+  );
 });
 
 it('a failed replay without a report shows how far its hours got', async () => {

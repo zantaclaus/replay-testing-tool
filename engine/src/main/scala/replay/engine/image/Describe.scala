@@ -22,11 +22,14 @@ object Describe:
         Using.resource(ImageClassLoader(image.classPath)): loader =>
           described(image.manifest.adapterApi, image.classPath, loader, listed, Some(handler))
 
-  /** The adapters registered on a class path that holds no test jar. With `handler`, that handler's alone. */
-  def classPath(entries: List[Path], handler: Option[String]): Described =
+  /** The adapters registered on a class path that holds no test jar. */
+  def classPath(entries: List[Path]): Described =
     Using.resource(ImageClassLoader(entries)): loader =>
-      described(builtAgainst(loader), entries, loader, Adapters.registered(loader), handler)
+      described(builtAgainst(loader), entries, loader, Adapters.registered(loader), handler = None)
 
+  /** @param handler
+    *   the one handler asked for: an adapter that says it is for another is left out. None for every adapter
+    */
   private def described(
       adapterApi: Int,
       classPath: List[Path],

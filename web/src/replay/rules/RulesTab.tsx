@@ -1,7 +1,7 @@
 import type { RuleRuns } from '../../api/report';
 import { Card, CardTitle } from '../../design/Card';
 import { FilterChips } from '../../design/FilterChips';
-import { CheckIcon } from '../../design/icons';
+import { CheckIcon, InfoIcon } from '../../design/icons';
 import { Label } from '../../design/Label';
 import { StaggerRow, StaggerRows } from '../../design/motion';
 import { Table } from '../../design/Table';
@@ -67,7 +67,10 @@ export function RulesTab({ rules }: { rules: RuleRuns[] }) {
                     Approved
                   </Label>
                 ) : (
-                  <Label tone="info">Proposed</Label>
+                  <Label tone="info">
+                    <InfoIcon size={12} />
+                    Proposed
+                  </Label>
                 )}
               </td>
               <td className={styles.pattern}>{rule.pattern}</td>

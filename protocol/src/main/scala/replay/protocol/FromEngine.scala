@@ -16,7 +16,12 @@ enum FromEngine:
   /** Sent in place of `Ready`: no hour of this replay can be replayed. */
   case StartFailed(failure: StartFailure)
 
-  /** About once a second per attempt. Also the sign that the attempt is alive. */
+  /** How far an attempt is. Sent when the hour's runs are counted, then every few thousand runs replayed, and about
+    * once a second whatever happens: it is also the sign that the attempt is alive.
+    *
+    * @param runsTotal
+    *   zero until the hour's runs are counted
+    */
   case Progress(attempt: AttemptId, runsDone: Long, runsTotal: Long)
 
   /** Some of the hour's kept non-Match runs, in position order. Sent at the end of the hour, before `HourDone`. */
@@ -47,7 +52,16 @@ enum FromEngine:
 
 object FromEngine:
   private given Configuration = Frames.configuration
-  given Codec[FromEngine] = ConfiguredCodec.derived
+  private val frames: Codec[FromEngine] = ConfiguredCodec.derived
+
+  /** A path reads back with the call name an earlier version stored it under, which may look like an id. The engine
+    * makes no such path, so a frame that carries one is not a frame.
+    */
+  given Codec[FromEngine] = Codec.from(frames.ensure(hasOnlyPathsMadeToday, "a path the engine does not make"), frames)
+
+  private def hasOnlyPathsMadeToday(frame: FromEngine): Boolean = frame match
+    case NonMatchRuns(_, runs) => runs.forall(_.differences.kept.forall(_.path.isMadeToday))
+    case _ => true
 
   /** The frames that carry an hour's non-Match runs, each well under the limit of a frame, in the order given. */
   def nonMatchRuns(attempt: AttemptId, runs: Iterable[NonMatchRun]): List[NonMatchRuns] =

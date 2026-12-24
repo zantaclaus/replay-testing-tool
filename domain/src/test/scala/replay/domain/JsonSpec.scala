@@ -97,8 +97,14 @@ class JsonSpec extends FunSuite:
     assert(failure.isLeft)
     assert(!failure.left.exists(_.contains("ada@example.com")), failure)
 
-  test("a path that was not generalised does not decode, and the failure does not repeat it"):
-    val failure = decode[Difference]("""{"path": "state:/members/ada@example.com/tier", "kind": "changed"}""").left
+  test("a path that was not generalised is generalised as it is read, so what it held goes no further"):
+    assertEquals(
+      decode[Difference]("""{"path": "state:/members/ada@example.com/tier", "kind": "changed"}"""),
+      Right(changed("state:/members/*/tier"))
+    )
+
+  test("text that never was a path does not decode, and the failure does not repeat it"):
+    val failure = decode[Difference]("""{"path": "members/ada@example.com/tier", "kind": "changed"}""").left
       .map(_.getMessage)
 
     assert(failure.isLeft)

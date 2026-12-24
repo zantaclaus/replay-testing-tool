@@ -8,6 +8,7 @@ import replay.tool.coverage.SourceText
 import replay.tool.health.ServiceReadiness
 import replay.tool.images.{Image, ImageList}
 import replay.tool.replays.*
+import replay.tool.report.Coverage
 import replay.tool.speedtest.*
 
 import java.nio.file.{Files, Path}
@@ -65,6 +66,19 @@ class ContractSpec extends FunSuite:
     val files = Files.list(folder).iterator.asScala.map(_.getFileName.toString).toSet
 
     assertEquals(files, samples.keySet)
+
+  test("replay.source.json holds every line the coverage samples name in its file, so a page can show them"):
+    val source = read("replay.source.json").as[SourceText].toTry.get
+    val linesNamed = samples.keys.toList
+      .flatMap(read(_).as[ReplayDetail].toOption)
+      .flatMap(_.report)
+      .map(_.coverage)
+      .collect { case Coverage.Measured(_, _, files, _) => files.filter(_.path == source.path) }
+      .flatten
+      .flatMap(file => file.gaps.map(_.lines.last) ++ file.coveredLines.map(_.last))
+
+    assert(linesNamed.nonEmpty, s"no coverage sample names ${source.path}")
+    assert(linesNamed.max <= source.text.linesIterator.size, s"line ${linesNamed.max} is past the end of the sample")
 
   test("a field this version does not know is ignored, so an older instance reads a report a newer one stored"):
     val sample = read("replay.done-ready.json")

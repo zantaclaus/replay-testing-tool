@@ -27,6 +27,7 @@ COPY adapter-api/ adapter-api/
 COPY domain/ domain/
 COPY protocol/ protocol/
 COPY recording/ recording/
+COPY registry-auth/ registry-auth/
 COPY engine/ engine/
 COPY image-build/ image-build/
 COPY tool/ tool/

@@ -7,7 +7,7 @@ import doobie.implicits.*
 import io.circe.parser.decode
 import io.circe.syntax.*
 import replay.domain.Description
-import replay.tool.images.ImagePin
+import replay.tool.images.{Digest, ImagePin}
 import replay.tool.report.ReportWarning
 import replay.tool.settings.ReplaySettings
 
@@ -39,7 +39,7 @@ final class Descriptions(
           .map(_.toRight(ReportWarning.DescribeFailed))
 
   /** The description of a handler of an image, when the image's code was asked before and answered. */
-  def kept(imageDigest: String, handler: String): IO[Option[Description]] =
+  def kept(imageDigest: Digest, handler: String): IO[Option[Description]] =
     sql"""SELECT description::text FROM handler_description
           WHERE image_digest = $imageDigest AND handler = $handler"""
       .query[String]
@@ -47,7 +47,7 @@ final class Descriptions(
       .transact(transactor)
       .flatMap(_.traverse(text => IO.fromEither(decode[Description](text))))
 
-  private def keep(imageDigest: String, handler: String, description: Description): IO[Unit] =
+  private def keep(imageDigest: Digest, handler: String, description: Description): IO[Unit] =
     sql"""INSERT INTO handler_description (image_digest, handler, description)
           VALUES ($imageDigest, $handler, ${description.asJson.noSpaces}::jsonb)
           ON CONFLICT (image_digest, handler) DO NOTHING""".update.run.transact(transactor).void

@@ -11,7 +11,8 @@ import scala.concurrent.duration.DurationInt
 /** A registry that is a table of answers by path, for the answers a real one cannot be made to give. */
 object FakeRegistry:
 
-  val settings: RegistrySettings = RegistrySettings(URI.create("http://registry.test"), "replay/handler", 1.second)
+  val settings: RegistrySettings =
+    RegistrySettings(URI.create("http://registry.test"), "replay/handler", credentials = None, 1.second)
 
   private val root = "/v2/replay/handler"
 

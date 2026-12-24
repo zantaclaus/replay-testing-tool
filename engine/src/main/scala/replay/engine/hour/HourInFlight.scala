@@ -33,8 +33,12 @@ private[engine] final class HourInFlight(
 
   def isOver: Boolean = over
 
-  /** The reader knows how many runs the hour has. */
-  def counted(runs: Long): Unit = synchronized { runsTotal = runs }
+  /** The reader knows how many runs the hour has. The tool is told at once: it sends the next hour by what is left of
+    * this one, and an hour may be over before the next report by the clock.
+    */
+  def counted(runs: Long): Unit = synchronized:
+    runsTotal = runs
+    reportProgress()
 
   /** The reader is about to hand a batch to the lanes. */
   def feeding(): Unit = synchronized { batchesFed += 1 }
@@ -53,6 +57,7 @@ private[engine] final class HourInFlight(
     firstRunAt = firstRunAt.orElse(Some(now))
     lastRunAt = Some(now)
     result.add(run, runResult)
+    if result.counts.runs % HourInFlight.ProgressEveryRuns == 0 then reportProgress()
 
   def reportProgress(): Unit = synchronized:
     if !over then send(FromEngine.Progress(attempt, result.counts.runs, runsTotal))
@@ -89,3 +94,11 @@ private[engine] final class HourInFlight(
   private def end(last: FromEngine): Unit =
     over = true
     send(last)
+
+private[engine] object HourInFlight:
+
+  /** An hour also reports its progress each time this many more of its runs are replayed, so that the tool sees an hour
+    * near its end however fast the lanes are. Well under a row group, which is how much of an hour the tool lets be
+    * left when it sends the next.
+    */
+  val ProgressEveryRuns = 5_000L

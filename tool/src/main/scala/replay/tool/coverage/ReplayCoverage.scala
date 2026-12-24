@@ -83,7 +83,7 @@ final class ReplayCoverage(
     )
 
   private def hours(replay: UUID): ConnectionIO[List[HourCoverage]] =
-    sql"""SELECT status = ${HourStatus.Finished.word} AND coverage IS NOT NULL, coverage_failure
+    sql"""SELECT status = ${HourStatus.Finished} AND coverage IS NOT NULL, coverage_failure
           FROM replay_hour WHERE replay_id = $replay ORDER BY hour"""
       .query[HourCoverage]
       .to[List]

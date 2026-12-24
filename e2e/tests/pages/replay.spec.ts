@@ -206,6 +206,27 @@ test('Replays lists the replay with its status and verdict totals, and the searc
   await expect(page).toHaveURL(new RegExp(`q=${id.slice(0, 8)}`));
 });
 
+test('the Handler list of Replays is not cut off by its card when no replay matches the search', async ({
+  page,
+}) => {
+  await page.goto('/replays?q=no-such-replay');
+  await expect(main(page).getByText('No replay matches these filters.')).toBeVisible();
+
+  await main(page)
+    .getByRole('button', { name: /^Handler/ })
+    .click();
+
+  // The list ends a few pixels under its last option, which is where a short card would cut it.
+  const endOfListIsOnTop = await page
+    .getByRole('listbox', { name: 'Handler' })
+    .evaluate(({ parentElement: list }) => {
+      if (!list) return false;
+      const { left, bottom, width } = list.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, bottom - 2) === list;
+    });
+  expect(endOfListIsOnTop).toBe(true);
+});
+
 test('Service shows each dependency as OK and the queue of two instances', async ({ page }) => {
   await page.goto('/service');
 

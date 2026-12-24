@@ -1,34 +1,36 @@
 package replay.tool.worker
 
 import cats.effect.IO
+import cats.effect.testkit.TestControl
 import munit.CatsEffectSuite
 
-import scala.concurrent.duration.DurationInt
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
+/** On a clock that only the program moves, so the times are exact. */
 class EverySpec extends CatsEffectSuite:
 
-  test("a step that takes most of the interval still begins once every interval, not once every interval and a step"):
-    val interval = 200.millis
-    val stepTakes = 150.millis
-    val steps = 4
+  /** When each step began in the time watched, counted from the first. */
+  private def beginnings(
+      interval: FiniteDuration,
+      stepTakes: FiniteDuration,
+      watched: FiniteDuration
+  ): IO[Vector[FiniteDuration]] =
+    TestControl.executeEmbed:
+      for
+        begun <- IO.ref(Vector.empty[FiniteDuration])
+        step = IO.monotonic.flatMap(now => begun.update(_ :+ now)) *> IO.sleep(stepTakes)
+        _ <- Worker.every(interval)(step).background.surround(IO.sleep(watched))
+        times <- begun.get
+      yield times.map(_ - times.head)
 
-    for
-      begun <- IO.ref(Vector.empty[scala.concurrent.duration.FiniteDuration])
-      step = IO.monotonic.flatMap(now => begun.update(_ :+ now)) *> IO.sleep(stepTakes)
-      _ <- Worker.every(interval)(step).background.surround(begun.get.iterateUntil(_.size >= steps))
-      times <- begun.get
-    yield
-      val took = times(steps - 1) - times.head
-      assert(took >= interval * (steps - 1L), took)
-      assert(took < (interval + stepTakes) * (steps - 1L), took)
+  test("a step that takes most of the interval still begins once every interval, not once every interval and a step"):
+    assertIO(
+      beginnings(interval = 200.millis, stepTakes = 150.millis, watched = 700.millis),
+      Vector(0.millis, 200.millis, 400.millis, 600.millis)
+    )
 
   test("after a step that overran the interval, the next begins at once"):
-    val interval = 50.millis
-    val stepTakes = 200.millis
-
-    for
-      begun <- IO.ref(Vector.empty[scala.concurrent.duration.FiniteDuration])
-      step = IO.monotonic.flatMap(now => begun.update(_ :+ now)) *> IO.sleep(stepTakes)
-      _ <- Worker.every(interval)(step).background.surround(begun.get.iterateUntil(_.size >= 2))
-      times <- begun.get
-    yield assert(times(1) - times.head < stepTakes + interval, times)
+    assertIO(
+      beginnings(interval = 50.millis, stepTakes = 200.millis, watched = 500.millis),
+      Vector(0.millis, 200.millis, 400.millis)
+    )

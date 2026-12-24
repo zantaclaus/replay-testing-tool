@@ -24,8 +24,8 @@ private[queue] object AttemptEnd:
       case ClaimAgain.AtOnce => fr"NULL"
       case ClaimAgain.AfterAPause =>
         fr"now() + greatest(failed_attempts + $counted, 1) * make_interval(secs => ${settings.retryPause.toMillis / 1000.0})"
-    fr"status = CASE WHEN" ++ exhausted ++ fr"THEN 'failed' ELSE 'queued' END," ++
-      fr"failure = CASE WHEN" ++ exhausted ++ fr"THEN ${HourFailureCause.AttemptsExhausted.word} END," ++
+    fr"status = CASE WHEN" ++ exhausted ++ fr"THEN ${HourStatus.Failed} ELSE ${HourStatus.Queued} END," ++
+      fr"failure = CASE WHEN" ++ exhausted ++ fr"THEN ${HourFailureCause.AttemptsExhausted} END," ++
       fr"finished_at = CASE WHEN" ++ exhausted ++ fr"THEN now() END," ++
       fr"not_before =" ++ notBefore ++ fr"," ++
       fr"""failed_attempts = failed_attempts + $counted,
@@ -35,8 +35,8 @@ private[queue] object AttemptEnd:
 
   /** The new values of an hour that will not be tried again. */
   def failed(failure: HourFailureCause): Fragment =
-    fr"""status = 'failed',
-         failure = ${failure.word},
+    fr"""status = ${HourStatus.Failed},
+         failure = $failure,
          finished_at = now(),
          failed_attempts = failed_attempts + 1,
          holder = NULL,
@@ -46,7 +46,7 @@ private[queue] object AttemptEnd:
   def changeHour(attempt: AttemptId, holder: UUID, newValues: Fragment): Update0 =
     (fr"UPDATE replay_hour SET" ++ newValues ++
       fr"""WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour}
-             AND holder = $holder AND attempt = ${attempt.number} AND status = 'running'""").update
+             AND holder = $holder AND attempt = ${attempt.number} AND status = ${HourStatus.Running}""").update
 
   /** The attempt's own row. An attempt that has already ended keeps how it ended. */
   def close(
@@ -61,8 +61,8 @@ private[queue] object AttemptEnd:
       else fr"NULL"
     fr"""UPDATE hour_attempt
          SET ended_at = now(),
-             cause = ${cause.word},
-             failure = ${failure.map(_.word)},
+             cause = $cause,
+             failure = $failure,
              image_millis = ${steps.image.map(_.toMillis)},
              jvm_start_millis = ${steps.jvmStart.map(_.toMillis)},
              wait_millis = ${steps.engine.map(_.waiting.toMillis)},
@@ -77,18 +77,19 @@ private[queue] object AttemptEnd:
   def failReplay(replay: UUID, failure: HourFailureCause): ConnectionIO[Unit] =
     val failHours =
       sql"""UPDATE replay_hour
-            SET status = 'failed',
-                failure = ${failure.word},
+            SET status = ${HourStatus.Failed},
+                failure = $failure,
                 finished_at = greatest(now(), claimed_at),
-                failed_attempts = failed_attempts + CASE WHEN status = 'running' THEN 1 ELSE 0 END,
+                failed_attempts = failed_attempts + CASE WHEN status = ${HourStatus.Running} THEN 1 ELSE 0 END,
                 holder = NULL,
                 heartbeat_at = NULL
-            WHERE replay_id = $replay AND status IN ('queued', 'running')"""
+            WHERE replay_id = $replay AND status IN (${HourStatus.Queued}, ${HourStatus.Running})"""
     val endAttempts =
       sql"""UPDATE hour_attempt a
-            SET ended_at = greatest(now(), a.claimed_at), cause = ${AttemptCause.HourFailed.word},
-                failure = ${failure.word}
+            SET ended_at = greatest(now(), a.claimed_at), cause = ${AttemptCause.HourFailed},
+                failure = $failure
             FROM replay_hour h
             WHERE a.replay_id = $replay AND a.ended_at IS NULL
-              AND h.replay_id = a.replay_id AND h.hour = a.hour AND h.attempt = a.number AND h.status = 'failed'"""
+              AND h.replay_id = a.replay_id AND h.hour = a.hour AND h.attempt = a.number
+              AND h.status = ${HourStatus.Failed}"""
     Claim.lockReplay(replay) *> failHours.update.run *> endAttempts.update.run.void

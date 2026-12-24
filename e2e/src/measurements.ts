@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { resolve } from 'node:path';
 import { run } from './stack/command';
-import { repository } from './stack/stack';
+import { repository, stack } from './stack/stack';
 
 const document = resolve(repository, 'docs/measurements.md');
 const begin = '<!-- bench:begin -->';
@@ -16,9 +16,11 @@ export async function machine(): Promise<string> {
     withinMillis: 30_000,
   });
   const [dockerCpus, dockerMemory] = docker.trim().split(' ').map(Number);
+  const share =
+    stack.cpus === undefined ? '' : `, of which the stack's containers share ${stack.cpus} CPUs`;
   return (
     `${cpus()[0]?.model ?? 'unknown CPU'}, ${cpus().length} cores, ${gigabytes(totalmem())}; ` +
-    `Docker has ${dockerCpus} CPUs and ${gigabytes(dockerMemory ?? 0)}`
+    `Docker has ${dockerCpus} CPUs and ${gigabytes(dockerMemory ?? 0)}${share}`
   );
 }
 

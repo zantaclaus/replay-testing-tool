@@ -32,6 +32,22 @@ it('shows the workers, how many are busy and how many hours wait', async () => {
   );
 });
 
+it('shows the heap and the non-heap memory of the instance that answered', async () => {
+  fakeApi();
+
+  renderApp('/service');
+
+  const memory = screen.getByRole('region', { name: 'Memory' });
+  await waitFor(() => {
+    expect(memory).toHaveTextContent('179 MiB of 1,024 MiB heap used');
+  });
+  expect(memory).toHaveTextContent('92 MiB non-heap');
+  expect(within(memory).getByRole('progressbar', { name: 'Heap used' })).toHaveAttribute(
+    'aria-valuenow',
+    '17',
+  );
+});
+
 it('says what went wrong when readiness cannot be asked', async () => {
   fakeApi({
     ...sampleRoutes(),

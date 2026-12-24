@@ -3,3 +3,7 @@
   align-items: center;
   gap: 8px;
 }
+
+.step {
+  white-space: nowrap;
+}

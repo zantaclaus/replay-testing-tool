@@ -18,10 +18,11 @@ const NOT_CHOSEN = { file: '', line: '', view: 'files' };
 
 type Props = {
   view: 'files' | 'gaps';
-  /** The files the search and the checkbox leave. */
+  /** The files the search and the checkbox leave, and the gaps the search leaves. */
   files: FileRow[];
   gaps: GapRow[];
   fileCount: number;
+  gapCount: number;
   filesWithGap: number;
   chosen: { path?: string; line: number };
   q: string;
@@ -29,10 +30,11 @@ type Props = {
   onFilter: (changes: { q?: string; gaps?: string }) => void;
 };
 
-const footOfGaps = (gaps: GapRow[]) =>
-  gaps.length === 0
-    ? 'No gap: every measured line was covered.'
-    : 'Files with the most gap lines first, then down each file';
+function footOfGaps(gaps: GapRow[], gapCount: number) {
+  if (gapCount === 0) return 'No gap: every measured line was covered.';
+  if (gaps.length === 0) return 'No gap is in a file that matches this search.';
+  return 'Files with the most gap lines first, then down each file';
+}
 
 const footOfFiles = (files: FileRow[]) =>
   files.length === 0 ? 'No file matches these filters.' : 'Most gap lines first';
@@ -59,32 +61,30 @@ export function FileList(props: Props) {
             {
               to: to({ view: 'gaps' }),
               label: 'Gaps',
-              count: gaps.length,
+              count: props.gapCount,
               current: view === 'gaps',
             },
           ]}
         />
+        <TextField
+          id="file-search"
+          type="search"
+          label="Search files"
+          placeholder="Search files..."
+          leading={<SearchIcon size={18} />}
+          value={props.q}
+          onChange={(event) => {
+            props.onFilter({ q: event.target.value });
+          }}
+        />
         {view === 'files' && (
-          <>
-            <TextField
-              id="file-search"
-              type="search"
-              label="Search files"
-              placeholder="Search files..."
-              leading={<SearchIcon size={18} />}
-              value={props.q}
-              onChange={(event) => {
-                props.onFilter({ q: event.target.value });
-              }}
-            />
-            <Checkbox
-              label={`Only files with a gap, ${props.filesWithGap}`}
-              checked={props.onlyGaps}
-              onChange={(event) => {
-                props.onFilter({ gaps: event.target.checked ? 'only' : '' });
-              }}
-            />
-          </>
+          <Checkbox
+            label={`Only files with a gap, ${props.filesWithGap}`}
+            checked={props.onlyGaps}
+            onChange={(event) => {
+              props.onFilter({ gaps: event.target.checked ? 'only' : '' });
+            }}
+          />
         )}
         <div className={styles.columns}>
           {view === 'files' ? (
@@ -152,7 +152,7 @@ export function FileList(props: Props) {
         </StaggerList>
       )}
       <div role="status" className={styles.foot}>
-        {view === 'gaps' ? footOfGaps(gaps) : footOfFiles(files)}
+        {view === 'gaps' ? footOfGaps(gaps, props.gapCount) : footOfFiles(files)}
       </div>
     </Card>
   );

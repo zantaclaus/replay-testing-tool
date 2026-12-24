@@ -4,6 +4,7 @@ import { serviceReadinessQuery } from '../api/queries';
 import { Notice } from '../design/Notice';
 import { Page } from '../design/Page';
 import { PageHeader } from '../design/PageHeader';
+import { MemoryCard } from './MemoryCard';
 import { QueueCard } from './QueueCard';
 import { ReadinessCard } from './ReadinessCard';
 import styles from './ServicePage.module.css';
@@ -20,7 +21,10 @@ export function ServicePage() {
       {error && <Notice tone="bad">{errorMessage(error)}</Notice>}
       <div className={styles.health}>
         <ReadinessCard readiness={data} checkedAt={data && new Date(dataUpdatedAt)} />
-        <QueueCard queue={data?.queue} />
+        <div className={styles.instance}>
+          <QueueCard queue={data?.queue} />
+          <MemoryCard memory={data?.memory} />
+        </div>
       </div>
       <SpeedTestCard />
     </Page>

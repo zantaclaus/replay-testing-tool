@@ -11,7 +11,8 @@ import java.util.UUID
 private[queue] object Claim:
 
   /** A queued hour whose pause after a failed try, if it has one, is over. */
-  private val claimable: Fragment = fr"status = 'queued' AND (not_before IS NULL OR not_before <= now())"
+  private val claimable: Fragment =
+    fr"status = ${HourStatus.Queued.inStatement} AND (not_before IS NULL OR not_before <= now())"
 
   /** The replay an instance may claim from. A queued hour needs no look at its replay's status: Stop ends a replay's
     * hours in the transaction that stops the replay.
@@ -40,9 +41,9 @@ private[queue] object Claim:
             FOR UPDATE SKIP LOCKED
           ), claimed AS (
             UPDATE replay_hour
-            SET status = 'running', holder = $instance, heartbeat_at = now(), claimed_at = now(),
+            SET status = ${HourStatus.Running}, holder = $instance, heartbeat_at = now(), claimed_at = now(),
                 attempt = attempt + 1, runs_done = 0, runs_total = NULL
-            WHERE (replay_id, hour) IN (SELECT replay_id, hour FROM picked) AND status = 'queued'
+            WHERE (replay_id, hour) IN (SELECT replay_id, hour FROM picked) AND status = ${HourStatus.Queued}
             RETURNING replay_id, hour, attempt, solo
           ), recorded AS (
             INSERT INTO hour_attempt (replay_id, hour, number, instance, claim_millis)
@@ -55,6 +56,7 @@ private[queue] object Claim:
           )
           SELECT replay_id, hour, attempt, solo FROM claimed""").query[ClaimedHour]
 
+  /** The replay's status is spelled out in this package: its words belong to `replays`, which is built on the queue. */
   def startReplay(replay: UUID): Update0 =
     sql"UPDATE replay SET status = 'running', started_at = now() WHERE id = $replay AND status = 'queued'".update
 

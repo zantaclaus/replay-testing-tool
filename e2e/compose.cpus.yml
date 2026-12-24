@@ -1,0 +1,15 @@
+# Laid over docker-compose.yml by the bench and the volume replay, so that their figures are for a machine of a
+# known size: every container of the stack runs on the same CPUs, as it would on a laptop with that many cores.
+# STACK_CPUSET is a Docker cpuset such as 0-7. A JVM inside counts those CPUs as its processors.
+
+x-cpus: &cpus
+  cpuset: ${STACK_CPUSET:?names the CPUs the stack may use, such as 0-7}
+
+services:
+  postgres: *cpus
+  minio: *cpus
+  minio-init: *cpus
+  registry: *cpus
+  mysql: *cpus
+  tool-1: *cpus
+  tool-2: *cpus

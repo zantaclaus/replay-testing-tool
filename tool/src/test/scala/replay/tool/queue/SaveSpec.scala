@@ -19,7 +19,7 @@ class SaveSpec extends QueueSuite:
     Rule(RuleKind.Ignore, RulePattern.parse("call:*.*:request/traceId").get, approved = true, "generated")
 
   private def nonMatch(row: Long, reason: Reason): NonMatchRun =
-    val differences = Differences.of(List(Difference(Path.parse("state:/lines/*/total").get, DifferenceKind.Changed)))
+    val differences = Differences.of(List(Difference(Path.state(List("lines", "0", "total")), DifferenceKind.Changed)))
     NonMatchRun(Position(file = 0, row), s"run-$row", reason, differences)
 
   private val result = HourResult(

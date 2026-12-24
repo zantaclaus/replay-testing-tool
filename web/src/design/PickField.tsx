@@ -148,7 +148,14 @@ function Options({ ref, id, label, searchLabel, options, value, onPick, onClose 
   };
 
   return (
-    <Pop ref={ref} className={styles.list}>
+    <Pop
+      ref={ref}
+      className={styles.list}
+      // The keys are read by the search, so a press on the list must not take the focus from it.
+      onMouseDown={(event) => {
+        if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+      }}
+    >
       <label className={styles.search}>
         <SearchIcon />
         <input

@@ -31,7 +31,7 @@ object FakeEngine:
        |    Files.writeString(imageFolder.resolve("describe-runs"), ProcessHandle.current().pid() + "\\n",
        |        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
        |    Files.write(imageFolder.resolve("describe-environment"), System.getenv().keySet());
-    if (handler.equals("hangs")) Thread.sleep(Long.MAX_VALUE);
+       |    if (handler.equals("hangs")) Thread.sleep(Long.MAX_VALUE);
        |    if (handler.equals("crashes")) System.exit(3);
        |    Files.copy(imageFolder.resolve("description.json"), output, StandardCopyOption.REPLACE_EXISTING);
        |  }

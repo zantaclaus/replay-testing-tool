@@ -6,7 +6,7 @@ import replay.engine.fixture.Values.{approved, pattern, proposed, shown}
 
 class RulesSpec extends FunSuite:
 
-  private def at(pathText: String, kind: DifferenceKind): Difference = Difference(Path.parse(pathText).get, kind)
+  private def at(pathText: String, kind: DifferenceKind): Difference = Difference(Path.read(pathText).get, kind)
 
   private val everyKindAtTotal = DifferenceKind.values.toList.map(at("state:/total", _))
 

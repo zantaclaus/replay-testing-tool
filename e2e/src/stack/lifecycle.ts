@@ -17,9 +17,17 @@ export function up(): Promise<string> {
  * port, when another program holds one the stack publishes.
  */
 export async function startStack(...data: MockData[]): Promise<void> {
-  await run('docker', ['info'], { withinMillis: 30_000 }).catch(() => {
+  const dockerCpus = await run('docker', ['info', '--format', '{{.NCPU}}'], {
+    withinMillis: 30_000,
+  }).catch(() => {
     throw new Error('Docker is not running: the end-to-end tests need it.');
   });
+  if (stack.cpus !== undefined && stack.cpus > Number(dockerCpus)) {
+    throw new Error(
+      `The stack is to share ${stack.cpus} CPUs and Docker has ${dockerCpus.trim()}. ` +
+        'Give Docker more, or name fewer in E2E_CPUS and read the figures as measured on that many.',
+    );
+  }
   await compose(['down', '--volumes', '--remove-orphans'], 120_000);
   await rm(stack.files, { recursive: true, force: true });
   await mkdir(stack.files, { recursive: true });

@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Label } from '../design/Label';
 import { LiveDot } from '../design/LiveDot';
 import { StaggerRow, StaggerRows } from '../design/motion';
@@ -54,7 +55,16 @@ export function SpeedTestTable({ rows }: { rows: SpeedTestRow[] }) {
             <td>
               {row.failure ??
                 (row.took ? `${row.took}${row.speed ? `, ${row.speed}` : ''}` : NOTHING)}
-              {row.steps.length > 0 && <span className={text.second}>{row.steps.join(' · ')}</span>}
+              {row.steps.length > 0 && (
+                <span className={text.second}>
+                  {row.steps.map((step, index) => (
+                    <Fragment key={step}>
+                      {index > 0 && ' · '}
+                      <span className={styles.step}>{step}</span>
+                    </Fragment>
+                  ))}
+                </span>
+              )}
             </td>
             <td className={text.muted}>{row.requested}</td>
           </StaggerRow>

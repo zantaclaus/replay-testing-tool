@@ -20,16 +20,16 @@ private[supervisor] final class EngineClient private (
 ):
 
   def startHour(attempt: AttemptId, runTimeLimit: FiniteDuration, maxNonMatchRuns: Int): IO[HourAttempt] =
-    (IO.deferred[HourOutcome], IO.deferred[Unit], IO.monotonic)
-      .flatMapN: (outcome, counted, now) =>
+    (IO.deferred[HourOutcome], Queue.dropping[IO, Unit](1), IO.monotonic)
+      .flatMapN: (outcome, moved, now) =>
         state
           .flatModify:
             case running: Running =>
-              val inFlight = InFlight.started(runTimeLimit + settings.readDeadline, counted, outcome)
+              val inFlight = InFlight.started(runTimeLimit + settings.readDeadline, moved, outcome)
               val asked = commands.offer(ToEngine.StartHour(attempt, runTimeLimit, maxNonMatchRuns))
               (running.tracking(attempt, Tracked.Replaying(inFlight)).advanced(now), asked)
             case ended: Ended => (ended, outcome.complete(ended.how).void)
-          .as(HourAttempt(progressOf(attempt), counted.get, outcome.get))
+          .as(HourAttempt(progressOf(attempt), moved.take, outcome.get))
 
   /** Returns when the JVM has said the attempt's slot is free. A JVM that does not say so in time is ended. The wait is
     * not cancelled with its caller: a caller that gave up would leave a slot nobody frees, and the stop deadline ends
@@ -155,8 +155,8 @@ private[supervisor] final class EngineClient private (
         // A `Progress` that says nothing new is not a sign of life.
         running.replaying(progress.attempt).filterNot(_.progress.contains(latest)) match
           case Some(inFlight) =>
-            val moved = running.tracking(progress.attempt, Tracked.Replaying(inFlight.copy(progress = Some(latest))))
-            (moved.advanced(now), inFlight.counted.complete(()).whenA(latest.runsTotal.isDefined))
+            val further = running.tracking(progress.attempt, Tracked.Replaying(inFlight.copy(progress = Some(latest))))
+            (further.advanced(now), inFlight.moved.offer(()).whenA(latest.runsTotal.isDefined))
           case None => (running, IO.unit)
       case FromEngine.NonMatchRuns(attempt, runs) =>
         change(attempt)(inFlight => inFlight.copy(nonMatchRuns = inFlight.nonMatchRuns ++ runs))

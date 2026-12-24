@@ -51,6 +51,15 @@ class PathSpec extends FunSuite:
     test(s"the field name '$name' is kept"):
       assertEquals(Path.state(List(name)).text, s"state:/$name")
 
+  for name <- List("address-line-1", "utf-8", "iso-8601", "oauth-2", "sha-256", "charge-3ds", "deadbeef", "face2face")
+  do
+    test(s"the field name '$name' is taken for an id and becomes *, which is the price of refusing ids by their shape"):
+      assertEquals(Path.state(List(name)).text, "state:/*")
+
+  for id <- List("CANARY-a7f3", "SKU_12345", "cus_NffrFeUfNV2Hib", "john_doe_1985", "user42", "WH-A12", "Lovelace") do
+    test(s"known limit: the recorded value '$id' used as a map key passes for a name and is kept"):
+      assertEquals(Path.state(List("members", id, "tier")).text, s"state:/members/$id/tier")
+
   test("request segments are generalised like output segments"):
     assertEquals(Path.request(quotaReserve, List("items", "2", "sku")).text, "call:quota.reserve:request/items/*/sku")
 
@@ -67,6 +76,9 @@ class PathSpec extends FunSuite:
     test(s"'$service' and '$operation' do not name a call"):
       assertEquals(CallName.parse(service, operation), None)
 
+  test("a call whose real name has a part that starts with a digit is refused like an id"):
+    assertEquals(CallName.parse("payments", "charge-3ds"), None)
+
   for text <- List(
       "state:/",
       "state:/allocation/total",
@@ -77,27 +89,45 @@ class PathSpec extends FunSuite:
     )
   do
     test(s"the path $text reads back from its text"):
-      assertEquals(Path.parse(text).map(_.text), Some(text))
+      assertEquals(Path.read(text).map(_.text), Some(text))
+
+  for (stored, read) <- List(
+      "state:/members/CANARY-7f3a/tier" -> "state:/members/*/tier",
+      "state:/batches/c60e32ac-9f9d-c33d-4d91-7195af3a2f7e" -> "state:/batches/*",
+      "call:quota.reserve:request/items/ABC-123/sku" -> "call:quota.reserve:request/items/*/sku",
+      "state:/lines/0/total" -> "state:/lines/*/total",
+      "state:/lines//total" -> "state:/lines/*/total",
+      "state:/lines/**" -> "state:/lines/*"
+    )
+  do
+    test(s"the path $stored, stored when an id still passed for a name, reads as $read"):
+      assertEquals(Path.read(stored).map(_.text), Some(read))
+
+  test("a call stored under a name that looks like an id keeps it, and is told from a path made today"):
+    val stored = Path.read("call:inventory.CANARY-7f3a").get
+
+    assertEquals(stored.text, "call:inventory.CANARY-7f3a")
+    assert(!stored.isMadeToday)
+
+  for text <- List("state:/lines/*/total", "call:quota.reserve", "call:quota.reserve:request/items/*/sku") do
+    test(s"the path $text is one the engine makes today"):
+      assert(Path.read(text).get.isMadeToday)
 
   for text <- List(
       "",
       "state:",
       "state:allocation",
-      "state:/lines/0/total",
-      "state:/lines//total",
-      "state:/ada@example.com",
-      "state:/members/CANARY-7f3a/tier",
-      "call:quota.reserve:request/c60e32ac-9f9d-c33d-4d91-7195af3a2f7e",
-      "state:/lines/**",
+      "output:/total",
       "call:quota",
+      "call:quota.reserve:request",
       "call:quota.reserve:response/code",
       "call:*.reserve",
-      "call:quota.reserve:request",
-      "output:/total"
+      "call:quota.re serve",
+      "call:42.reserve"
     )
   do
-    test(s"'$text' is not a generalised path"):
-      assertEquals(Path.parse(text), None)
+    test(s"'$text' never was a path"):
+      assertEquals(Path.read(text), None)
 
   test("paths sort by their text"):
     val paths = List(Path.state(List("total")), Path.call(quotaReserve), Path.state(List("lines", "0")))

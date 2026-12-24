@@ -17,7 +17,6 @@ private[engine] object Adapters:
   /** A fault of one adapter, with the class of what the adapter threw when that is how the fault showed. */
   private final case class Fault(fault: AdapterFault, thrown: Option[String] = None)
 
-  private val nameOfAHandler = "[A-Za-z_][A-Za-z0-9_-]{0,63}".r
   private val nameOfAClass = raw"[\w$$]+(\.[\w$$]+)*".r
 
   /** The class names registered in `META-INF/services/replay.adapter.ReplayAdapter`, in class-path order. Read here and
@@ -65,7 +64,7 @@ private[engine] object Adapters:
   private def description(adapter: ReplayAdapter[?]): Either[Fault, Description] =
     for
       handler <- catching(AdapterFault.AdapterThrew)(adapter.handler())
-      _ <- Either.cond(Option(handler).exists(nameOfAHandler.matches), (), Fault(AdapterFault.InvalidHandlerName))
+      _ <- Either.cond(Option(handler).exists(Description.isHandlerName), (), Fault(AdapterFault.InvalidHandlerName))
       taskTypes <- catching(AdapterFault.AdapterThrew)(adapter.taskTypes().asScala.toSet)
       states <- catching(AdapterFault.AdapterThrew)(adapter.states().asScala.toSet)
       // The contract's own types check themselves when they are made, so a bad scope or pattern shows as a throw.

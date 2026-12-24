@@ -109,6 +109,12 @@ class FramingSpec extends FunSuite:
 
       assertEquals(step, FrameDecoder.Step(Vector.empty[ToEngine], Left(FrameError.Malformed)))
 
+  test("non-Match runs with a call whose name looks like an id are reported as malformed"):
+    val frame = (FromEngine.NonMatchRuns(attempt, List(nonMatchRun(row = 17))): FromEngine).asJson.noSpaces
+      .replace("state:/lines/*/total", "call:inventory.CANARY-7f3a")
+
+    assertEquals(feedAll(List(lengthPrefixed(frame.getBytes(UTF_8)))), (Vector.empty, Some(FrameError.Malformed)))
+
   test("garbage bytes are reported as an error and never thrown"):
     val random = scala.util.Random(7)
     val garbage = List.fill(50)(random.nextBytes(64))

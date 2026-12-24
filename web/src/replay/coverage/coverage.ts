@@ -74,12 +74,13 @@ export function fileRows(files: CoverageFile[]): FileRow[] {
 
 export type FileFilter = { q: string; onlyGaps: boolean };
 
-export function filterFiles(rows: FileRow[], { q, onlyGaps }: FileFilter): FileRow[] {
+const pathHas = (q: string) => {
   const wanted = q.trim().toLowerCase();
-  return rows.filter(
-    (row) => (!onlyGaps || row.gapLines > 0) && row.path.toLowerCase().includes(wanted),
-  );
-}
+  return ({ path }: { path: string }) => path.toLowerCase().includes(wanted);
+};
+
+export const filterFiles = (rows: FileRow[], { q, onlyGaps }: FileFilter): FileRow[] =>
+  rows.filter((row) => !onlyGaps || row.gapLines > 0).filter(pathHas(q));
 
 export type GapRow = {
   path: string;
@@ -107,6 +108,9 @@ export function gapRows(files: CoverageFile[]): GapRow[] {
     })),
   );
 }
+
+/** The gaps of the files whose path has the search text. */
+export const filterGaps = (rows: GapRow[], q: string): GapRow[] => rows.filter(pathHas(q));
 
 /** `5 lines were missed or only partly covered (3 missed, 2 partly), in 1 of 3 files.` */
 export function gapSentence({ lines, files }: MeasuredCoverage): string {

@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { errorMessage } from '../api/errorMessage';
+import { ApiError } from '../api/http';
 import { replayQuery, replaysQuery } from '../api/queries';
 import { stopReplay } from '../api/replays';
 import { NotFoundPage } from '../app/NotFoundPage';
 import { paths, REPLAY_TABS, type ReplayTab } from '../app/paths';
+import { Button } from '../design/Button';
 import { Notice } from '../design/Notice';
 import { Page } from '../design/Page';
 import { PageHeader } from '../design/PageHeader';
@@ -13,7 +15,11 @@ import { EndedReplay } from './EndedReplay';
 import { LiveReplay } from './live/LiveReplay';
 import { isLive } from './live/liveSteps';
 import { ReplayHeader } from './ReplayHeader';
+import styles from './ReplayPage.module.css';
 import { ReplaySkeleton } from './ReplaySkeleton';
+
+/** Asking again for a replay the tool does not know gets the same answer. */
+const isUnknownReplay = (error: Error) => error instanceof ApiError && error.status === 404;
 
 const isReplayTab = (tab: string | undefined): tab is ReplayTab =>
   REPLAY_TABS.some((known) => known === tab);
@@ -24,7 +30,7 @@ const isReplayTab = (tab: string | undefined): tab is ReplayTab =>
  */
 export function ReplayPage() {
   const { id = '', tab } = useParams();
-  const { data, error, dataUpdatedAt } = useQuery(replayQuery(id));
+  const { data, error, dataUpdatedAt, refetch } = useQuery(replayQuery(id));
 
   const queryClient = useQueryClient();
   const stop = useMutation({
@@ -42,7 +48,18 @@ export function ReplayPage() {
           title={`Replay ${short(id)}`}
           crumbs={[{ label: 'Replays', to: paths.replays }, { label: short(id) }]}
         />
-        {error ? <Notice tone="bad">{errorMessage(error)}</Notice> : <ReplaySkeleton />}
+        {error ? (
+          <div className={styles.notLoaded}>
+            <Notice tone="bad">{errorMessage(error)}</Notice>
+            {!isUnknownReplay(error) && (
+              <Button variant="outline" size="small" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            )}
+          </div>
+        ) : (
+          <ReplaySkeleton />
+        )}
       </Page>
     );
 

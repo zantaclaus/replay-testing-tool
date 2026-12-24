@@ -5,6 +5,7 @@ import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.domain.Hour
 import replay.tool.database.StoredWords.given
+import replay.tool.queue.HourStatus
 
 import java.util.UUID
 
@@ -34,12 +35,13 @@ private[replays] object ReplayQueries:
   private def summaries(chosen: Fragment): Query0[ReplaySummary] =
     (fr"""SELECT r.id, r.handler, r.image_commit, r.image_digest, r.from_hour, r.to_hour, r.lanes, r.coverage,
                  r.status, r.failure, r.requested_at, r.started_at, r.finished_at,
-                 CASE WHEN r.status = 'queued' THEN 1 + (
+                 CASE WHEN r.status = ${ReplayStatus.Queued} THEN 1 + (
                    SELECT count(*)::int FROM replay older
                    WHERE older.finished_at IS NULL
                      AND (older.requested_at, older.id) < (r.requested_at, r.id)
                      AND EXISTS (SELECT 1 FROM replay_hour
-                                 WHERE replay_id = older.id AND status IN ('queued', 'running')))
+                                 WHERE replay_id = older.id
+                                   AND status IN (${HourStatus.Queued}, ${HourStatus.Running})))
                  END,
                  h.total, h.queued, h.running, h.finished, h.failed, h.stopped,
                  h.matched, h.expected_mismatch, h.mismatch, h.could_not_replay, h.replay_errors,
@@ -49,11 +51,11 @@ private[replays] object ReplayQueries:
                 FROM replay""" ++ chosen ++ fr""") r
           CROSS JOIN LATERAL (
             SELECT count(*)::int AS total,
-                   (count(*) FILTER (WHERE status = 'queued'))::int AS queued,
-                   (count(*) FILTER (WHERE status = 'running'))::int AS running,
-                   (count(*) FILTER (WHERE status = 'finished'))::int AS finished,
-                   (count(*) FILTER (WHERE status = 'failed'))::int AS failed,
-                   (count(*) FILTER (WHERE status = 'stopped'))::int AS stopped,
+                   (count(*) FILTER (WHERE status = ${HourStatus.Queued}))::int AS queued,
+                   (count(*) FILTER (WHERE status = ${HourStatus.Running}))::int AS running,
+                   (count(*) FILTER (WHERE status = ${HourStatus.Finished}))::int AS finished,
+                   (count(*) FILTER (WHERE status = ${HourStatus.Failed}))::int AS failed,
+                   (count(*) FILTER (WHERE status = ${HourStatus.Stopped}))::int AS stopped,
                    coalesce(sum(matched), 0)::bigint AS matched,
                    coalesce(sum(expected_mismatch), 0)::bigint AS expected_mismatch,
                    coalesce(sum(mismatch), 0)::bigint AS mismatch,

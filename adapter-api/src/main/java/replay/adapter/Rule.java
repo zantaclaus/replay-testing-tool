@@ -64,15 +64,24 @@ public record Rule(Kind kind, String pattern, boolean approved, String why) {
    * Checks the rule. Prefer the factories {@link #ignore}, {@link #presence}, {@link #mask} and
    * {@link #expected}.
    *
-   * @throws IllegalArgumentException when the pattern is not one of the three forms or the reason
-   *     is blank. Rules are constants, so this stops the image build and never a replay
+   * @throws IllegalArgumentException when the kind is missing, the pattern is missing or not one of
+   *     the three forms, or the reason is missing or blank. Rules are constants, so this stops the
+   *     image build and never a replay
    */
   public Rule {
+    if (kind == null) {
+      throw new IllegalArgumentException(
+          "a rule needs a kind: make it with Rule.ignore, Rule.presence, Rule.mask or Rule.expected");
+    }
+    if (pattern == null) {
+      throw new IllegalArgumentException("a rule needs a pattern" + FORMS);
+    }
     if (!PATTERN.matcher(pattern).matches()) {
       throw new IllegalArgumentException("not a rule pattern: " + pattern + FORMS);
     }
-    if (why.isBlank()) {
-      throw new IllegalArgumentException("the rule on " + pattern + " needs a reason");
+    if (why == null || why.isBlank()) {
+      throw new IllegalArgumentException(
+          "the rule on " + pattern + " needs a reason: say why in approved(...) or proposed(...)");
     }
   }
 

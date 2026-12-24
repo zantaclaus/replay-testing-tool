@@ -1,5 +1,7 @@
 package replay.imagebuild
 
+import replay.registryauth.Credentials
+
 import java.net.http.HttpRequest.{BodyPublisher, BodyPublishers}
 import java.net.http.{HttpClient, HttpRequest}
 import java.net.{URI, URLEncoder}
@@ -31,7 +33,7 @@ final class Registry(
   def push(image: BuiltImage, tags: List[String]): Either[PushFailure, Unit] =
     val client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(connectTimeout).build()
     Using.resource(client): http =>
-      val registry = new RegistryClient(http, repository, credentials, requestTimeout)
+      val registry = new RegistryClient(http, url, repository, credentials, requestTimeout)
       for
         _ <- each(image.config :: image.layers.map(_.blob))(upload(registry, _))
         _ <- each(tags)(tag(registry, image, _))

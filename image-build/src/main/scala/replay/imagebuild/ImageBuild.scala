@@ -34,7 +34,7 @@ object ImageBuild:
   def manifest(build: HandlerBuild, builtAt: Instant): Either[BuildFailure, ImageManifest] =
     for
       _ <- build.problem.map(BuildFailure.UnusableInput(_)).toLeft(())
-      described = Describe.classPath(build.describedClassPath, handler = None)
+      described = Describe.classPath(build.describedClassPath)
       _ <- Either.cond(described.failures.isEmpty, (), BuildFailure.FaultyAdapters(described.failures))
     yield ImageManifest(
       build.commit,

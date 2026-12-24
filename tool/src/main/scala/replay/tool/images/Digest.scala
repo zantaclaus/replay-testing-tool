@@ -1,6 +1,7 @@
 package replay.tool.images
 
-import io.circe.Decoder
+import doobie.Meta
+import io.circe.{Codec, Decoder, Encoder}
 
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -23,7 +24,10 @@ object Digest:
   /** The digest of everything a `sha256` was fed. */
   private[images] def finished(hash: Array[Byte]): Digest = "sha256:" + HexFormat.of().formatHex(hash)
 
-  given Decoder[Digest] = Decoder.decodeString.emap(parse(_).toRight("not a digest"))
+  given Codec[Digest] =
+    Codec.from(Decoder.decodeString.emap(parse(_).toRight("not a digest")), Encoder.encodeString.contramap(_.written))
+
+  given Meta[Digest] = Meta.StringMeta.tiemap(parse(_).toRight("not a digest"))(_.written)
 
   extension (digest: Digest)
     def written: String = digest

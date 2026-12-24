@@ -47,6 +47,7 @@ export const WarningIcon = icon(
 );
 export const CrossIcon = icon(<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" {...stroke} strokeWidth={2} />);
 export const AlertIcon = icon(<path d="M8 4v5M8 11.8v.2" {...stroke} strokeWidth={2} />);
+export const InfoIcon = icon(<path d="M8 7v5M8 4.2v.1" {...stroke} strokeWidth={2} />);
 export const LinkIcon = icon(
   <path
     d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.5 2.5 0 013.5 3.5L10.5 8M9 11.5l-1.2 1.2a2.5 2.5 0 01-3.5-3.5L5.5 8"

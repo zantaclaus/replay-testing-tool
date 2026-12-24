@@ -20,9 +20,11 @@ class ReplayDetailSpec extends PostgresSuite:
 
   private def replays = Replays(transactor, _ => IO.pure(Right(image())), defaultLanes = 4, supportedAdapterApi)
 
-  private def sampleReport: Json =
-    val sample = Files.readString(Path.of(sys.props("replay.contract")).resolve("replay.done-ready.json"))
-    parse(sample).flatMap(_.hcursor.get[Json]("report")).toTry.get
+  private def sampleReport: Json = reportOf(sample("replay.done-ready.json"))
+
+  private def sample(name: String): String = Files.readString(Path.of(sys.props("replay.contract")).resolve(name))
+
+  private def reportOf(detail: String): Json = parse(detail).flatMap(_.hcursor.get[Json]("report")).toTry.get
 
   test("an id that names no replay has no detail and no timings"):
     val unknown = UUID.randomUUID
@@ -63,6 +65,21 @@ class ReplayDetailSpec extends PostgresSuite:
       detail <- replays.find(id)
     yield
       assertEquals(detail.flatMap(_.report), sampleReport.as[Report].toOption)
+      assert(detail.flatMap(_.report).isDefined)
+
+  test("a report stored when an id still passed for a name is shown, with the id read as any segment"):
+    val current = sample("replay.done-not-ready.coverage-off.json")
+    val storedEarlier =
+      current.replace(""""path" : "state:/lines/*/status"""", """"path" : "state:/lines/ABC-123/status"""")
+    val replay =
+      ReplayRow(status = ReplayStatus.Done, signOffReady = Some(false), report = Some(reportOf(storedEarlier).noSpaces))
+
+    for
+      id <- insert(replay).transact(transactor)
+      detail <- replays.find(id)
+    yield
+      assertNotEquals(storedEarlier, current)
+      assertEquals(detail.flatMap(_.report), reportOf(current).as[Report].toOption)
       assert(detail.flatMap(_.report).isDefined)
 
   test("a queued replay is shown with its place in the queue"):

@@ -2,6 +2,7 @@ package replay.tool.worker
 
 import munit.FunSuite
 import replay.domain.{CoverageScope, Description, ImageHandler, ImageManifest}
+import replay.tool.database.ReplayRows
 import replay.tool.images.ImagePin
 import replay.tool.queue.HourCoverage
 import replay.tool.replays.ReplaySubject
@@ -12,7 +13,7 @@ import java.time.Instant
 class ReplayBindingSpec extends FunSuite:
 
   private val withCoverage =
-    ReplaySubject("price-order", ImagePin("commit", "sha256:digest"), lanes = 4, coverage = true)
+    ReplaySubject("price-order", ImagePin("commit", ReplayRows.imageDigest), lanes = 4, coverage = true)
   private val withoutCoverage = withCoverage.copy(coverage = false)
 
   private val manifest = ImageManifest(

@@ -1,5 +1,7 @@
 package replay.imagebuild
 
+import replay.registryauth.Credentials
+
 import java.io.File
 import java.net.URI
 import java.nio.file.Path

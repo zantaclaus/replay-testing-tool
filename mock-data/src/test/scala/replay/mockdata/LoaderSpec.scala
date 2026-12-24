@@ -23,12 +23,8 @@ class LoaderSpec extends FunSuite with TestContainersForAll:
 
   override type Containers = MinIOContainer and MySQLContainer
 
-  // minio/minio is no longer on Docker Hub; this is the community fork of it.
-  private val minioImage =
-    DockerImageName.parse("pgsty/minio:RELEASE.2026-08-04T00-00-00Z").asCompatibleSubstituteFor("minio/minio")
-
   override def startContainers(): Containers =
-    val minio = MinIOContainer.Def(minioImage).start()
+    val minio = MinIOContainer.Def(MinioImage.name).start()
     val mysql = MySQLContainer.Def(DockerImageName.parse("mysql:8.4"), databaseName = "warehouse").start()
     Using.resource(client(minio))(_.createBucket(CreateBucketRequest.builder().bucket(bucket).build()))
     minio and mysql

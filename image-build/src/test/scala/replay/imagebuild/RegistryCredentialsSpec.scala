@@ -7,6 +7,7 @@ import munit.FunSuite
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.images.builder.Transferable
 import replay.imagebuild.Fixtures.*
+import replay.registryauth.Credentials
 
 import java.net.{InetSocketAddress, URI}
 import java.nio.charset.StandardCharsets.UTF_8
@@ -143,3 +144,60 @@ class RegistryCredentialsSpec extends FunSuite with TestContainerForAll:
 
       assertEquals(pushed, Left(PushFailure.NoToken))
       assertEquals(pushed.left.map(_.message), Left("the registry's token service answered without a token"))
+
+  /** A registry that lets only `ci` in and sends every upload on to a blob store at another address. The store answers
+    * `storeStatus` and remembers the `Authorization` of each request that reached it.
+    */
+  private final class RegistryWithBlobStore(storeStatus: Int) extends AutoCloseable:
+    private val registry = HttpServer.create(new InetSocketAddress("localhost", 0), 0)
+    private val store = HttpServer.create(new InetSocketAddress("localhost", 0), 0)
+    private val seenByStore = new CopyOnWriteArrayList[Option[String]]
+
+    val url: URI = URI.create(s"http://localhost:${registry.getAddress.getPort}")
+
+    registry.createContext("/v2/", exchange => answer(exchange, registryStatus(exchange)))
+    store.createContext("/", exchange => answer(exchange, storeRequest(exchange)))
+    registry.start()
+    store.start()
+
+    def authorizationsSeenByStore: List[Option[String]] = seenByStore.asScala.toList
+
+    private def registryStatus(exchange: HttpExchange): Int =
+      if exchange.getRequestHeaders.getFirst("Authorization") != ci.basic then
+        exchange.getResponseHeaders.add("WWW-Authenticate", """Basic realm="registry"""")
+        401
+      else
+        exchange.getRequestMethod match
+          case "HEAD" => 404
+          case "POST" =>
+            exchange.getResponseHeaders.add("Location", s"http://localhost:${store.getAddress.getPort}/uploads/1")
+            202
+          case _ => 201
+
+    private def storeRequest(exchange: HttpExchange): Int =
+      seenByStore.add(Option(exchange.getRequestHeaders.getFirst("Authorization")))
+      if storeStatus == 401 then exchange.getResponseHeaders.add("WWW-Authenticate", """Basic realm="store"""")
+      storeStatus
+
+    private def answer(exchange: HttpExchange, status: Int): Unit =
+      exchange.getRequestBody.readAllBytes()
+      exchange.sendResponseHeaders(status, -1)
+      exchange.close()
+
+    def close(): Unit =
+      registry.stop(0)
+      store.stop(0)
+
+  test("an upload the registry sends to another host goes there without the credentials"):
+    Using.resource(new RegistryWithBlobStore(storeStatus = 201)): servers =>
+      val pushed = registry(servers.url, "replay/orders", Some(ci)).push(image, List(Commit))
+
+      assertEquals(pushed, Right(()))
+      assertEquals(servers.authorizationsSeenByStore.distinct, List(None))
+
+  test("another host the registry sends an upload to is not told the credentials when it asks for them"):
+    Using.resource(new RegistryWithBlobStore(storeStatus = 401)): servers =>
+      val pushed = registry(servers.url, "replay/orders", Some(ci)).push(image, List(Commit))
+
+      assertEquals(pushed, Left(PushFailure.Refused("a blob upload", 401)))
+      assertEquals(servers.authorizationsSeenByStore, List(None))

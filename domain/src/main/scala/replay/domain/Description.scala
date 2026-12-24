@@ -10,3 +10,8 @@ final case class Description(
     coverage: CoverageScope,
     rules: List[Rule]
 ) derives Codec.AsObject
+
+object Description:
+
+  /** Whether an adapter may give this as its handler's name: whatever a rule pattern may name. */
+  def isHandlerName(text: String): Boolean = Name.hasShape(text)

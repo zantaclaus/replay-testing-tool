@@ -56,7 +56,7 @@ export function ReplaysPage() {
           </ButtonLink>
         }
       />
-      <Card flush aria-label="Replays">
+      <Card flush aria-label="Replays" className={styles.card}>
         <StatusTabs current={filters.status} counts={replays && countByStatus(replays, filters)} />
         <div className={styles.toolbar}>
           <PickField

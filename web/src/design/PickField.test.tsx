@@ -119,6 +119,19 @@ it('closes on Escape without a change and gives the focus back to the field', as
   expect(field()).toHaveFocus();
 });
 
+it('keeps the focus on the search when the list is pressed where it has no option, so Escape still closes', async () => {
+  const user = open();
+
+  await user.click(field());
+  await user.type(search(), 'refund');
+  await user.click(screen.getByText('Nothing matches the search.'));
+  expect(search()).toHaveFocus();
+  await user.keyboard('{Escape}');
+
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(field()).toHaveFocus();
+});
+
 it('closes when something else on the page is pressed', async () => {
   const user = open();
 

@@ -27,7 +27,7 @@ final class Images private (registry: Registry, known: Ref[IO, VectorMap[Digest,
         yield image
       found.value
     case pullRequest: PullRequest => described(pullRequest.tag, Some(pullRequest.tag))
-    case Pinned(pin) => EitherT(described(pin.digest, tag = None)).ensure(UnknownImage)(_.pin == pin).value
+    case Pinned(pin) => EitherT(described(pin.digest.written, tag = None)).ensure(UnknownImage)(_.pin == pin).value
 
   /** The pull request images, newest first. Of a repository with more pull requests than are worth showing, only those
     * with the highest numbers are read. A tag that does not name a replay image is left out.
@@ -51,7 +51,7 @@ final class Images private (registry: Registry, known: Ref[IO, VectorMap[Digest,
         layers <- EitherT(registry.manifest(reference))
         manifest <- EitherT(firstLayer(layers))
       yield Image(
-        ImagePin(manifest.commit, layers.digest.written),
+        ImagePin(manifest.commit, layers.digest),
         tag,
         manifest.builtAt,
         manifest.adapterApi,

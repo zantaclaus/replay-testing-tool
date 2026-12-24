@@ -6,6 +6,7 @@ import doobie.Transactor
 import doobie.implicits.*
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 import replay.domain.{Description, Differences, Hour, Position, RuleHits, VerdictCounts}
+import replay.tool.images.Digest
 import replay.tool.queue.HourStatus
 import replay.tool.replays.Totals
 import replay.tool.settings.SignOffSettings
@@ -22,7 +23,7 @@ private[report] final class ReportBuilder(
     transactor: Transactor[IO],
     signOff: SignOffSettings,
     examplesPerGroup: Int,
-    description: (String, String) => IO[Option[Description]],
+    description: (Digest, String) => IO[Option[Description]],
     coverage: UUID => IO[CoverageOutcome]
 ):
 

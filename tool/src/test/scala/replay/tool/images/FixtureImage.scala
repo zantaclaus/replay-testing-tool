@@ -50,7 +50,7 @@ final case class FixtureImage(
 
   val digest: Digest = Digest.of(registryManifest())
 
-  val pin: ImagePin = ImagePin(manifest.commit, digest.written)
+  val pin: ImagePin = ImagePin(manifest.commit, digest)
 
   /** The files of the pulled image, by their path in its folder. */
   val files: Map[String, String] =

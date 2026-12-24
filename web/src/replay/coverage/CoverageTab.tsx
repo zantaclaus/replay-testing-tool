@@ -6,7 +6,7 @@ import { useUrlState } from '../../url/useUrlState';
 import { CoverageMissing } from './CoverageMissing';
 import { CoverageSummary } from './CoverageSummary';
 import styles from './CoverageTab.module.css';
-import { fileRows, filterFiles, gapRows } from './coverage';
+import { fileRows, filterFiles, filterGaps, gapRows } from './coverage';
 import { FileList } from './FileList';
 import { SourceCard } from './SourceCard';
 
@@ -41,6 +41,7 @@ export function CoverageTab({ replay, report }: Props) {
     : rows[0]?.path;
   const chosen = coverage.files.find((file) => file.path === chosenPath);
   const line = Number(state.line);
+  const gaps = gapRows(coverage.files);
   return (
     <>
       <CoverageSummary coverage={coverage} />
@@ -48,8 +49,9 @@ export function CoverageTab({ replay, report }: Props) {
         <FileList
           view={state.view === 'gaps' ? 'gaps' : 'files'}
           files={filterFiles(rows, { q: state.q, onlyGaps: state.gaps === 'only' })}
-          gaps={gapRows(coverage.files)}
+          gaps={filterGaps(gaps, state.q)}
           fileCount={rows.length}
+          gapCount={gaps.length}
           filesWithGap={rows.filter((row) => row.gapLines > 0).length}
           chosen={{ path: chosenPath, line }}
           q={state.q}

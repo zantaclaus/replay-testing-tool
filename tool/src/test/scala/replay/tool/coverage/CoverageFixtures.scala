@@ -7,15 +7,18 @@ import doobie.implicits.*
 import doobie.postgres.implicits.*
 import io.circe.syntax.*
 import replay.domain.{CoverageScope, Description}
-import replay.tool.images.ImagePin
+import replay.tool.images.{Digest, ImagePin}
 import replay.tool.queue.HourStatus
+
+import java.nio.charset.StandardCharsets.UTF_8
 import java.util.UUID
 
 object CoverageFixtures:
 
   /** A pin no other test uses, so what one test keeps for its image is not there for another. */
   def newPin: IO[ImagePin] =
-    IO.randomUUID.map(id => ImagePin("3f2a9c1d5b7e4f6a8c0d2e4f6a8b0c2d4e6f8a0b", s"sha256:$id"))
+    IO.randomUUID.map: id =>
+      ImagePin("3f2a9c1d5b7e4f6a8c0d2e4f6a8b0c2d4e6f8a0b", Digest.of(id.toString.getBytes(UTF_8)))
 
   def description(handler: String, scope: CoverageScope): Description =
     Description(handler, taskTypes = Set(handler), states = Set("priced"), coverage = scope, rules = Nil)

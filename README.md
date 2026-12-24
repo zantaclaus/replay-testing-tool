@@ -119,7 +119,9 @@ not run:
 | `make bench` | the busiest hour, 49,658 runs, replayed with 1, 2, 4 and 8 lanes with coverage on and with 8 lanes without; writes the table in [docs/measurements.md](docs/measurements.md) |
 
 The volume replay and the bench start the same stack of their own with their own hours, so they cannot run while
-`make test` does.
+`make test` does. Both give every container of that stack the same 8 CPUs, because the targets are for a laptop with
+8 cores, and stop before anything is built when Docker has fewer. `E2E_CPUS=4 make bench` names another number; the
+figures are then for that many.
 
 To run one Scala module or one suite:
 
@@ -162,8 +164,9 @@ registry for them need an address and credentials that are the owner's to give.
 
 The tool then replays the handler from the registry and repository named by its `REGISTRY_URL` and
 `REGISTRY_REPOSITORY`, so `--registry` and `--repository` must name the same two. The tool reads one repository and
-`PR-<n>` tags are per repository: one tool deployment and one registry repository per handler repository. The tool
-itself reads the registry without credentials.
+`PR-<n>` tags are per repository: one tool deployment and one registry repository per handler repository. For a
+registry that asks who is reading, give the tool its own `REGISTRY_USER` and `REGISTRY_PASSWORD`
+([docs/settings.md](docs/settings.md)); the playground's registry asks nobody.
 
 ## Layout
 
@@ -173,6 +176,7 @@ itself reads the registry without credentials.
 | `domain/` | the shared vocabulary: hour, verdict, reason, difference, rule pattern |
 | `protocol/` | the frames between the tool and the replay JVM |
 | `recording/` | reading the export: hour folders, the Parquet schema, row groups in ranges from S3, runs in batches |
+| `registry-auth/` | answering a registry that asks for credentials, shared by `image-build` and `tool` |
 | `engine/` | the code that runs inside the replay JVM |
 | `image-build/` | the CLI that builds a replay image and pushes it |
 | `tool/` | the service: API, queue, replay JVM supervisor, images, coverage, report, speed test |

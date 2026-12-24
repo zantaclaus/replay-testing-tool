@@ -51,7 +51,7 @@ class ImagesSpec extends RegistrySuite:
       found <- images.image(PullRequest(7))
     yield
       assertEquals(found, Right(described(first, tag = Some("PR-7"))))
-      assertEquals(found.map(_.pin), Right(ImagePin(commit("ab12cd34e"), first.digest.written)))
+      assertEquals(found.map(_.pin), Right(ImagePin(commit("ab12cd34e"), first.digest)))
 
   test("a PR tag nothing was pushed under is an unknown image"):
     for

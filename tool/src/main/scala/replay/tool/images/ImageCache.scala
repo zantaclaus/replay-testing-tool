@@ -30,12 +30,10 @@ final class ImageCache private (
     * held.
     */
   def use(pin: ImagePin): Resource[IO, Either[ImageFailure, ImageFolder]] =
-    Digest.parse(pin.digest) match
-      case None => Resource.pure(Left(ImageFailure.UnknownImage))
-      case Some(image) =>
-        Resource
-          .makeFull[IO, Either[ImageFailure, Unit]](lease(image, _))(leased => release(image).whenA(leased.isRight))
-          .evalMap(_.flatTraverse(_ => ImageFolder.read(folder.of(image))))
+    val image = pin.digest
+    Resource
+      .makeFull[IO, Either[ImageFailure, Unit]](lease(image, _))(leased => release(image).whenA(leased.isRight))
+      .evalMap(_.flatTraverse(_ => ImageFolder.read(folder.of(image))))
 
   /** The image's folder for a user that has no answer to a missing image: it fails with the failure's own words, which
     * repeat nothing the registry sent.

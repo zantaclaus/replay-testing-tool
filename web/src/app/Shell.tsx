@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, useCallback, useEffect } from 'react';
-import { Outlet, useMatch, useNavigate } from 'react-router';
+import { Outlet, useLocation, useMatch, useNavigate } from 'react-router';
 import { replaysQuery, serviceReadinessQuery } from '../api/queries';
 import { Sidebar } from '../design/Sidebar';
 import { Topbar } from '../design/Topbar';
 import { sidebarReplays } from '../replays/sidebarReplays';
 import { serviceState } from '../service/serviceState';
+import { PageBoundary } from './PageBoundary';
+import { PageSkeleton } from './PageSkeleton';
 import { paths } from './paths';
 import styles from './Shell.module.css';
 
@@ -15,6 +17,7 @@ export function Shell() {
   const readiness = useQuery(serviceReadinessQuery);
   const service = serviceState(readiness);
   const replayOnScreen = useMatch('/replays/:id/:tab')?.params.id;
+  const { pathname } = useLocation();
   const navigate = useNavigate();
 
   const searchReplays = useCallback(() => {
@@ -44,9 +47,11 @@ export function Shell() {
       <div className={styles.content}>
         <Topbar onSearch={searchReplays} service={service} />
         <main className={styles.main}>
-          <Suspense>
-            <Outlet />
-          </Suspense>
+          <PageBoundary path={pathname}>
+            <Suspense fallback={<PageSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </PageBoundary>
         </main>
       </div>
     </div>

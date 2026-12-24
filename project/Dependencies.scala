@@ -35,6 +35,7 @@ object Dependencies {
   val circeParser = "io.circe" %% "circe-parser" % V.circe
 
   val catsEffect = "org.typelevel" %% "cats-effect" % V.catsEffect
+  val catsEffectTestkit = "org.typelevel" %% "cats-effect-testkit" % V.catsEffect
   val fs2Io = "co.fs2" %% "fs2-io" % V.fs2
   val http4s =
     Seq("ember-server", "ember-client", "circe", "dsl").map(part => "org.http4s" %% s"http4s-$part" % V.http4s)

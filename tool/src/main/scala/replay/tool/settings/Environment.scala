@@ -22,6 +22,10 @@ private[settings] final class Environment(variables: Map[String, String]):
   def optional[A](variable: String, default: A)(parser: Parser[A]): Read[A] =
     set(variable).fold(default.validNec)(parse(variable, parser))
 
+  /** None when the variable is not set. */
+  def ifSet[A](variable: String)(parser: Parser[A]): Read[Option[A]] =
+    set(variable).traverse(parse(variable, parser))
+
   private def set(variable: String): Option[String] = variables.get(variable).map(_.trim).filter(_.nonEmpty)
 
   private def parse[A](variable: String, parser: Parser[A])(text: String): Read[A] =

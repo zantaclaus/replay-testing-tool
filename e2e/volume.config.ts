@@ -1,5 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
+// The targets are for a laptop with 8 cores, so the stack gets 8 CPUs unless the run names another number.
+process.env.E2E_CPUS ??= '8';
+
 export default defineConfig({
   testDir: 'volume',
   globalSetup: './src/volumeSetup.ts',

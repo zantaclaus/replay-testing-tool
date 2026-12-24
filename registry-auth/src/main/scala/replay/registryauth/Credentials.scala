@@ -1,9 +1,9 @@
-package replay.imagebuild
+package replay.registryauth
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Base64
 
-/** The user a registry lets push. Read from the environment, never from the command line, and never printed. */
+/** The user a registry lets in. Read from the environment and never printed. */
 final case class Credentials(user: String, password: String):
 
   /** The value of an `Authorization` header that names the user and the password. */

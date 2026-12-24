@@ -49,6 +49,8 @@ export function StopQuestion({ replay = 'this replay', onKeep, onStop }: Props) 
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={textId}
+        // Focusable, so that a click on its text keeps the keyboard in the question.
+        tabIndex={-1}
         className={styles.question}
         onKeyDown={onKeyDown}
       >

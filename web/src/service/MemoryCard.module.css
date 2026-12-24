@@ -1,0 +1,12 @@
+.head,
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px var(--space-3);
+}
+
+.figures {
+  font-variant-numeric: tabular-nums;
+}

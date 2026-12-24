@@ -6,6 +6,7 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.domain.ImageManifest
+import replay.tool.images.Digest
 import replay.tool.report.SourceSkip
 
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -40,7 +41,7 @@ final class Sources(transactor: Transactor[IO]):
     *   why not, for each file whose text was not kept
     */
   private[coverage] def keep(
-      imageDigest: String,
+      imageDigest: Digest,
       imageFolder: Path,
       sourceRoots: List[String],
       paths: List[String]
@@ -63,6 +64,6 @@ final class Sources(transactor: Transactor[IO]):
       .map(file => Using.resource(Files.newInputStream(file))(_.readNBytes(SourceCheck.maxBytes + 1)))
       .flatMap(SourceCheck.keptText)
 
-  private def store(imageDigest: String, path: String, text: String): IO[Unit] =
+  private def store(imageDigest: Digest, path: String, text: String): IO[Unit] =
     sql"""INSERT INTO image_source (image_digest, path, source) VALUES ($imageDigest, $path, $text)
           ON CONFLICT (image_digest, path) DO NOTHING""".update.run.transact(transactor).void

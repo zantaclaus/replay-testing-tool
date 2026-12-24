@@ -35,11 +35,18 @@ How values are written:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `REGISTRY_URL` | required | `http://` or `https://` address of the OCI registry. The tool reads it without credentials |
+| `REGISTRY_URL` | required | `http://` or `https://` address of the OCI registry |
 | `REGISTRY_REPOSITORY` | required | The one repository the tool reads, a name. Handler images must be pushed to it |
+| `REGISTRY_USER`, `REGISTRY_PASSWORD` | none | The user to read as. Both or neither: one without the other stops the start. With neither the tool reads as anyone |
 | `REGISTRY_TIMEOUT` | `30s` | The limit of a tag list or a manifest, and of each read of a layer |
 | `IMAGE_CACHE_DIR` | `/var/cache/replay/images` | The instance's own disk cache of pulled images. Never shared |
 | `IMAGE_CACHE_SIZE` | `5g` | Over it, the image used longest ago is removed. At least `64m` |
+
+The tool sends the user and password only when the registry asks who is reading (401): as Basic, or to the token
+service the registry names, whose Bearer token it then sends. It keeps what it earned for later requests.
+`Authorization` goes only to the scheme, host and port of `REGISTRY_URL`: a layer the registry redirects to another
+host is fetched without it, and a challenge from that host is not answered. The password is in no log, no error and
+no `toString`.
 
 ## Bucket of recorded runs
 
@@ -114,7 +121,7 @@ Only the speed test reads it.
 ## The image-build command
 
 Not settings of the tool: the command a handler's CI runs reads these two from its own environment
-(`docs/adapter.md`, step 5).
+(`docs/adapter.md`, step 5). They have the names and the rules of the tool's own two above.
 
 | Variable | Default | Meaning |
 |---|---|---|

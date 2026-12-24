@@ -24,26 +24,32 @@ type Props = {
 /** A replay that has ended: its report under tabs, or what is left to show when it has none. */
 export function EndedReplay({ detail, tab }: Props) {
   const { replay, hours, report } = detail;
+  const hoursTab = paths.replay(replay.id, 'hours');
   const banner = endedBanner(replay, report !== undefined);
+  const standing = banner && (
+    <Banner
+      tone={banner.tone}
+      icon={banner.tone === 'red' ? <CrossIcon size={20} /> : <AlertIcon size={20} />}
+      title={banner.title}
+      actions={
+        report &&
+        tab !== 'hours' &&
+        (replay.hours.failed > 0 ? (
+          <ButtonLink variant="outline" to={{ pathname: hoursTab, search: '?show=failed' }}>
+            See the failed hours
+          </ButtonLink>
+        ) : (
+          <ButtonLink variant="outline" to={hoursTab}>
+            See the hours
+          </ButtonLink>
+        ))
+      }
+    >
+      {banner.text}
+    </Banner>
+  );
   return (
     <>
-      {banner && (
-        <Banner
-          tone={banner.tone}
-          icon={banner.tone === 'red' ? <CrossIcon size={20} /> : <AlertIcon size={20} />}
-          title={banner.title}
-          actions={
-            report &&
-            tab !== 'hours' && (
-              <ButtonLink variant="outline" to={paths.replay(replay.id, 'hours')}>
-                See the hours
-              </ButtonLink>
-            )
-          }
-        >
-          {banner.text}
-        </Banner>
-      )}
       {report ? (
         <>
           <Tabs
@@ -56,6 +62,7 @@ export function EndedReplay({ detail, tab }: Props) {
               mark: mark && <Label tone={mark.tone}>{mark.text}</Label>,
             }))}
           />
+          {standing}
           <Entrance key={tab} className={styles.tabs}>
             {tab === 'overview' && <OverviewTab replay={replay} hours={hours} report={report} />}
             {tab === 'not-a-match' && <NotAMatchTab report={report} />}
@@ -65,7 +72,10 @@ export function EndedReplay({ detail, tab }: Props) {
           </Entrance>
         </>
       ) : (
-        <HourGridCard title="Hours" replay={replay} hours={hours} />
+        <>
+          {standing}
+          <HourGridCard title="Hours" replay={replay} hours={hours} />
+        </>
       )}
     </>
   );

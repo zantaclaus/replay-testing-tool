@@ -29,17 +29,18 @@ object Reaper:
       fr"""WHERE (replay_id, hour) IN (
               SELECT replay_id, hour
               FROM replay_hour
-              WHERE status = 'running' AND heartbeat_at <""" ++ leaseAgo(settings) ++
+              WHERE status = ${HourStatus.Running.inStatement} AND heartbeat_at <""" ++ leaseAgo(settings) ++
       fr"""FOR UPDATE SKIP LOCKED)
-              AND status = 'running'
+              AND status = ${HourStatus.Running}
             RETURNING replay_id, hour, attempt, status
           ), ended AS (
             UPDATE hour_attempt a
-            SET ended_at = now(), cause = ${AttemptCause.LeaseLost.word}
+            SET ended_at = now(), cause = ${AttemptCause.LeaseLost}
             FROM expired e
             WHERE a.replay_id = e.replay_id AND a.hour = e.hour AND a.number = e.attempt AND a.ended_at IS NULL
           )
-          SELECT count(*) FILTER (WHERE status = 'queued')::int, count(*) FILTER (WHERE status = 'failed')::int
+          SELECT count(*) FILTER (WHERE status = ${HourStatus.Queued})::int,
+                 count(*) FILTER (WHERE status = ${HourStatus.Failed})::int
           FROM expired""").query[Reaped]
 
   /** An instance that died without removing itself. One that was only slow registers again at its next heartbeat. */

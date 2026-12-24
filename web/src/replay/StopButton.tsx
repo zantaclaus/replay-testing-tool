@@ -17,9 +17,10 @@ export function StopButton({ stopping, onStop }: Props) {
       <Button
         variant="danger"
         aria-haspopup="dialog"
-        disabled={stopping}
+        // Not `disabled`: a browser takes the focus from a button that becomes disabled.
+        aria-disabled={stopping}
         onClick={() => {
-          setAsking(true);
+          if (!stopping) setAsking(true);
         }}
       >
         <StopIcon />

@@ -18,7 +18,8 @@ const IDLE_POLL_MILLIS = 30_000;
 /**
  * How often to ask again, in milliseconds. A list is never done: a colleague or the other instance
  * can add to it, and a first load that failed must be tried again, so it slows down and goes on.
- * One replay that has ended cannot change, so it is `false`.
+ * One replay that has ended cannot change, so it is `false`; one that never loaded may not exist,
+ * so its page offers "Try again" instead.
  */
 export const pollOf = {
   replays: (list?: { replays: ReplaySummary[] }) =>

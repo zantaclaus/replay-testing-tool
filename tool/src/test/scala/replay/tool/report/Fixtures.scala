@@ -56,7 +56,7 @@ private[report] object Fixtures:
   val noGaps: Coverage = Coverage.Measured(LineCounts(covered = 10, partlyCovered = 0, missed = 0), 1, Nil, Nil)
 
   def claimOf(replay: UUID, coverage: Boolean = false): FinalizeClaim =
-    FinalizeClaim(replay, attempt = 1, "allocate-order", "sha256:digest", coverage, stopped = false)
+    FinalizeClaim(replay, attempt = 1, "allocate-order", ReplayRows.imageDigest, coverage, stopped = false)
 
   /** The counts of an hour that replayed these groups and `matched` runs besides. */
   def counts(matched: Long, groups: (Reason, Long)*): VerdictCounts =
@@ -109,11 +109,14 @@ private[report] object Fixtures:
       row: Long,
       reason: Reason,
       differences: Differences = Differences.none
-  ): ConnectionIO[Unit] =
+  ): ConnectionIO[Unit] = insertRunAsStored(replay, hour, row, reason, differences.asJson.noSpaces)
+
+  /** A stored non-Match run whose differences are the JSON another version of the tool wrote. */
+  def insertRunAsStored(replay: UUID, hour: Hour, row: Long, reason: Reason, differences: String): ConnectionIO[Unit] =
     sql"""INSERT INTO non_match_run
             (replay_id, hour, position_file, position_row, run_id, reason_kind, reason_detail, differences)
           VALUES ($replay, ${hour.text}, 0, $row, ${runId(hour, row)}, ${reason.kind.word}, ${reason.detail},
-                  ${differences.asJson.noSpaces}::jsonb)""".update.run.void
+                  $differences::jsonb)""".update.run.void
 
   /** Stored non-Match runs at the first `rows` rows of the hour's first file, all of one reason and with no difference.
     */

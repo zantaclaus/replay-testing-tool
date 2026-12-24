@@ -8,15 +8,21 @@ import replay.tool.images.ImageFailure
 import replay.tool.queue.HourCoverage
 import replay.tool.supervisor.HourOutcome.{Cancelled, Done, JvmEnded}
 import replay.tool.supervisor.{AttemptProgress, HourAttempt, HourOutcome, ReplayJvm}
-import replay.tool.worker.FakeJvms.Seen
+import replay.tool.worker.FakeJvms.{Said, Seen}
 
 import java.util.UUID
 import scala.concurrent.duration.DurationInt
 
 /** Replay JVMs that live in the test. Each ends an hour the way the script says unless the hour is cancelled first,
-  * stays ended once the script has ended it, and says of every hour that all its runs are read.
+  * stays ended once the script has ended it, and says of every hour that all its runs are read unless the test has it
+  * say otherwise.
   */
-final class FakeJvms private (script: AttemptId => IO[HourOutcome], withoutData: HourCoverage, seen: Ref[IO, Seen]):
+final class FakeJvms private (
+    script: AttemptId => IO[HourOutcome],
+    withoutData: HourCoverage,
+    said: Said,
+    seen: Ref[IO, Seen]
+):
 
   val whatWasAsked: IO[Seen] = seen.get
 
@@ -36,8 +42,8 @@ final class FakeJvms private (script: AttemptId => IO[HourOutcome], withoutData:
           _ <- cancels.update(_.updated(attempt, cancelled))
           _ <- seen.update(asked => asked.copy(started = asked.started :+ attempt))
         yield HourAttempt(
-          progress = IO.pure(Some(AttemptProgress(runsDone = 1, runsTotal = Some(1)))),
-          counted = IO.unit,
+          progress = said.progress.map(Some(_)),
+          moved = said.moved,
           outcome = ended.get.flatMap:
             case Some(already) => IO.pure(already)
             case None =>
@@ -59,6 +65,15 @@ object FakeJvms:
   /** @param bound the replays a JVM was started for, in order */
   final case class Seen(bound: Vector[UUID], started: Vector[AttemptId], cancelled: Set[AttemptId])
 
+  /** What the JVMs say of every hour they hold.
+    *
+    * @param moved
+    *   waits until they say something new
+    */
+  final case class Said(progress: IO[AttemptProgress], moved: IO[Unit])
+
+  val allRead: Said = Said(IO.pure(AttemptProgress(runsDone = 1, runsTotal = Some(1))), moved = IO.never)
+
   val imageTime = 1200.millis
   val jvmStartTime = 300.millis
 
@@ -71,8 +86,12 @@ object FakeJvms:
     HourTimings(waiting = 5.millis, replaying = 40.millis)
   )
 
-  def create(script: AttemptId => IO[HourOutcome], withoutData: HourCoverage = HourCoverage.Off): IO[FakeJvms] =
-    IO.ref(Seen(Vector.empty, Vector.empty, Set.empty)).map(new FakeJvms(script, withoutData, _))
+  def create(
+      script: AttemptId => IO[HourOutcome],
+      withoutData: HourCoverage = HourCoverage.Off,
+      said: Said = allRead
+  ): IO[FakeJvms] =
+    IO.ref(Seen(Vector.empty, Vector.empty, Set.empty)).map(new FakeJvms(script, withoutData, said, _))
 
   /** Every hour is replayed at once. */
   val replaying: IO[FakeJvms] = create(_ => IO.pure(replayed))

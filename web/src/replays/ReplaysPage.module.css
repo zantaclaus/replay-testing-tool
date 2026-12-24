@@ -1,3 +1,13 @@
+/* The Handler list hangs below the toolbar, past the end of the card when the table is short. */
+.card {
+  overflow: visible;
+}
+
+/* With nothing cut off by the card, its last band rounds its own corners. */
+.card > :last-child {
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;

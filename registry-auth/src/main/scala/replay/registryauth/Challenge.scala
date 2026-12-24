@@ -1,10 +1,10 @@
-package replay.imagebuild
+package replay.registryauth
 
 import java.net.URI
 import scala.util.Try
 
 /** How a registry that answered 401 wants to be told who is asking: its `WWW-Authenticate` header, read. */
-private[imagebuild] enum Challenge:
+enum Challenge:
 
   /** The user and the password go with every request. */
   case Basic
@@ -12,11 +12,11 @@ private[imagebuild] enum Challenge:
   /** The user and the password go to the token service at `realm`, and the token it gives goes with every request. */
   case Bearer(realm: URI, service: Option[String], scope: Option[String])
 
-private[imagebuild] object Challenge:
+object Challenge:
 
   private val parameter = """(\w+)="([^"]*)"""".r
 
-  /** The challenge, or nothing when the header asks in a way this command cannot answer. */
+  /** The challenge, or nothing when the header asks in a way that cannot be answered with a user and a password. */
   def parse(header: String): Option[Challenge] =
     val (scheme, rest) = header.trim.span(!_.isWhitespace)
     val parameters = parameter.findAllMatchIn(rest).map(found => found.group(1).toLowerCase -> found.group(2)).toMap

@@ -5,7 +5,7 @@ import munit.FunSuite
 import replay.domain.{Hour, VerdictCounts}
 import replay.engine.fixture.EngineHarness.{attempt, attemptOf, ends, hour, inMemory}
 import replay.engine.fixture.{EngineHarness, Runs}
-import replay.engine.hour.HourRuns
+import replay.engine.hour.{HourInFlight, HourRuns}
 import replay.protocol.{FromEngine, HourFailure}
 import replay.recording.{ExportFailure, PositionedRun, RecordedRun}
 
@@ -63,6 +63,27 @@ class HoursInFlightSpec extends FunSuite:
     assert(progress.nonEmpty)
     assert(progress.forall((done, total) => done <= 9 && total == 10), progress)
 
+  test("an hour says how many runs it has as soon as they are counted, before any of them is read"):
+    val mayRead = new CountDownLatch(1)
+    val engine = engineOn: _ =>
+      val whole = inMemory(Vector(faithful(300)))
+      Right(whole.copy(batches = whole.batches.map { batch => mayRead.await(30, TimeUnit.SECONDS); batch }))
+
+    engine.start(attempt("2026120109"))
+    val first = engine.framesUntil { case _: FromEngine.Progress => true }
+    mayRead.countDown()
+
+    assertEquals(first, List(FromEngine.Progress(attempt("2026120109"), runsDone = 0, runsTotal = 300)))
+
+  test("an hour reports its progress every 5,000 runs replayed, however short a time they take"):
+    val engine = EngineHarness(lanes = 2, Map(hour("2026120109") -> Vector(faithful(12_000))))
+
+    val replayed = engine.replay(attempt("2026120109"))
+
+    val byRunsReplayed = replayed.frames.collect:
+      case FromEngine.Progress(_, runsDone, 12_000L) if runsDone % HourInFlight.ProgressEveryRuns == 0 => runsDone
+    assertEquals(byRunsReplayed.distinct, List(0L, 5000L, 10_000L))
+
   test("a reader waits for the lanes: while they are busy it reads no further than the full queue and one batch more"):
     val batchesRead = new AtomicInteger
     val slow = Runs.faithful("slow").copy(input = Runs.input(Nil, Json.obj(), ending = "hang"))
@@ -72,14 +93,20 @@ class HoursInFlightSpec extends FunSuite:
       engineOn(_ => Right(counted(inMemory(Vector(faithful(1) ++ Vector(slow) ++ faithful(4998))))), lanes = 1)
 
     engine.start(attempt("2026120109"))
-    val firstProgress = engine.framesUntil { case _: FromEngine.Progress => true }
+    val untilTheLaneIsBusy = engine.framesUntil { case FromEngine.Progress(_, runsDone, _) => runsDone == 1 }
     val readWhileBusy = batchesRead.get
     val inTheLane = 1
     val inTheQueue = 2
     val inTheReadersHand = 1
     val frames = engine.framesUntil(ends(attempt("2026120109")))
 
-    assertEquals(firstProgress, List(FromEngine.Progress(attempt("2026120109"), runsDone = 1, runsTotal = 5000)))
+    assertEquals(
+      untilTheLaneIsBusy,
+      List(
+        FromEngine.Progress(attempt("2026120109"), runsDone = 0, runsTotal = 5000),
+        FromEngine.Progress(attempt("2026120109"), runsDone = 1, runsTotal = 5000)
+      )
+    )
     assert(readWhileBusy <= inTheLane + inTheQueue + inTheReadersHand, readWhileBusy)
     assertEquals(frames.collectFirst { case done: FromEngine.HourDone => done.counts.runs }, Some(5000L))
 
