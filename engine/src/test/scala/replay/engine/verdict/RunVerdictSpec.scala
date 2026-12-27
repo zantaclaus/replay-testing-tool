@@ -3,7 +3,7 @@ package replay.engine.verdict
 import io.circe.Json
 import munit.FunSuite
 import replay.domain.{CoverageScope, Description, Differences, Reason, ReasonKind, RuleKind, Verdict}
-import replay.engine.calls.{CallFailure, CallsOutcome}
+import replay.engine.calls.{CallFailure, CallsOutcome, RecordedCall}
 import replay.engine.compare.{Comparison, Rules}
 import replay.engine.fixture.Runs
 import replay.engine.fixture.Values.{approved, call, json, proposed, shown}
@@ -52,16 +52,31 @@ class RunVerdictSpec extends FunSuite:
     test(s"a run with no $column is missing data, named by the column"):
       assertEquals(notReplayable(incomplete), Some(reason))
 
+  test("a run that can be replayed, and each of its calls, prints without anything that was recorded"):
+    val canary = Json.fromString("CANARY-1")
+    val run = Runs.faithful("run-1", List(Runs.ask("quota", "reserve", canary)), result = canary)
+
+    val replayable = ReplayableRun.of(run, description).toOption.get
+
+    assertEquals(replayable.toString, "ReplayableRun(1 calls)")
+    assertEquals(replayable.calls.map(_.toString), Vector("RecordedCall(quota.reserve)"))
+
+  test("a call as the export holds it prints without its names, which may be recorded values too"):
+    val written = RecordedCall.Written("CANARY-1", "CANARY-2", Json.Null, Json.Null)
+
+    assert(!written.toString.contains("CANARY-"), written.toString)
+
   test("recorded calls that are not JSON are missing data"):
     assertEquals(notReplayable(recorded.copy(calls = Runs.bytes("[{"))), Some(Reason.callsMissing))
 
   test("recorded calls that are not a list of calls are missing data"):
     assertEquals(notReplayable(recorded.copy(calls = Runs.bytes("""{"service":"quota"}"""))), Some(Reason.callsMissing))
 
-  test("a recorded call whose service is not shaped like a name is missing data"):
-    val calls = Runs.bytes("""[{"service":"ada@example.com","operation":"lookup","request":{},"response":{}}]""")
+  private val callsWithAMalformedName =
+    Runs.bytes("""[{"service":"ada@example.com","operation":"lookup","request":{},"response":{}}]""")
 
-    assertEquals(notReplayable(recorded.copy(calls = calls)), Some(Reason.callsMissing))
+  test("a recorded call whose service is not shaped like a name is unit failed, not missing data"):
+    assertEquals(notReplayable(recorded.copy(calls = callsWithAMalformedName)), Some(Reason.malformedCallName))
 
   test("a recorded output that is not JSON is missing data"):
     assertEquals(notReplayable(recorded.copy(output = Runs.bytes("ALLOCATED"))), Some(Reason.outputMissing))
@@ -73,6 +88,12 @@ class RunVerdictSpec extends FunSuite:
     assertEquals(
       notReplayable(recorded.copy(taskType = "release-order", input = None)),
       Some(Reason.taskTypeOutOfScope)
+    )
+
+  test("missing data is decided before a malformed name of a recorded call"):
+    assertEquals(
+      notReplayable(recorded.copy(calls = callsWithAMalformedName, output = None)),
+      Some(Reason.outputMissing)
     )
 
   test("a run whose input the adapter could not decode is bad input"):

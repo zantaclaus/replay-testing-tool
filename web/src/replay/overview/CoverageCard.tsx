@@ -10,7 +10,7 @@ import { Label } from '../../design/Label';
 import { ProgressBar } from '../../design/ProgressBar';
 import text from '../../design/text.module.css';
 import tones from '../../design/tone.module.css';
-import { counted, shareLabel } from '../../words';
+import { counted, formatCount, shareLabel } from '../../words';
 import { CoverageMissing } from '../coverage/CoverageMissing';
 import {
   coveredShare,
@@ -71,7 +71,7 @@ function Measured({ replayId, coverage }: { replayId: string; coverage: Measured
         {LINE_MARKS.map(({ key, label, tone }) => (
           <li key={key}>
             <span className={classNames(styles.dot, tones[tone])} />
-            {label} {lines[key].toLocaleString('en-US')}
+            {label} {formatCount(lines[key])}
           </li>
         ))}
       </ul>

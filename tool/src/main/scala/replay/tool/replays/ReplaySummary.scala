@@ -3,6 +3,7 @@ package replay.tool.replays
 import io.circe.Codec
 import replay.domain.Hour
 import replay.tool.images.ImagePin
+import replay.tool.vocabulary.{ReplayFailure, ReplayStatus, Totals}
 
 import java.time.Instant
 import java.util.UUID
@@ -16,7 +17,7 @@ import java.util.UUID
   * @param finishedAt
   *   when nothing more will happen to it: its report is stored, or building one was given up
   * @param queuePosition
-  *   only while `queued`: 1 is next in line
+  *   only while `queued`: 1 is next in line, the replay whose hours are claimed as soon as an instance is free
   * @param totals
   *   of the hours that have finished so far
   */

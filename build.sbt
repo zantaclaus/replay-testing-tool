@@ -40,11 +40,11 @@ lazy val domain = project
   .settings(scalaModule, libraryDependencies ++= Seq(circeCore, circeParser % Test))
 
 lazy val protocol = project
-  .dependsOn(domain)
+  .dependsOn(domain % "compile->compile;test->test")
   .settings(scalaModule, libraryDependencies += circeParser)
 
 lazy val recording = project
-  .dependsOn(domain)
+  .dependsOn(domain % "compile->compile;test->test")
   .settings(
     scalaModule,
     libraryDependencies ++= Seq(parquet, awsS3) ++ hadoopForParquet ++
@@ -53,20 +53,28 @@ lazy val recording = project
 
 lazy val `registry-auth` = project.settings(scalaModule, libraryDependencies += circeParser)
 
+// What the replay JVM and the image-build command both do with a handler's image: load its adapters and describe them.
+// Apart from the engine, so that the command does not carry what the engine reads Parquet and S3 with.
+lazy val `image-adapters` = project
+  .dependsOn(`adapter-api`, protocol % "compile->compile;test->test")
+  .settings(scalaModule)
+
 lazy val engine = project
-  .dependsOn(`adapter-api`, protocol, recording % "compile->compile;test->test")
+  .dependsOn(`image-adapters` % "compile->compile;test->test", recording % "compile->compile;test->test")
   .settings(
     scalaModule,
     readOnlyBucketCheck,
     libraryDependencies ++= slf4jNop +:
-      (jacocoAgent +: (hadoopForParquetWriter ++ testcontainers ++ minioContainer)).map(_ % Test)
+      (jacocoAgent +: (hadoopForParquetWriter ++ testcontainers ++ minioContainer)).map(_ % Test),
+    // The kit is built with another Scala, so the tests load its adapters as an image's: from a class path named here.
+    Test / javaOptions += classPathProperty("replay.kitAdapters", kit / Test / fullClasspath).value
   )
 
 lazy val pushSampleImages =
   inputKey[Unit]("Pushes the three sample handler images: pushSampleImages <registry url> <repository>")
 
 lazy val `image-build` = project
-  .dependsOn(engine % "compile->compile;test->test", `registry-auth`)
+  .dependsOn(`image-adapters` % "compile->compile;test->test", `registry-auth`)
   .settings(
     scalaModule,
     libraryDependencies ++= commonsCompress +: testcontainers.map(_ % Test),
@@ -171,10 +179,9 @@ lazy val `sample-handler-v2-approved` = project
     }
   )
 
-/** The run-time class path of a sample handler, for a JVM that loads it in a class loader of its own. */
-def sampleClassPath(property: String, handler: Project) = Def.task {
-  val classPath = (handler / Runtime / fullClasspath).value.map(_.data)
-  s"-D$property=${classPath.mkString(java.io.File.pathSeparator)}"
+/** A class path as a system property, for a JVM that loads it in a class loader of its own. */
+def classPathProperty(property: String, classPath: TaskKey[Classpath]) = Def.task {
+  s"-D$property=${classPath.value.map(_.data).mkString(java.io.File.pathSeparator)}"
 }
 
 // The sample handlers are built with another Scala than the generator, so it has none of them on its class path: it
@@ -188,12 +195,15 @@ lazy val `mock-data` = project
     // The loader runs in a JVM of its own, small enough to show that its memory does not grow with an hour, and
     // from the repository root, so a relative --planted path lands where the caller expects.
     run / fork := true,
-    run / javaOptions ++= Seq("-Xmx768m", sampleClassPath("replay.sampleHandlerV1", `sample-handler-v1`).value),
+    run / javaOptions ++= Seq(
+      "-Xmx768m",
+      classPathProperty("replay.sampleHandlerV1", `sample-handler-v1` / Runtime / fullClasspath).value
+    ),
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     // One test holds the oracle's triggers against v2 itself.
     Test / javaOptions ++= Seq(
-      sampleClassPath("replay.sampleHandlerV1", `sample-handler-v1`).value,
-      sampleClassPath("replay.sampleHandlerV2", `sample-handler-v2`).value
+      classPathProperty("replay.sampleHandlerV1", `sample-handler-v1` / Runtime / fullClasspath).value,
+      classPathProperty("replay.sampleHandlerV2", `sample-handler-v2` / Runtime / fullClasspath).value
     )
   )
 
@@ -211,6 +221,7 @@ lazy val root = project
     protocol,
     recording,
     `registry-auth`,
+    `image-adapters`,
     engine,
     `image-build`,
     tool,
@@ -234,6 +245,9 @@ lazy val root = project
       val imageBuildJars = (`image-build` / Runtime / fullClasspathAsJars).value
       val agentJar = update.value.select(configurationFilter(JacocoAgent.name)).head
       def jarsInto(name: String, jars: Classpath) = jars.map(_.data).map(jar => jar -> folder / name / jar.getName)
+      // An image must not be built from what the tests would refuse.
+      noBucketWrites.all(ScopeFilter(inProjects(tool, engine))).value
+      noHadoopFileSystems.all(ScopeFilter(inProjects(tool, engine, `image-build`))).value
       IO.delete(folder)
       IO.copy(
         jarsInto("tool", toolJars) ++ jarsInto("engine", engineJars) ++ jarsInto("image-build", imageBuildJars) :+

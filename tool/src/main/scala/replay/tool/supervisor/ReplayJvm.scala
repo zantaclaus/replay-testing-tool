@@ -11,7 +11,7 @@ import scala.concurrent.duration.FiniteDuration
 /** A running replay JVM, bound to one replay.
   *
   * @param startHour
-  *   asks for an attempt; several may be in flight. On a JVM that has ended, the attempt ends at once the same way
+  *   asks for an attempt; several may be in flight. On a JVM that has ended, the attempt ends at once
   * @param cancel
   *   returns when the attempt's slot is free. A JVM that does not free it within the stop deadline is killed, and its
   *   other attempts end as `jvm lost`. An attempt that is not in flight needs no cancelling
@@ -76,7 +76,7 @@ object ReplayJvm:
         .makeFull[IO, (ReplayJvm, IO[Unit])](poll =>
           poll(launch(Some(option)).allocated).flatMap: (jvm, release) =>
             jvm.ended.flatMap:
-              case Some(JvmLost(JvmLoss.Exited | JvmLoss.SocketClosed)) =>
+              case Some(JvmLost(JvmLoss.Exited(_) | JvmLoss.SocketClosed)) =>
                 release *> poll(launch(None).allocated)
                   .map((without, releaseIt) => (without.copy(agentDropped = true), releaseIt))
               case _ => IO.pure((jvm, release))

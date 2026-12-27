@@ -7,6 +7,7 @@ import org.http4s.ember.server.EmberServerBuilder
 import org.http4s.headers.Location
 import org.http4s.{Header, HttpApp, Request, Response, Status, Uri}
 import org.typelevel.ci.*
+import replay.domain.Digest
 import replay.registryauth.Credentials
 import replay.tool.images.FakeRegistry.{ok, tags}
 import replay.tool.images.ImageFailure.RegistryFailed
@@ -108,7 +109,7 @@ class RegistryCredentialsSpec extends CatsEffectSuite:
   private def sendingTo(store: URI): Request[IO] => IO[Response[IO]] =
     val moved = Response[IO](Status.TemporaryRedirect)
       .putHeaders(Location(Uri.unsafeFromString(s"$store/stored/layer")))
-    registry(askForPassword, accepted = reader.basic)(Map(s"/blobs/${listed.digest.written}" -> IO.pure(moved)))
+    registry(askForPassword, accepted = reader.basic)(Map(s"/blobs/${listed.digest.text}" -> IO.pure(moved)))
 
   private def download(registry: Registry): IO[Either[ImageFailure, List[Byte]]] =
     registry.blob(listed)(_.compile.toList.map(Right(_)))
@@ -182,15 +183,21 @@ class RegistryCredentialsSpec extends CatsEffectSuite:
           assertEquals(read, Left(RegistryFailed(RegistryFault.Status(status.code))))
           assertEquals(read.left.exists(_.retryable), retried)
 
-  test("a token service that answers without a token leaves the registry's refusal"):
-    val servers =
-      for
-        tokens <- server(_ => ok("{}".getBytes(UTF_8)))
-        served <- server(registry(askForToken(tokens.url), accepted = readerToken)(Map(tags("PR-7"))))
-        registry <- reading(served.url, Some(reader))
-      yield registry
+  for (what, answer) <- List(
+      "without a token" -> ok("{}".getBytes(UTF_8)),
+      "with far more than a token" ->
+        ok("""{"token":"let-reader-read"}""".getBytes(UTF_8) ++ Array.fill[Byte](SmallBody.Limit)(' '))
+    )
+  do
+    test(s"a token service that answers $what leaves the registry's refusal"):
+      val servers =
+        for
+          tokens <- server(_ => answer)
+          served <- server(registry(askForToken(tokens.url), accepted = readerToken)(Map(tags("PR-7"))))
+          registry <- reading(served.url, Some(reader))
+        yield registry
 
-    servers.use(_.tags).assertEquals(Left(RegistryFailed(RegistryFault.Status(401))))
+      servers.use(_.tags).assertEquals(Left(RegistryFailed(RegistryFault.Status(401))))
 
   /** The line `htpasswd -nbB reader reader-secret` printed: the registry takes bcrypt only. */
   private val htpasswd = "reader:$2y$05$hLZXQh4WQVkJpudRltHDhOA2vVsM7KuALU7ZuY9BQCcs6UYs36fN2\n"

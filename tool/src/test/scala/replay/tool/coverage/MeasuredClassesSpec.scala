@@ -2,7 +2,7 @@ package replay.tool.coverage
 
 import munit.FunSuite
 import replay.domain.CoverageScope
-import replay.tool.report.ReportWarning
+import replay.tool.vocabulary.ReportWarning
 
 class MeasuredClassesSpec extends FunSuite:
 

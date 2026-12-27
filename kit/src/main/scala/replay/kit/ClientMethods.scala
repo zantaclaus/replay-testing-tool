@@ -1,10 +1,52 @@
 package replay.kit
 
-import java.lang.reflect.{Method, Modifier}
+import java.lang.reflect.{Method, Modifier, Type}
 
-/** The methods of a client trait that become recorded calls: the public abstract ones of the trait and its parents that
-  * no parent implements.
+/** The methods of a client trait, told apart by what a fake does with them.
+  *
+  * @param clientTrait
+  *   the trait, with its type arguments when it has any
   */
+private[kit] final class ClientMethods(clientTrait: Type) {
+
+  private val types = TypeArguments.of(clientTrait)
+
+  private val declared: List[ClientMethod] =
+    Types.classOfValues(clientTrait).getMethods.toList.filterNot(_.isBridge).map(ClientMethod.of(_, types))
+
+  /** The abstract ones, but for the one that `HandWritten` asks through. */
+  private val abstractOnes =
+    declared.filter(client => ClientMethods.isAbstract(client.method) && client.method != HandWritten.asking)
+
+  /** Each abstract method that another parent of the trait implements, with the method that implements it. Scala and
+    * the JVM run the implemented one, so such a method is no recorded call.
+    */
+  val implemented: Map[Method, Method] = {
+    val concrete = declared.filter { client =>
+      !ClientMethods.isAbstract(client.method) && !Modifier.isStatic(client.method.getModifiers)
+    }
+    val pairs = for {
+      asked <- abstractOnes
+      body <- concrete.find(_.signature == asked.signature)
+    } yield asked.method -> body.method
+    pairs.toMap
+  }
+
+  /** The methods that become recorded calls: the abstract ones of the trait and its parents that no parent implements.
+    *
+    * @throws OverloadedMethod
+    *   when two methods share a name and differ in their argument types
+    */
+  def calls: List[ClientMethods.Declarations] = {
+    val operations =
+      abstractOnes.filterNot(client => implemented.contains(client.method)).groupBy(_.signature).values.toList
+    val overloaded = operations.map(_.head).groupBy(_.name).values.find(_.size > 1)
+    overloaded.foreach(sameName => throw new OverloadedMethod(sameName.head.method))
+    // getMethods has no order: sorted, the method a refusal names is the same one every time.
+    operations.map(ClientMethods.Declarations.of).sortBy(_.mostSpecific.name)
+  }
+}
+
 private[kit] object ClientMethods {
 
   /** One operation: the methods of one name and one list of argument types. They are several when two parents declare
@@ -13,42 +55,16 @@ private[kit] object ClientMethods {
     * @param mostSpecific
     *   the one with the most specific return type, which says what the answer is read as
     */
-  final case class Declarations(mostSpecific: Method, all: List[Method])
+  final case class Declarations(mostSpecific: ClientMethod, all: List[Method])
 
-  /** @throws OverloadedMethod
-    *   when two methods share a name and differ in their argument types
-    */
-  def of(clientTrait: Class[_]): List[Declarations] = {
-    val implementedElsewhere = implemented(clientTrait)
-    val declared = abstractOf(clientTrait).filterNot(implementedElsewhere.contains)
-    val operations = declared.groupBy(signature).values.toList
-    val overloaded = operations.map(_.head).groupBy(_.getName).values.find(_.size > 1)
-    overloaded.foreach(sameName => throw new OverloadedMethod(sameName.head))
-    // getMethods has no order: sorted, the method a refusal names is the same one every time.
-    operations.map(same => Declarations(mostSpecific(same), same)).sortBy(_.mostSpecific.getName)
-  }
+  private object Declarations {
 
-  /** Each abstract method that another parent of the trait implements, with the method that implements it. Scala and
-    * the JVM run the implemented one, so such a method is no recorded call.
-    */
-  def implemented(clientTrait: Class[_]): Map[Method, Method] = {
-    val concrete = clientTrait.getMethods.toList.filter { method =>
-      !isAbstract(method) && !method.isBridge && !Modifier.isStatic(method.getModifiers)
+    def of(same: List[ClientMethod]): Declarations = {
+      def returned(client: ClientMethod) = Types.classOfValues(client.returnType)
+      val narrowest = same.find(client => same.forall(returned(_).isAssignableFrom(returned(client))))
+      Declarations(narrowest.getOrElse(same.head), same.map(_.method))
     }
-    val pairs = for {
-      declared <- abstractOf(clientTrait)
-      body <- concrete.find(signature(_) == signature(declared))
-    } yield declared -> body
-    pairs.toMap
   }
-
-  private def abstractOf(clientTrait: Class[_]): List[Method] =
-    clientTrait.getMethods.toList.filter(method => isAbstract(method) && !method.isBridge)
-
-  private def signature(method: Method): (String, List[Class[_]]) = (method.getName, method.getParameterTypes.toList)
 
   private def isAbstract(method: Method): Boolean = Modifier.isAbstract(method.getModifiers)
-
-  private def mostSpecific(same: List[Method]): Method =
-    same.find(method => same.forall(_.getReturnType.isAssignableFrom(method.getReturnType))).getOrElse(same.head)
 }

@@ -1,6 +1,10 @@
 import { screen, within } from '@testing-library/react';
+import { sample } from '../test/contract';
 import { answer, fakeApi, replayRoutes, sampleRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/renderApp';
+
+/** Long enough for a page that asks every 3 s to have asked again. */
+const NEXT_POLL_MILLIS = 5_000;
 
 const card = async (name: string) => within(await screen.findByRole('region', { name }));
 const list = (name: string) => within(screen.getByRole('list', { name }));
@@ -86,6 +90,26 @@ it('a running replay shows hours ended, runs done and the verdicts so far', asyn
   expect(screen.getByText(/^Live\. Updates every 3 s, last at \d\d:\d\d:\d\d\.$/)).toBeVisible();
 });
 
+it('only the standing of a running replay is read aloud, not the time of each poll', async () => {
+  open('running');
+
+  expect(await screen.findByRole('status', { name: 'Standing' })).toHaveTextContent(
+    'Running: 1 of 4 hours ended',
+  );
+  expect(screen.getByText(/^Live\. Updates every 3 s/).closest('[role=status]')).toBeNull();
+});
+
+it('a running replay says in words why an hour failed', async () => {
+  const { id, routes } = replayRoutes('running');
+  const { replay, hours } = routes[`GET /replays/${id}`] as { replay: object; hours: object[] };
+  const [first, ...others] = hours;
+  const failed = { ...first, status: 'failed', failure: 'no export' };
+  open('running', 'overview', { [`GET /replays/${id}`]: { replay, hours: [failed, ...others] } });
+
+  const [row] = (await card('Failed hours')).getAllByRole('row').slice(1);
+  expect(row).toHaveTextContent('8 Dec 00:00No export1 attempt');
+});
+
 it('a running replay lists the hours in progress with their runs and attempt', async () => {
   open('running');
 
@@ -149,10 +173,7 @@ it('a click on the words of the question leaves the keyboard with the question',
 
 it('Stop replay stops the replay once confirmed', async () => {
   const { id, routes } = replayRoutes('running');
-  const api = fakeApi({
-    ...routes,
-    [`POST /replays/${id}/stop`]: answer(202, routes[`GET /replays/${id}`]),
-  });
+  const api = fakeApi({ ...routes, [`POST /replays/${id}/stop`]: answer(204) });
   const { user } = renderApp(`/replays/${id}/overview`);
 
   await user.click(await screen.findByRole('button', { name: 'Stop' }));
@@ -160,6 +181,97 @@ it('Stop replay stops the replay once confirmed', async () => {
 
   expect(api.sent).toContainEqual({ method: 'POST', path: `/replays/${id}/stop`, body: undefined });
   expect(screen.getByRole('button', { name: /^Stop(ping)?$/ })).toHaveFocus();
+});
+
+/** A stopped replay as the tool answers it: first without its report, a moment later with it. */
+function stoppedAnswers(id: string) {
+  const { replay, hours, report } = sample('replay.stopped') as {
+    replay: { finishedAt: string };
+    hours: unknown;
+    report: unknown;
+  };
+  const withReport = { replay: { ...replay, id }, hours, report };
+  const waiting = { replay: { ...withReport.replay, finishedAt: undefined }, hours };
+  return { waiting, withReport };
+}
+
+it(
+  'a stopped replay says its report is being built, and shows it as soon as it is there',
+  { timeout: 2 * NEXT_POLL_MILLIS },
+  async () => {
+    const { id, routes } = replayRoutes('running');
+    const { waiting, withReport } = stoppedAnswers(id);
+    routes[`POST /replays/${id}/stop`] = answer(204);
+    fakeApi(routes);
+    const { user } = renderApp(`/replays/${id}/overview`);
+    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+
+    routes[`GET /replays/${id}`] = waiting;
+    await user.click(screen.getByRole('button', { name: 'Stop replay' }));
+
+    expect(
+      await screen.findByText('Building the report of the hours that finished.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/^Running for/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Report' })).not.toBeInTheDocument();
+
+    routes[`GET /replays/${id}`] = withReport;
+
+    expect(
+      await screen.findByRole('navigation', { name: 'Report' }, { timeout: NEXT_POLL_MILLIS }),
+    ).toBeVisible();
+    expect(
+      screen.getByText('The report speaks for the hours that finished before Stop.'),
+    ).toBeVisible();
+  },
+);
+
+it(
+  'keeps what it shows when the tool fails to answer again, and says it may be out of date',
+  { timeout: 2 * NEXT_POLL_MILLIS },
+  async () => {
+    const { id, routes } = replayRoutes('running');
+    fakeApi(routes);
+    renderApp(`/replays/${id}/overview`);
+    await card('Progress');
+
+    routes[`GET /replays/${id}`] = answer(500, { error: 'internal error' });
+
+    expect(
+      await screen.findByText(/What is shown may be out of date\.$/, undefined, {
+        timeout: NEXT_POLL_MILLIS,
+      }),
+    ).toBeVisible();
+    expect((await card('Progress')).getByText('82,527')).toBeVisible();
+  },
+);
+
+it('a replay that is building its report cannot be stopped any more', async () => {
+  const { id, routes } = replayRoutes('running');
+  const { replay, hours } = routes[`GET /replays/${id}`] as { replay: object; hours: unknown };
+  open('running', 'overview', {
+    [`GET /replays/${id}`]: { replay: { ...replay, status: 'finalizing' }, hours },
+  });
+
+  expect(await screen.findByText('Finalizing', { selector: 'span' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+});
+
+it('what went wrong with one replay is not said of the next one opened', async () => {
+  const running = replayRoutes('running');
+  const done = replayRoutes('done');
+  fakeApi({ ...done.routes, ...running.routes });
+  const { user, address } = renderApp(`/replays/${running.id}/overview`);
+  await user.click(await screen.findByRole('button', { name: 'Stop' }));
+  await user.click(screen.getByRole('button', { name: 'Stop replay' }));
+  await screen.findByText(/^Could not stop the replay\./);
+
+  const latest = within(screen.getByRole('complementary', { name: 'Navigation' }));
+  await user.click(latest.getByRole('link', { name: /Done/ }));
+
+  expect(address()).toBe(`/replays/${done.id}/overview`);
+  expect(await screen.findByRole('heading', { name: '100% Match' })).toBeVisible();
+  expect(screen.queryByText(/^Could not stop the replay\./)).not.toBeInTheDocument();
 });
 
 it('Stop keeps the focus while the replay is being stopped, and does not ask again', async () => {
@@ -305,7 +417,7 @@ it('the overview of a replay with a failed hour names the hour, why it failed an
   );
 });
 
-it('a failed replay without a report shows how far its hours got', async () => {
+it('a failed replay without a report shows how far its hours got and why they failed', async () => {
   const { id, routes } = replayRoutes('failed');
   const { replay, hours } = routes[`GET /replays/${id}`] as { replay: object; hours: unknown };
   fakeApi({
@@ -317,6 +429,11 @@ it('a failed replay without a report shows how far its hours got', async () => {
 
   expect(await screen.findByText('Replay failed: finalize failed')).toBeVisible();
   expect(screen.getByRole('img', { name: '2 hours: 2 failed' })).toBeVisible();
+  const failedHours = (await card('Failed hours')).getAllByRole('row').slice(1);
+  expect(failedHours.map((row) => row.textContent)).toEqual([
+    '1 Nov 00:00No export1 attempt',
+    '1 Nov 01:00No export1 attempt',
+  ]);
   expect(screen.queryByRole('navigation', { name: 'Report' })).not.toBeInTheDocument();
 });
 

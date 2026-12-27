@@ -1,11 +1,6 @@
-import { hasEnded, type ReplaySummary } from '../../api/replays';
+import { hoursEnded, type LiveReplay, type ReplaySummary } from '../../api/replays';
 import { durationLabel } from '../../time/duration';
 import { counted } from '../../words';
-
-export type LiveStatus = 'queued' | 'running' | 'finalizing';
-export type LiveReplay = ReplaySummary & { status: LiveStatus };
-
-export const isLive = (replay: ReplaySummary): replay is LiveReplay => !hasEnded(replay.status);
 
 export type Step = {
   label: string;
@@ -15,12 +10,12 @@ export type Step = {
   state: 'done' | 'current' | 'waiting' | 'next';
 };
 
-const ORDER: LiveStatus[] = ['queued', 'running', 'finalizing'];
+const ORDER: LiveReplay['status'][] = ['queued', 'running', 'finalizing'];
 
 /** The road from Queued to Done, with where this replay is on it. */
 export function stepsOf(replay: LiveReplay): Step[] {
   const { hours } = replay;
-  const ended = hours.finished + hours.failed + hours.stopped;
+  const ended = hoursEnded(replay);
   const now = ORDER.indexOf(replay.status);
   const steps = [
     { label: 'Queued', detail: now === 0 ? queuePlace(replay.queuePosition) : waited(replay) },

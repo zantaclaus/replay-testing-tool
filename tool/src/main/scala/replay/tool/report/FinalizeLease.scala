@@ -5,9 +5,9 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import io.circe.syntax.*
-import replay.tool.database.JsonStyle
+import replay.tool.database.{JsonStyle, Lease}
 import replay.tool.queue.HourStatus
-import replay.tool.replays.{ReplayFailure, ReplayStatus}
+import replay.tool.vocabulary.{ReplayFailure, ReplayStatus}
 
 import java.util.UUID
 import scala.concurrent.duration.FiniteDuration
@@ -18,8 +18,7 @@ import scala.concurrent.duration.FiniteDuration
   */
 private[report] object FinalizeLease:
 
-  private def free(lease: FiniteDuration): Fragment =
-    fr"(finalize_holder IS NULL OR finalize_heartbeat_at < now() - ${lease.toMillis} * interval '1 millisecond')"
+  private val free: Fragment = fr"(finalize_holder IS NULL OR finalize_lease_until < now())"
 
   private def heldBy(claim: FinalizeClaim, instance: UUID): Fragment =
     fr"""id = ${claim.replay} AND finalize_holder = $instance AND finalize_attempts = ${claim.attempt}
@@ -29,13 +28,14 @@ private[report] object FinalizeLease:
   def claim(instance: UUID, lease: FiniteDuration, maxAttempts: Int): ConnectionIO[Option[FinalizeClaim]] =
     val claimed =
       (fr"""UPDATE replay
-            SET finalize_holder = $instance, finalize_heartbeat_at = now(), finalize_attempts = finalize_attempts + 1
+            SET finalize_holder = $instance, finalize_lease_until = ${Lease.until(lease)},
+                finalize_attempts = finalize_attempts + 1
             WHERE id = (
               SELECT id FROM replay candidate
               WHERE finished_at IS NULL
                 AND status IN (${ReplayStatus.Running}, ${ReplayStatus.Finalizing}, ${ReplayStatus.Stopped})
                 AND finalize_attempts < $maxAttempts
-                AND""" ++ free(lease) ++
+                AND""" ++ free ++
         fr"""AND NOT EXISTS (
                   SELECT FROM replay_hour
                   WHERE replay_hour.replay_id = candidate.id
@@ -52,13 +52,14 @@ private[report] object FinalizeLease:
     sql"UPDATE replay SET status = $to WHERE id = $replay AND status = $from".update.run
 
   /** @return whether the claim still holds the lease */
-  def renew(claim: FinalizeClaim, instance: UUID): ConnectionIO[Boolean] =
-    (fr"UPDATE replay SET finalize_heartbeat_at = now() WHERE" ++ heldBy(claim, instance)).update.run.map(_ == 1)
+  def renew(claim: FinalizeClaim, instance: UUID, lease: FiniteDuration): ConnectionIO[Boolean] =
+    (fr"UPDATE replay SET finalize_lease_until = ${Lease.until(lease)} WHERE" ++ heldBy(claim, instance)).update.run
+      .map(_ == 1)
 
   /** Gives the replay back with its attempt unspent, for an instance that is shutting down. */
   def release(claim: FinalizeClaim, instance: UUID): ConnectionIO[Int] =
     (fr"""UPDATE replay
-          SET finalize_holder = NULL, finalize_heartbeat_at = NULL, finalize_attempts = finalize_attempts - 1
+          SET finalize_holder = NULL, finalize_lease_until = NULL, finalize_attempts = finalize_attempts - 1
           WHERE""" ++ heldBy(claim, instance)).update.run
 
   /** Ends the replay with its report.
@@ -78,10 +79,10 @@ private[report] object FinalizeLease:
     * @return
     *   how many replays were ended
     */
-  def giveUp(lease: FiniteDuration, maxAttempts: Int): ConnectionIO[Int] =
+  def giveUp(maxAttempts: Int): ConnectionIO[Int] =
     def end(from: ReplayStatus, to: ReplayStatus): ConnectionIO[Int] =
       (fr"""UPDATE replay
             SET status = $to, failure = ${ReplayFailure.FinalizeFailed}, finished_at = now()
             WHERE finished_at IS NULL AND status = $from AND finalize_attempts >= $maxAttempts
-              AND""" ++ free(lease)).update.run
+              AND""" ++ free).update.run
     (end(ReplayStatus.Finalizing, ReplayStatus.Failed), end(ReplayStatus.Stopped, ReplayStatus.Stopped)).mapN(_ + _)

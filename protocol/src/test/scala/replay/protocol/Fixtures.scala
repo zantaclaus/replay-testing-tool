@@ -1,6 +1,7 @@
 package replay.protocol
 
 import replay.domain.*
+import replay.domain.Fixtures.hour
 
 import java.util.UUID
 import scala.concurrent.duration.DurationInt
@@ -8,7 +9,7 @@ import scala.concurrent.duration.DurationInt
 object Fixtures:
 
   val attempt: AttemptId =
-    AttemptId(UUID.fromString("7f3c2a10-5b1e-4c1d-9a55-0d2f6f1f3b01"), Hour.parse("2026120109").get, number = 2)
+    AttemptId(UUID.fromString("7f3c2a10-5b1e-4c1d-9a55-0d2f6f1f3b01"), hour("2026120109"), number = 2)
 
   private val totalChanged = Difference(Path.state(List("lines", "0", "total")), DifferenceKind.Changed)
   private val rounding = Reason.difference(Differences.of(List(totalChanged)))
@@ -41,13 +42,17 @@ object Fixtures:
 
   val fromEngine: List[FromEngine] = List(
     ready,
-    FromEngine.StartFailed(StartFailure.AdapterNotLoaded),
+    FromEngine.StartFailed(
+      StartFailure.AdapterNotLoaded,
+      Some(DescribeFailure(AdapterFault.AdapterThrew, Some("com.example.Replay"), Some("java.lang.LinkageError")))
+    ),
     FromEngine.Progress(attempt, runsDone = 12_500, runsTotal = 50_000),
     FromEngine.NonMatchRuns(attempt, List(nonMatchRun(row = 17), nonMatchRun(row = 42))),
     coverage,
     hourDone,
-    FromEngine.HourFailed(attempt, HourFailure.NoExport),
-    FromEngine.HourCancelled(attempt)
+    FromEngine.HourFailed(attempt, HourFailure.UnreadableExport, exception = Some("java.io.IOException")),
+    FromEngine.HourCancelled(attempt),
+    FromEngine.EngineFailed("lane-3", "java.lang.StackOverflowError")
   )
 
   def bytesOf[A: io.circe.Encoder](frames: A*): Array[Byte] =

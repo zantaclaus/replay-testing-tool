@@ -1,3 +1,4 @@
+import { ApiError } from '../api/http';
 import type { Image } from '../api/images';
 import type { Hour } from '../time/hour';
 import { checkForm, firstProblem, initialForm, rangeOf, type ReplayForm } from './form';
@@ -25,7 +26,7 @@ const form = (changes: Partial<ReplayForm> = {}): ReplayForm => ({
 });
 
 const problemOf = (changes: Partial<ReplayForm>, found: Image | undefined = image) =>
-  firstProblem(checkForm(form(changes), found));
+  firstProblem(checkForm(form(changes), { image: found, error: null }));
 
 describe('the form as it opens', () => {
   const now = new Date('2026-12-12T19:15:00Z');
@@ -74,7 +75,7 @@ describe('the hours picked', () => {
 
 describe('a complete form', () => {
   it('asks for the image by its pin, so a tag that moves changes nothing', () => {
-    const { request } = checkForm(form(), image);
+    const { request } = checkForm(form(), { image, error: null });
 
     expect(request).toEqual({
       image:
@@ -87,7 +88,7 @@ describe('a complete form', () => {
   });
 
   it('sends coverage off when it is not to be measured', () => {
-    const { request } = checkForm(form({ coverage: false }), image);
+    const { request } = checkForm(form({ coverage: false }), { image, error: null });
 
     expect(request).toMatchObject({ coverage: false });
   });
@@ -118,11 +119,17 @@ describe('a form with something missing sends nothing and names the first proble
       'A replay covers at most 31 days (744 hours).',
     ],
   ])('%s', (_, changes, found, problem) => {
-    const check = checkForm(form(changes), found);
+    const check = checkForm(form(changes), { image: found, error: null });
 
     expect(firstProblem(check)).toBe(problem);
     expect(check.request).toBeUndefined();
   });
+});
+
+it('an image the tool did not find is no longer waited for', () => {
+  const check = checkForm(form(), { error: new ApiError(404, 'unknown image') });
+
+  expect(firstProblem(check)).toBe('The image could not be found.');
 });
 
 it('exactly 31 days is allowed', () => {
@@ -130,7 +137,10 @@ it('exactly 31 days is allowed', () => {
 });
 
 it('every problem is reported at its own step', () => {
-  const { problems } = checkForm(form({ handler: '', endDate: '2026-12-08' }), image);
+  const { problems } = checkForm(form({ handler: '', endDate: '2026-12-08' }), {
+    image,
+    error: null,
+  });
 
   expect(problems).toEqual({
     image: undefined,

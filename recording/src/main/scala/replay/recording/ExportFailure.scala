@@ -7,15 +7,15 @@ import scala.util.control.NonFatal
 /** Why the export could not be read. `exception` is the class name of what was thrown and nothing else of it: a message
   * from the Parquet reader may quote recorded bytes.
   */
-enum ExportFailure(val retryable: Boolean):
+enum ExportFailure:
   /** The hour's folder is missing or holds no data file. */
-  case NoExport extends ExportFailure(retryable = false)
+  case NoExport
 
   /** A data file is not the Parquet the export schema describes: its footer, its columns or its pages. */
-  case Unreadable(exception: String) extends ExportFailure(retryable = false)
+  case Unreadable(exception: String)
 
   /** The bucket did not answer, not in time, or with an error. */
-  case Transport(exception: String) extends ExportFailure(retryable = true)
+  case Transport(exception: String)
 
 object ExportFailure:
 

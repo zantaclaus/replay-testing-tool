@@ -28,12 +28,12 @@ class RuleSpec extends FunSuite:
 
   for pattern <- RulePatterns.invalid do
     test(s"the pattern '$pattern' is refused when the rule is made"):
-      val refused = intercept[IllegalArgumentException](Rule.ignore(pattern).approved(why))
+      val refused = intercept[InvalidRule](Rule.ignore(pattern).approved(why))
 
       assert(refused.getMessage.startsWith(s"not a rule pattern: $pattern ("), refused.getMessage)
 
   test("a refused pattern is told the forms a pattern has, and how a list index is written"):
-    val refused = intercept[IllegalArgumentException](Rule.ignore("state:/lines/0/total").approved(why))
+    val refused = intercept[InvalidRule](Rule.ignore("state:/lines/0/total").approved(why))
 
     assertEquals(
       refused.getMessage,
@@ -41,8 +41,17 @@ class RuleSpec extends FunSuite:
         " or call:<service>.<operation>; a list index is written *)"
     )
 
+  test("a pattern that names what looks like an id is refused, and told to write * there"):
+    val refused = intercept[InvalidRule](Rule.ignore("state:/member/address-line-1").approved(why))
+
+    assertEquals(
+      refused.getMessage,
+      "not a rule pattern: state:/member/address-line-1 (address-line-1 looks like an id, which a path shows as *:" +
+        " write * in its place)"
+    )
+
   test("a rule without a reason is refused"):
-    val refused = intercept[IllegalArgumentException](Rule.ignore("state:/summary").approved("  "))
+    val refused = intercept[InvalidRule](Rule.ignore("state:/summary").approved("  "))
 
     assertEquals(
       refused.getMessage,
@@ -50,7 +59,7 @@ class RuleSpec extends FunSuite:
     )
 
   test("a rule whose reason is null is refused like one without a reason"):
-    val refused = intercept[IllegalArgumentException](Rule.ignore("state:/summary").proposed(null))
+    val refused = intercept[InvalidRule](Rule.ignore("state:/summary").proposed(null))
 
     assertEquals(
       refused.getMessage,
@@ -58,7 +67,7 @@ class RuleSpec extends FunSuite:
     )
 
   test("a rule made with a null kind is refused, and told the factories that give it one"):
-    val refused = intercept[IllegalArgumentException](Rule(null, "state:/summary", true, why))
+    val refused = intercept[InvalidRule](Rule(null, "state:/summary", true, why))
 
     assertEquals(
       refused.getMessage,
@@ -66,7 +75,7 @@ class RuleSpec extends FunSuite:
     )
 
   test("a rule made with a null pattern is refused, and told the forms a pattern has"):
-    val refused = intercept[IllegalArgumentException](Rule.ignore(null).approved(why))
+    val refused = intercept[InvalidRule](Rule.ignore(null).approved(why))
 
     assertEquals(
       refused.getMessage,

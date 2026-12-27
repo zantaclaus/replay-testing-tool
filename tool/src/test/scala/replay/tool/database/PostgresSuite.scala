@@ -23,6 +23,22 @@ trait PostgresSuite extends CatsEffectSuite:
   def database: DatabaseSettings = postgres()._1
   def transactor: Transactor[IO] = postgres()._2
 
+  /** Returns once another statement waits for a lock, so that a transaction that holds one can let it go at the right
+    * moment. Fails when none does in time.
+    */
+  def untilAStatementWaitsForALock: ConnectionIO[Unit] =
+    sql"""DO '
+          DECLARE
+            deadline timestamptz := clock_timestamp() + interval ''20 seconds'';
+          BEGIN
+            WHILE NOT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted) LOOP
+              IF clock_timestamp() > deadline THEN
+                RAISE EXCEPTION ''no statement waited for a lock'';
+              END IF;
+              PERFORM pg_sleep(0.01);
+            END LOOP;
+          END'""".update.run.void
+
   /** What a suite does to the schema before its tests use it. */
   protected def schemaChange: ConnectionIO[Unit] = ().pure[ConnectionIO]
 

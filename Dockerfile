@@ -28,6 +28,7 @@ COPY domain/ domain/
 COPY protocol/ protocol/
 COPY recording/ recording/
 COPY registry-auth/ registry-auth/
+COPY image-adapters/ image-adapters/
 COPY engine/ engine/
 COPY image-build/ image-build/
 COPY tool/ tool/
@@ -49,6 +50,8 @@ FROM eclipse-temurin:21-jre-noble AS image-build
 COPY --from=jars /build/target/stage/image-build/ /opt/replay/image-build/
 # A CI job mounts its checkout here: source roots are named relative to the working directory.
 WORKDIR /work
+# It reads the checkout and writes only to the temporary folder. `docker run --user` may name the checkout's owner.
+USER 10001:10001
 ENTRYPOINT ["java", "-cp", "/opt/replay/image-build/*", "replay.imagebuild.Main"]
 
 
@@ -61,6 +64,10 @@ COPY --from=jars /build/target/stage/jacocoagent.jar /opt/replay/jacocoagent.jar
 COPY --from=pages /build/web/dist/ /opt/replay/web/
 USER replay
 EXPOSE 8080
+# The commit the image is built from, which the tool logs when it starts: --build-arg BUILD_COMMIT=$(git rev-parse HEAD)
+ARG BUILD_COMMIT=unknown
+ENV BUILD_COMMIT=${BUILD_COMMIT}
+LABEL org.opencontainers.image.revision=${BUILD_COMMIT}
 # The heap of the tool's own JVM, a setting like any other (docs/settings.md). The replay JVM has REPLAY_JVM_HEAP.
 ENV TOOL_JVM_HEAP=512m
 # A shell starts the JVM, for two things the JVM cannot do for itself: forbid core files, to itself and to the replay

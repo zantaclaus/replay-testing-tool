@@ -7,9 +7,9 @@ import replay.tool.coverage.{Descriptions, MeasuredClasses}
 import replay.tool.images.{ImageCache, ImageFailure}
 import replay.tool.queue.HourCoverage
 import replay.tool.replays.ReplaySubject
-import replay.tool.report.ReportWarning
 import replay.tool.settings.{BucketSettings, ReplaySettings}
 import replay.tool.supervisor.{BoundReplay, ReplayJvm}
+import replay.tool.vocabulary.ReportWarning
 import replay.tool.worker.ReplayBinding.Timed
 
 import java.util.UUID

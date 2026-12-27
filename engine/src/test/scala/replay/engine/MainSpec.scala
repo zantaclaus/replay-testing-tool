@@ -6,11 +6,22 @@ import io.circe.parser.decode
 import io.circe.syntax.*
 import munit.FunSuite
 import replay.adapter.AdapterApi
+import replay.domain.Fixtures.hour
 import replay.domain.{Position, Reason, ReasonKind, RuleKind, VerdictCounts}
 import replay.engine.fixture.EngineHarness.{attempt, ends}
 import replay.engine.fixture.Values.approved
 import replay.engine.fixture.{ChildJvm, EchoHandler, ImageFolder, Runs, ToolSocket}
-import replay.protocol.{Described, EngineCommand, FromEngine, HourFailure, Protocol, StartFailure, ToEngine}
+import replay.protocol.{
+  AdapterFault,
+  DescribeFailure,
+  Described,
+  EngineCommand,
+  FromEngine,
+  HourFailure,
+  Protocol,
+  StartFailure,
+  ToEngine
+}
 import replay.recording.{Fixtures, MinioImage, RecordedRun}
 import software.amazon.awssdk.auth.credentials.{AwsBasicCredentials, StaticCredentialsProvider}
 import software.amazon.awssdk.core.sync.RequestBody
@@ -64,7 +75,7 @@ class MainSpec extends FunSuite with TestContainerForAll:
       .build()
     Using.resource(client): open =>
       val _ = open.createBucket(CreateBucketRequest.builder().bucket(bucket).build())
-      val folder = Fixtures.hour(exportedHour).folder(prefix)
+      val folder = hour(exportedHour).folder(prefix)
       for (runs, file) <- Vector.tabulate(300)(run).grouped(150).zipWithIndex do
         val request = PutObjectRequest.builder().bucket(bucket).key(s"$folder/part-$file.parquet").build()
         val _ = open.putObject(request, RequestBody.fromBytes(Fixtures.exportFile(runs, rowsPerRowGroup = 60)))
@@ -90,12 +101,16 @@ class MainSpec extends FunSuite with TestContainerForAll:
   private def withReplayJvm[A](handler: String = "echo", jvmOptions: List[String] = Nil)(
       test: (ToolSocket, ChildJvm) => A
   ): A =
-    withContainers: minio =>
-      Using.resource(ToolSocket.listen()): socket =>
-        val arguments = EngineCommand.replay(socket.path.toString, image.toString, handler, lanes = 4)
-        Using.resource(ChildJvm.start(arguments, bucketEnvironment(minio), jvmOptions)): jvm =>
-          socket.accept(within = 60.seconds)
-          test(socket, jvm)
+    withContainers(minio => connected(handler, bucketEnvironment(minio), jvmOptions)(test))
+
+  private def connected[A](handler: String, bucket: Map[String, String], jvmOptions: List[String])(
+      test: (ToolSocket, ChildJvm) => A
+  ): A =
+    Using.resource(ToolSocket.listen()): socket =>
+      val arguments = EngineCommand.replay(socket.path.toString, image.toString, handler, lanes = 4)
+      Using.resource(ChildJvm.start(arguments, bucket, jvmOptions)): jvm =>
+        socket.accept(within = 60.seconds)
+        test(socket, jvm)
 
   private def startHour(socket: ToolSocket, hourText: String): List[FromEngine] =
     socket.send(ToEngine.StartHour(attempt(hourText), runTimeLimit = 30.seconds, maxNonMatchRuns = 10_000))
@@ -170,14 +185,14 @@ class MainSpec extends FunSuite with TestContainerForAll:
       val missing = startHour(socket, "2026120110")
       val next = startHour(socket, exportedHour)
 
-      assertEquals(missing.last, FromEngine.HourFailed(attempt("2026120110"), HourFailure.NoExport))
+      assertEquals(missing.last, FromEngine.HourFailed(attempt("2026120110"), HourFailure.NoExport, exception = None))
       assertEquals(next.collectFirst { case done: FromEngine.HourDone => done.counts.runs }, Some(300L))
 
   test("Shutdown ends the replay JVM"):
     withReplayJvm(): (socket, jvm) =>
       socket.send(ToEngine.Shutdown)
 
-      assertEquals(jvm.exitStatus(within = 30.seconds), Some(Engine.Stopped))
+      assertEquals(jvm.exitStatus(within = 30.seconds), Some(ExitStatus.Stopped))
 
   test("the replay JVM halts when its tool hangs up, so it never outlives it"):
     withReplayJvm(): (socket, jvm) =>
@@ -185,22 +200,38 @@ class MainSpec extends FunSuite with TestContainerForAll:
 
       socket.hangUp()
 
-      assert(jvm.exitStatus(within = 30.seconds).exists(_ != Engine.Stopped))
+      assertEquals(jvm.exitStatus(within = 30.seconds), Some(ExitStatus.ConnectionEnded))
+
+  test("a replay JVM that an exception ends says in its last frame which thread it was and what class was thrown"):
+    val noSchemeForTheClientToUse = bucketAt(endpoint = "bucket")
+
+    connected(handler = "echo", noSchemeForTheClientToUse, jvmOptions = Nil): (socket, jvm) =>
+      assertEquals(
+        socket.next(within = 60.seconds),
+        FromEngine.EngineFailed("main", "java.lang.NullPointerException")
+      )
+      assertEquals(jvm.exitStatus(within = 30.seconds), Some(ExitStatus.Failed))
 
   test("a handler the image does not hold fails the start, and the JVM waits to be shut down"):
     withReplayJvm(handler = "release-order"): (socket, jvm) =>
-      assertEquals(socket.next(within = 60.seconds), FromEngine.StartFailed(StartFailure.AdapterNotLoaded))
+      assertEquals(
+        socket.next(within = 60.seconds),
+        FromEngine.StartFailed(
+          StartFailure.AdapterNotLoaded,
+          Some(DescribeFailure(AdapterFault.NoAdapter, adapter = None))
+        )
+      )
 
       socket.send(ToEngine.Shutdown)
 
-      assertEquals(jvm.exitStatus(within = 30.seconds), Some(Engine.Stopped))
+      assertEquals(jvm.exitStatus(within = 30.seconds), Some(ExitStatus.Stopped))
 
   test("describe writes what the image's adapter says about itself to the file it is given, and prints nothing"):
     val written = Files.createTempDirectory("described").resolve("echo.json")
 
     Using.resource(ChildJvm.start(EngineCommand.describeImage(image.toString, written.toString, handler = "echo"))):
       jvm =>
-        assertEquals(jvm.exitStatus(within = 60.seconds), Some(Main.NoFault))
+        assertEquals(jvm.exitStatus(within = 60.seconds), Some(EngineCommand.NoFault))
         assertEquals(jvm.output, "")
 
     val described = decode[Described](Files.readString(written)).toOption.get
@@ -212,7 +243,7 @@ class MainSpec extends FunSuite with TestContainerForAll:
     val arguments = EngineCommand.describeImage(image.toString, written.toString, handler = "release-order")
 
     Using.resource(ChildJvm.start(arguments)): jvm =>
-      assertEquals(jvm.exitStatus(within = 60.seconds), Some(Main.Faults))
+      assertEquals(jvm.exitStatus(within = 60.seconds), Some(EngineCommand.Faults))
 
     val described = decode[Described](Files.readString(written)).toOption.get
     assertEquals(described.failures.map(_.fault.word), List("no adapter"))

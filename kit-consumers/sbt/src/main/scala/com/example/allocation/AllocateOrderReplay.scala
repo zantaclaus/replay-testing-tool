@@ -11,7 +11,7 @@ import scala.concurrent.Future
 final class AllocateOrderReplay
     extends HandlerReplay[Order, OrderAllocation](AllocateOrderReplay.description, AllocateOrderReplay.codec) {
 
-  private val inventory = fake[InventoryClient]("inventory")
+  private val inventory = fake[ReplayedInventoryClient]("inventory")
 
   protected def handle(order: Order, recorded: Recorded): Future[OrderAllocation] = {
     import recorded.executionContext
@@ -21,12 +21,13 @@ final class AllocateOrderReplay
 
 object AllocateOrderReplay {
 
-  private val description = Description(handler = "allocate-order", states = Set("ALLOCATED", "BACKORDERED"))
+  private val description =
+    Description(handler = "allocate-order", states = Set("ALLOCATED", "BACKORDERED", "REJECTED"))
 
   private val codec = JsonCodec.of(
     Circe.entry[Order],
     Circe.entry[OrderAllocation],
     Circe.entry[StockQuery],
-    Circe.entry[StockLevel]
+    Circe.entry[Option[StockLevel]]
   )
 }

@@ -10,7 +10,7 @@ class NextStepSpec extends FunSuite:
   private val notCounted = Held(solo = false, unread = None)
   private val solo = Held(solo = true, unread = Some(0))
 
-  private def next(held: Held*) = NextStep.of(jvmLost = false, held.toList, hoursInFlight = 3)
+  private def next(held: Held*) = NextStep.of(jvmLost = false, backingOff = false, held.toList, hoursInFlight = 3)
 
   test("an instance that holds nothing claims"):
     assertEquals(next(), Claim)
@@ -38,22 +38,31 @@ class NextStepSpec extends FunSuite:
     assertEquals(next(solo), Wait)
 
   test("an instance whose replay JVM was lost waits for the hours it holds to end, and claims nothing"):
-    assertEquals(NextStep.of(jvmLost = true, List(nearlyRead), hoursInFlight = 3), Wait)
+    assertEquals(NextStep.of(jvmLost = true, backingOff = false, List(nearlyRead), hoursInFlight = 3), Wait)
 
   test("an instance whose replay JVM was lost and that holds nothing unbinds"):
-    assertEquals(NextStep.of(jvmLost = true, Nil, hoursInFlight = 3), Unbind)
+    assertEquals(NextStep.of(jvmLost = true, backingOff = false, Nil, hoursInFlight = 3), Unbind)
+
+  test("an instance that backs off claims nothing, whether it holds hours or not"):
+    def backingOff(held: Held*) = NextStep.of(jvmLost = false, backingOff = true, held.toList, hoursInFlight = 3)
+
+    assertEquals((backingOff(), backingOff(nearlyRead)), (Wait, Wait))
+
+  test("an instance that backs off still lets a lost replay JVM go"):
+    assertEquals(NextStep.of(jvmLost = true, backingOff = true, Nil, hoursInFlight = 3), Unbind)
 
   test("every state has a next step that keeps the instance within its hours in flight"):
     val states =
       for
         jvmLost <- List(true, false)
+        backingOff <- List(true, false)
         hoursInFlight <- 1 to 3
         count <- 0 to hoursInFlight
         held <- List(nearlyRead, farFromRead, notCounted, solo)
-      yield (jvmLost, List.fill(count)(held), hoursInFlight)
+      yield (jvmLost, backingOff, List.fill(count)(held), hoursInFlight)
 
-    val overclaims = states.filter: (jvmLost, held, hoursInFlight) =>
-      NextStep.of(jvmLost, held, hoursInFlight) == Claim &&
-        (jvmLost || held.size >= hoursInFlight || held.exists(_.solo))
+    val overclaims = states.filter: (jvmLost, backingOff, held, hoursInFlight) =>
+      NextStep.of(jvmLost, backingOff, held, hoursInFlight) == Claim &&
+        (jvmLost || backingOff || held.size >= hoursInFlight || held.exists(_.solo))
 
     assertEquals(overclaims, Nil)

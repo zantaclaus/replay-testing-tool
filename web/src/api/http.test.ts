@@ -17,12 +17,14 @@ it('a request asks for JSON, so the tool does not answer with the page', async (
   expect(fetched.mock.calls[0]?.[1]?.headers).toMatchObject({ Accept: 'application/json' });
 });
 
-it('a request carries a timeout', async () => {
-  const fetched = answerWith(200, { id: 'a' });
+it('a request gives up after 10 s, or after the time it is given', async () => {
+  answerWith(200, { id: 'a' });
+  const limit = vi.spyOn(AbortSignal, 'timeout');
 
   await getJson('/replays', answerSchema);
+  await getJson('/images', answerSchema, 100_000);
 
-  expect(fetched.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  expect(limit.mock.calls).toEqual([[10_000], [100_000]]);
 });
 
 it('a posted body is sent as JSON', async () => {
@@ -48,6 +50,18 @@ it('an error answer becomes an ApiError with its status, fixed words and field',
 
 it('no answer becomes an UnreachableError', async () => {
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+
+  await expect(getJson('/replays', answerSchema)).rejects.toBeInstanceOf(UnreachableError);
+});
+
+it('an answer that stops coming halfway is an UnreachableError', async () => {
+  const halfABody = new ReadableStream({
+    start(body) {
+      body.enqueue(new TextEncoder().encode('{"id":'));
+      body.error(new DOMException('The operation timed out.', 'TimeoutError'));
+    },
+  });
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response(halfABody)));
 
   await expect(getJson('/replays', answerSchema)).rejects.toBeInstanceOf(UnreachableError);
 });

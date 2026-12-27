@@ -1,7 +1,9 @@
-import type { ReplaySummary } from '../api/replays';
+import { hasEnded, type ReplaySummary } from '../api/replays';
 import { counted, sentenceCase } from '../words';
 
 export type EndedBanner = { tone: 'red' | 'warn'; title: string; text: string };
+
+const NO_REPORT = 'The report could not be built. The hours below show how far the replay got.';
 
 /** What to say above the report of a replay that did not end with every hour finished. */
 export function endedBanner(replay: ReplaySummary, hasReport: boolean): EndedBanner | undefined {
@@ -13,15 +15,13 @@ export function endedBanner(replay: ReplaySummary, hasReport: boolean): EndedBan
         title: replay.failure ? `Replay failed: ${replay.failure}` : 'Replay failed',
         text: hasReport
           ? 'The report has no runs to show. The Hours tab says why each hour failed.'
-          : 'The report could not be built. The hours below show how far the replay got.',
+          : NO_REPORT,
       };
     case 'stopped':
       return {
         tone: 'warn',
         title: `Stopped: ${finished} of ${counted(total, 'hour')} finished`,
-        text: hasReport
-          ? 'The report speaks for the hours that finished before Stop.'
-          : 'It was stopped before a report was built.',
+        text: stoppedText(replay, hasReport),
       };
     case 'done':
       if (failed === 0) return undefined;
@@ -33,4 +33,9 @@ export function endedBanner(replay: ReplaySummary, hasReport: boolean): EndedBan
     default:
       return undefined;
   }
+}
+
+function stoppedText(replay: ReplaySummary, hasReport: boolean): string {
+  if (hasReport) return 'The report speaks for the hours that finished before Stop.';
+  return hasEnded(replay) ? NO_REPORT : 'Building the report of the hours that finished.';
 }

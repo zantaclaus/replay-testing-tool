@@ -8,7 +8,7 @@ package replay.protocol
   * describe image <image folder> <output file> <handler>
   * }}}
   *
-  * `describe` writes a [[Described]] as JSON to the output file.
+  * `describe` writes a [[Described]] as JSON to the output file, and exits with [[NoFault]] or [[Faults]].
   */
 object EngineCommand:
 
@@ -19,6 +19,12 @@ object EngineCommand:
 
   /** What `describe` reads: an unpacked image. */
   val Image = "image"
+
+  /** The exit status of a `describe` that found every adapter it was asked for in order. */
+  val NoFault = 0
+
+  /** The exit status of a `describe` that wrote what is wrong. A JVM that fails before it has written also ends so. */
+  val Faults = 1
 
   /** @param socket
     *   the Unix domain socket the tool listens on

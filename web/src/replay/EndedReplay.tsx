@@ -8,8 +8,8 @@ import { Entrance } from '../design/motion';
 import { Tabs } from '../design/Tabs';
 import { CoverageTab } from './coverage/CoverageTab';
 import { endedBanner } from './endedBanner';
-import { HourGridCard } from './HourGridCard';
 import { HoursTab } from './hours/HoursTab';
+import { HoursSoFar } from './HoursSoFar';
 import { NotAMatchTab } from './not-a-match/NotAMatchTab';
 import { OverviewTab } from './overview/OverviewTab';
 import { reportTabs } from './reportTabs';
@@ -21,7 +21,7 @@ type Props = {
   tab: ReplayTab;
 };
 
-/** A replay that has ended: its report under tabs, or what is left to show when it has none. */
+/** A replay that runs no more: its report under tabs, or what there is to show while and when it has none. */
 export function EndedReplay({ detail, tab }: Props) {
   const { replay, hours, report } = detail;
   const hoursTab = paths.replay(replay.id, 'hours');
@@ -67,14 +67,14 @@ export function EndedReplay({ detail, tab }: Props) {
             {tab === 'overview' && <OverviewTab replay={replay} hours={hours} report={report} />}
             {tab === 'not-a-match' && <NotAMatchTab report={report} />}
             {tab === 'coverage' && <CoverageTab replay={replay} report={report} />}
-            {tab === 'rules' && <RulesTab rules={report.rules} />}
+            {tab === 'rules' && <RulesTab report={report} />}
             {tab === 'hours' && <HoursTab replay={replay} hours={hours} report={report} />}
           </Entrance>
         </>
       ) : (
         <>
           {standing}
-          <HourGridCard title="Hours" replay={replay} hours={hours} />
+          <HoursSoFar replay={replay} hours={hours} />
         </>
       )}
     </>

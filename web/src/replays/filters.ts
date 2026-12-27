@@ -1,4 +1,4 @@
-import { hasEnded, type ReplaySummary } from '../api/replays';
+import { isLive, type ReplaySummary } from '../api/replays';
 
 export const STATUS_FILTERS = ['all', 'not-finished', 'done', 'failed', 'stopped'] as const;
 
@@ -17,7 +17,7 @@ export type ReplayFilters = {
 
 function hasStatus(replay: ReplaySummary, status: StatusFilter): boolean {
   if (status === 'all') return true;
-  if (status === 'not-finished') return !hasEnded(replay.status);
+  if (status === 'not-finished') return isLive(replay);
   return replay.status === status;
 }
 

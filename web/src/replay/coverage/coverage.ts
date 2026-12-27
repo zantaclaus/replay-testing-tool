@@ -54,6 +54,7 @@ export type FileRow = {
   folder: string;
   coveredShare: number;
   gapLines: number;
+  gaps: CoverageFile['gaps'];
 };
 
 /** The measured files, the ones with the most gap lines first. */
@@ -67,6 +68,7 @@ export function fileRows(files: CoverageFile[]): FileRow[] {
         folder: file.path.slice(0, Math.max(cut, 0)),
         coveredShare: coveredShare(file.lines),
         gapLines: gapLines(file.lines),
+        gaps: file.gaps,
       };
     })
     .sort((a, b) => b.gapLines - a.gapLines || a.path.localeCompare(b.path));
@@ -95,19 +97,17 @@ export type GapRow = {
 export const gapLabel = ({ first, last }: { first: number; last: number }) =>
   first === last ? `Line ${first}` : `Lines ${first}-${last}`;
 
-/** Every gap of every file: files with the most gap lines first, then down each file. */
-export function gapRows(files: CoverageFile[]): GapRow[] {
-  const byPath = new Map(files.map((file) => [file.path, file]));
-  return fileRows(files).flatMap((row) =>
-    (byPath.get(row.path)?.gaps ?? []).map((gap) => ({
-      path: row.path,
-      name: row.name,
-      line: gap.lines.first,
-      label: gapLabel(gap.lines),
-      kind: gap.kind,
+/** Every gap of every file: in the order of the files, then down each file. */
+export const gapRows = (files: FileRow[]): GapRow[] =>
+  files.flatMap(({ path, name, gaps }) =>
+    gaps.map(({ lines, kind }) => ({
+      path,
+      name,
+      line: lines.first,
+      label: gapLabel(lines),
+      kind,
     })),
   );
-}
 
 /** The gaps of the files whose path has the search text. */
 export const filterGaps = (rows: GapRow[], q: string): GapRow[] => rows.filter(pathHas(q));

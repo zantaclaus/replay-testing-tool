@@ -48,25 +48,26 @@ class RegistryCredentialsSpec extends FunSuite with TestContainerForAll:
 
   test("a registry that asks for a user and a password takes the image from that user"):
     withContainers: container =>
-      val pushed = registry(urlOf(container), "replay/basic", Some(ci)).push(image, List(Commit, "PR-7"))
+      val pushed = registry(urlOf(container), "replay/basic", Some(ci)).push(image, List(commit.text, "PR-7"))
 
       assertEquals(pushed, Right(()))
       assertEquals(
         new RegistryReader(urlOf(container), "replay/basic", Some(ci)).tags.sorted,
-        List(Commit, "PR-7").sorted
+        List(commit.text, "PR-7").sorted
       )
 
   test("a registry that asks for a user and a password refuses a wrong password, and the failure does not repeat it"):
     withContainers: container =>
       val pushed =
-        registry(urlOf(container), "replay/wrong", Some(Credentials("ci", "not-the-secret"))).push(image, List(Commit))
+        registry(urlOf(container), "replay/wrong", Some(Credentials("ci", "not-the-secret")))
+          .push(image, List(commit.text))
 
       assertEquals(pushed, Left(PushFailure.Refused("a blob check", 401)))
       assert(!pushed.left.exists(_.message.contains("not-the-secret")))
 
   test("a registry that asks for a user and a password takes nothing from a push without credentials"):
     withContainers: container =>
-      val pushed = registry(urlOf(container), "replay/anonymous", None).push(image, List(Commit))
+      val pushed = registry(urlOf(container), "replay/anonymous", None).push(image, List(commit.text))
 
       assertEquals(pushed, Left(PushFailure.CredentialsNeeded("a blob check")))
       assert(!new RegistryReader(urlOf(container), "replay/anonymous", Some(ci)).holdsRepository)
@@ -113,7 +114,7 @@ class RegistryCredentialsSpec extends FunSuite with TestContainerForAll:
 
   test("a registry that asks for a token gets one from its token service, once, and takes the image with it"):
     Using.resource(new TokenRegistry("""{"token":"let-ci-push"}""")): tokens =>
-      val pushed = registry(tokens.url, "replay/orders", Some(ci)).push(image, List(Commit))
+      val pushed = registry(tokens.url, "replay/orders", Some(ci)).push(image, List(commit.text))
 
       assertEquals(pushed, Right(()))
       assertEquals(
@@ -128,19 +129,19 @@ class RegistryCredentialsSpec extends FunSuite with TestContainerForAll:
 
   test("a token service may name its token access_token"):
     Using.resource(new TokenRegistry("""{"access_token":"let-ci-push"}""")): tokens =>
-      assertEquals(registry(tokens.url, "replay/orders", Some(ci)).push(image, List(Commit)), Right(()))
+      assertEquals(registry(tokens.url, "replay/orders", Some(ci)).push(image, List(commit.text)), Right(()))
 
   test("a token service that refuses the user fails the push at the token request"):
     Using.resource(new TokenRegistry("""{"token":"let-ci-push"}""")): tokens =>
       val stranger = Credentials("stranger", "stranger-secret")
 
-      val pushed = registry(tokens.url, "replay/orders", Some(stranger)).push(image, List(Commit))
+      val pushed = registry(tokens.url, "replay/orders", Some(stranger)).push(image, List(commit.text))
 
       assertEquals(pushed, Left(PushFailure.Refused("a token request", 401)))
 
   test("a token service that answers without a token fails the push"):
     Using.resource(new TokenRegistry("{}")): tokens =>
-      val pushed = registry(tokens.url, "replay/orders", Some(ci)).push(image, List(Commit))
+      val pushed = registry(tokens.url, "replay/orders", Some(ci)).push(image, List(commit.text))
 
       assertEquals(pushed, Left(PushFailure.NoToken))
       assertEquals(pushed.left.map(_.message), Left("the registry's token service answered without a token"))
@@ -190,14 +191,14 @@ class RegistryCredentialsSpec extends FunSuite with TestContainerForAll:
 
   test("an upload the registry sends to another host goes there without the credentials"):
     Using.resource(new RegistryWithBlobStore(storeStatus = 201)): servers =>
-      val pushed = registry(servers.url, "replay/orders", Some(ci)).push(image, List(Commit))
+      val pushed = registry(servers.url, "replay/orders", Some(ci)).push(image, List(commit.text))
 
       assertEquals(pushed, Right(()))
       assertEquals(servers.authorizationsSeenByStore.distinct, List(None))
 
   test("another host the registry sends an upload to is not told the credentials when it asks for them"):
     Using.resource(new RegistryWithBlobStore(storeStatus = 401)): servers =>
-      val pushed = registry(servers.url, "replay/orders", Some(ci)).push(image, List(Commit))
+      val pushed = registry(servers.url, "replay/orders", Some(ci)).push(image, List(commit.text))
 
       assertEquals(pushed, Left(PushFailure.Refused("a blob upload", 401)))
       assertEquals(servers.authorizationsSeenByStore, List(None))

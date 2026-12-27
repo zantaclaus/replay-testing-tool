@@ -1,16 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { threeDays } from '../src/data';
-import { plantedOutcomes, plantedRuns, reportedOutcomes, tags } from '../src/planted';
-import { replayed } from '../src/replays';
+import { plantedOutcomes, plantedRuns, reportedOutcomes } from '../src/planted';
+import { replayed, threeDayReplay } from '../src/replays';
 import { inService } from '../src/stack/compose';
 import { tool1, tool2 } from '../src/tools';
 
-const threeDayReplay = {
-  image: tags.v2,
-  handler: 'allocate-order',
-  from: threeDays.from,
-  to: threeDays.to,
-};
 const replayDeadlineMillis = 25 * 60_000;
 
 /** The heap the tool's image gives its JVM, in MiB: the default of the setting TOOL_JVM_HEAP. */

@@ -1,7 +1,7 @@
 package replay.tool.report
 
 import io.circe.Codec
-import replay.tool.replays.Totals
+import replay.tool.vocabulary.{ReportWarning, Totals}
 
 /** What a replay found, built once when all its hours have ended and stored with the replay. It speaks for the hours
   * that finished; `hours` says which those are.

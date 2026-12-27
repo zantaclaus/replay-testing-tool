@@ -5,10 +5,9 @@ import cats.syntax.all.*
 import doobie.Transactor
 import doobie.implicits.*
 import org.typelevel.log4cats.slf4j.Slf4jLogger
-import replay.domain.{Description, Differences, Hour, Position, RuleHits, VerdictCounts}
-import replay.tool.images.Digest
+import replay.domain.{Description, Differences, Digest, Hour, Position, RuleHits, VerdictCounts}
 import replay.tool.queue.HourStatus
-import replay.tool.replays.Totals
+import replay.tool.vocabulary.{ReportWarning, Totals}
 
 import java.util.UUID
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
@@ -36,8 +35,9 @@ private[report] final class ReportBuilder(
       finished = hours.collect { case hour if hour.status == HourStatus.Finished => hour.hour }
       examples <- finished.foldLeftM(Examples.noneYet(groups, examplesPerGroup))(fill(claim.replay))
       differences <- ReportRows.differences(claim.replay, groups.flatMap(examples.firstOf)).transact(transactor)
-      described <- description(claim.imageDigest, claim.handler)
       measured <- coverageOf(claim)
+      // Read after the coverage, which asks an adapter that has not described itself yet once more.
+      described <- description(claim.imageDigest, claim.handler)
     yield
       val ruleHits = hourRows.flatMap(_.ruleHits).foldLeft(RuleHits.none)(_ + _)
       Report(
@@ -46,7 +46,7 @@ private[report] final class ReportBuilder(
         described.toList.flatMap(_.rules).map(rule => RuleRuns(rule, ruleHits.of(rule))),
         hours,
         measured.coverage,
-        measured.warnings.distinct
+        (measured.warnings ++ Option.when(described.isEmpty)(ReportWarning.RulesUnknown)).distinct
       )
 
   private def groupsOf(replay: UUID): IO[List[GroupRuns]] =

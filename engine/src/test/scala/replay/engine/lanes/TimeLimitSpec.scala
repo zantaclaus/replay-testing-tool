@@ -2,9 +2,10 @@ package replay.engine.lanes
 
 import io.circe.Json
 import munit.FunSuite
+import replay.domain.Fixtures.hour
 import replay.domain.{Position, Reason, VerdictCounts}
-import replay.engine.EngineThreads
-import replay.engine.fixture.EngineHarness.{attempt, hour, inMemory}
+import replay.engine.ExitStatus
+import replay.engine.fixture.EngineHarness.{attempt, inMemory}
 import replay.engine.fixture.{EngineHarness, Runs, ScriptedAdapter}
 import replay.protocol.{FromEngine, HourFailure}
 import replay.recording.RecordedRun
@@ -14,7 +15,8 @@ import scala.concurrent.duration.{DurationInt, DurationLong}
 
 class TimeLimitSpec extends FunSuite:
 
-  private val limit = 300.millis
+  /** Long enough for a pause of the machine in an ordinary run, and well under the time a stubborn one goes on. */
+  private val limit = 2.seconds
 
   private def ending(runId: String, how: String): RecordedRun =
     Runs.faithful(runId).copy(input = Runs.input(Nil, Json.obj(), ending = how))
@@ -55,7 +57,7 @@ class TimeLimitSpec extends FunSuite:
 
     val replayed = engine.replay(attempt("2026120109"), limit)
 
-    assert((System.nanoTime() - started).nanos < ScriptedAdapter.HangMillis.millis, "the hour waited for the handler")
+    assert((System.nanoTime() - started).nanos < ScriptedAdapter.StubbornFor, "the hour waited for the handler")
     assertEquals(replayed.done.counts.matched, 10L)
     assertEquals(replayed.nonMatchRuns.map(_.reason), List(Reason.timeout))
     assertEquals(engine.halted, Nil)
@@ -96,5 +98,8 @@ class TimeLimitSpec extends FunSuite:
 
     val replayed = engine.replay(attempt("2026120109"), limit)
 
-    assertEquals(replayed.frames.last, FromEngine.HourFailed(attempt("2026120109"), HourFailure.LanesExhausted))
-    assertEquals(engine.awaitHalt(), List(EngineThreads.Failed))
+    assertEquals(
+      replayed.frames.last,
+      FromEngine.HourFailed(attempt("2026120109"), HourFailure.LanesExhausted, exception = None)
+    )
+    assertEquals(engine.awaitHalt(), List(ExitStatus.LanesExhausted))

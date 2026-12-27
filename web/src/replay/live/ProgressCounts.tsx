@@ -3,7 +3,7 @@ import { CountUp } from '../../design/motion';
 import { ProgressBar } from '../../design/ProgressBar';
 import text from '../../design/text.module.css';
 import tones from '../../design/tone.module.css';
-import { VerdictDot } from '../../design/VerdictBar';
+import { VerdictDot } from '../../replays/VerdictDot';
 import { verdictTone } from '../../replays/verdicts';
 import { counted, shareLabel } from '../../words';
 import styles from './LiveReplay.module.css';

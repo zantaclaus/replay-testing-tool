@@ -6,14 +6,17 @@ import doobie.postgres.implicits.*
 import replay.domain.Hour
 import replay.tool.database.StoredWords.given
 import replay.tool.queue.HourStatus
+import replay.tool.vocabulary.ReplayStatus
 
 import java.util.UUID
 
 /** What is read of replays. No statement but `report` selects the report, which can be many megabytes. */
 private[replays] object ReplayQueries:
 
+  /** How many replays the list shows. */
   val ListLimit = 100
 
+  /** The replays of the list, and one more when there are more. */
   def list(filter: ReplayFilter): Query0[ReplaySummary] =
     val matching = Fragments.whereAndOpt(
       filter.status.map(status => fr"status = $status"),
@@ -22,12 +25,13 @@ private[replays] object ReplayQueries:
         fr"""(starts_with(id::text, lower($q)) OR starts_with(lower(image_commit), lower($q))
               OR strpos(lower(handler), lower($q)) > 0)"""
     )
-    summaries(matching ++ fr"ORDER BY requested_at DESC, id LIMIT $ListLimit")
+    summaries(matching ++ fr"ORDER BY requested_at DESC, id LIMIT ${ListLimit + 1}")
 
   def summary(id: UUID): Query0[ReplaySummary] = summaries(fr"WHERE id = $id")
 
-  /** The queue position counts the older replays that still have hours to replay, because hours are claimed oldest
-    * replay first. Counts and totals are sums over the chosen replays' hours only.
+  /** The queue position counts the older replays that still have an hour to claim, because hours are claimed oldest
+    * replay first. A replay whose last hours are running is in nobody's way. Counts and totals are sums over the chosen
+    * replays' hours only.
     *
     * @param chosen
     *   the `WHERE`, `ORDER BY` and `LIMIT` that pick rows of `replay`
@@ -40,8 +44,7 @@ private[replays] object ReplayQueries:
                    WHERE older.finished_at IS NULL
                      AND (older.requested_at, older.id) < (r.requested_at, r.id)
                      AND EXISTS (SELECT 1 FROM replay_hour
-                                 WHERE replay_id = older.id
-                                   AND status IN (${HourStatus.Queued}, ${HourStatus.Running})))
+                                 WHERE replay_id = older.id AND status = ${HourStatus.Queued}))
                  END,
                  h.total, h.queued, h.running, h.finished, h.failed, h.stopped,
                  h.matched, h.expected_mismatch, h.mismatch, h.could_not_replay, h.replay_errors

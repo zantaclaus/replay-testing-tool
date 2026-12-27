@@ -1,38 +1,54 @@
 import { expect, test } from '@playwright/test';
-import { busyHours } from '../../src/data';
+import { cleanHours } from '../../src/data';
+import { mainClassOf, runningJvms } from '../../src/jvms';
 import { tags } from '../../src/planted';
-import { replayed, replayMillis, type EndedReplay } from '../../src/replays';
+import {
+  instancesThatSaved,
+  replayed,
+  stopped,
+  threeDayReplay,
+  whileRunning,
+} from '../../src/replays';
 import { tool1 } from '../../src/tools';
 
-const hours = { image: tags.v1, handler: 'allocate-order', from: busyHours.from, to: busyHours.to };
+/** For each of the two replay JVMs of a running replay, whether it runs with the coverage agent. */
+async function agentInReplayJvms(coverage: boolean): Promise<boolean[]> {
+  const id = await tool1.startReplay({ ...threeDayReplay, coverage });
+  try {
+    await whileRunning(
+      'an hour saved by each instance',
+      tool1,
+      id,
+      (timings) => instancesThatSaved(timings).size === 2,
+    );
+    const replayJvms = (await runningJvms()).filter(
+      (jvm) => mainClassOf(jvm) === 'replay.engine.Main',
+    );
+    return replayJvms.map((jvm) =>
+      jvm.commandLine.some((argument) => /^-javaagent:.*jacoco/i.test(argument)),
+    );
+  } finally {
+    await stopped(tool1, id);
+  }
+}
 
 test('a replay without coverage says Coverage off', async () => {
-  const { replay, report } = await replayed(tool1, { ...hours, to: hours.from, coverage: false });
+  const { replay, report } = await replayed(tool1, {
+    image: tags.v1,
+    handler: 'allocate-order',
+    ...cleanHours,
+    coverage: false,
+  });
 
   expect(replay.status).toBe('done');
   expect(report.coverage).toEqual({ status: 'off' });
 });
 
-/**
- * Compares the time the hours spent replaying runs, from the timings, so that claims, JVM starts and saves are not in
- * it. JaCoCo only slows the handler's own classes, and the sample handler is small next to the decoding and comparing
- * around it: over these twelve hours coverage cost 7% to 11% when measured at four lanes, not the 40% of a production
- * handler. So the test asserts the direction and no ratio. Anything else the machine does only ever adds time, which is why each
- * side is replayed twice and its faster replay counts.
- */
-test('a replay without coverage spends less time replaying than the same replay with coverage', async () => {
-  const fastestOf = async (coverage: boolean, replays: number): Promise<number> => {
-    const times: number[] = [];
-    for (let replay = 0; replay < replays; replay++) {
-      const ended: EndedReplay = await replayed(tool1, { ...hours, coverage });
-      expect(ended.replay.hours.finished).toBe(ended.replay.hours.total);
-      times.push(replayMillis(await tool1.timings(ended.replay.id)));
-    }
-    return Math.min(...times);
-  };
+// That it is faster for it is a measurement: the bench replays the busiest hour both ways.
+test('only a replay with coverage runs the handler under the coverage agent', async () => {
+  const withoutCoverage = await agentInReplayJvms(false);
+  const withCoverage = await agentInReplayJvms(true);
 
-  const withCoverage = await fastestOf(true, 2);
-  const withoutCoverage = await fastestOf(false, 2);
-
-  expect(withoutCoverage).toBeLessThan(withCoverage);
+  expect(withoutCoverage).toEqual([false, false]);
+  expect(withCoverage).toEqual([true, true]);
 });

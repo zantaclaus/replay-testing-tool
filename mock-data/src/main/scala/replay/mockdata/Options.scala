@@ -1,9 +1,11 @@
 package replay.mockdata
 
-import replay.domain.Hour
+import replay.domain.{Hour, Secret}
+import replay.recording.{BucketAccess, BucketCredentials, BucketTimeouts}
 
 import java.net.URI
 import java.nio.file.Path
+import scala.concurrent.duration.DurationInt
 import scala.util.Try
 
 /** What the loader was asked to do. Secrets come from the environment, never from the command line. */
@@ -20,16 +22,11 @@ private[mockdata] final case class Options(
 
 private[mockdata] object Options:
 
-  final case class Bucket(
-      endpoint: URI,
-      region: String,
-      name: String,
-      prefix: String,
-      accessKey: String,
-      secretKey: String
-  )
+  final case class Bucket(access: BucketAccess, name: String, prefix: String)
 
-  final case class Warehouse(url: String, user: String, password: String)
+  final case class Warehouse(url: String, user: String, password: Secret)
+
+  private[mockdata] val bucketTimeouts = BucketTimeouts(connect = 5.seconds, read = 30.seconds, total = 2.minutes)
 
   val BucketAccessKey = "MOCK_DATA_BUCKET_ACCESS_KEY"
   val BucketSecretKey = "MOCK_DATA_BUCKET_SECRET_KEY"
@@ -76,7 +73,8 @@ private[mockdata] object Options:
 
   /** The options, or what is wrong with the first argument or variable that is wrong. */
   def parse(arguments: List[String], environment: Map[String, String]): Either[String, Options] =
-    def variable(name: String) = environment.get(name).toRight(s"the environment variable $name is required")
+    def secret(name: String) =
+      environment.get(name).map(Secret(_)).toRight(s"the environment variable $name is required")
     for
       named <- Arguments.of(arguments)
       from <- named.required("--from").flatMap(hour("--from"))
@@ -88,15 +86,17 @@ private[mockdata] object Options:
       endpoint <- named.required("--bucket-endpoint").flatMap(endpoint)
       bucketName <- named.required("--bucket-name")
       prefix <- named.required("--bucket-prefix")
-      accessKey <- variable(BucketAccessKey)
-      secretKey <- variable(BucketSecretKey)
+      accessKey <- secret(BucketAccessKey)
+      secretKey <- secret(BucketSecretKey)
+      region = named.last("--bucket-region").getOrElse("us-east-1")
+      credentials = BucketCredentials(accessKey, secretKey)
       warehouse <-
         if named.has(SkipWarehouse) then Right(None)
         else
           for
             url <- named.required("--warehouse-url")
             user <- named.required("--warehouse-user")
-            password <- variable(WarehousePassword)
+            password <- secret(WarehousePassword)
           yield Some(Warehouse(url, user, password))
     yield Options(
       seed,
@@ -104,7 +104,7 @@ private[mockdata] object Options:
       to,
       peak,
       mix,
-      Bucket(endpoint, named.last("--bucket-region").getOrElse("us-east-1"), bucketName, prefix, accessKey, secretKey),
+      Bucket(BucketAccess(endpoint, region, credentials, pathStyle = true, bucketTimeouts), bucketName, prefix),
       warehouse,
       named.last("--planted").map(Path.of(_))
     )

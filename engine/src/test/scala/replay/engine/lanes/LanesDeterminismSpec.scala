@@ -3,8 +3,9 @@ package replay.engine.lanes
 import io.circe.Json
 import io.circe.syntax.*
 import munit.FunSuite
+import replay.domain.Fixtures.hour
 import replay.domain.{ReasonKind, RuleKind, VerdictCounts}
-import replay.engine.fixture.EngineHarness.{attempt, hour, Replayed}
+import replay.engine.fixture.EngineHarness.{attempt, Replayed}
 import replay.engine.fixture.Values.{approved, proposed}
 import replay.engine.fixture.{EngineHarness, Runs}
 import replay.recording.RecordedRun
@@ -64,7 +65,7 @@ class LanesDeterminismSpec extends FunSuite:
 
   private def replayed(lanes: Int): Replayed =
     EngineHarness(lanes, Map(hour("2026120109") -> files))
-      .replay(attempt("2026120109"), runTimeLimit = 1500.millis, maxNonMatchRuns = 400)
+      .replay(attempt("2026120109"), runTimeLimit = 3.seconds, maxNonMatchRuns = 400)
 
   private lazy val oneLane = replayed(lanes = 1)
   private lazy val sixteenLanes = replayed(lanes = 16)

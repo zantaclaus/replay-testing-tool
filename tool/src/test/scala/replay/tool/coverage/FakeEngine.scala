@@ -13,6 +13,7 @@ import scala.jdk.CollectionConverters.*
   *
   * It notes its process id and the names of its environment variables in the image folder, then answers with whatever
   * the image folder holds as the answer. The handler `hangs` never ends and the handler `crashes` exits with an error.
+  * Its exit status says, as the engine's does, whether the answer holds a failure.
   */
 object FakeEngine:
 
@@ -34,6 +35,7 @@ object FakeEngine:
        |    if (handler.equals("hangs")) Thread.sleep(Long.MAX_VALUE);
        |    if (handler.equals("crashes")) System.exit(3);
        |    Files.copy(imageFolder.resolve("description.json"), output, StandardCopyOption.REPLACE_EXISTING);
+       |    if (Files.readString(output).contains("\\"fault\\"")) System.exit(${EngineCommand.Faults});
        |  }
        |}
        |""".stripMargin
@@ -56,9 +58,12 @@ object FakeEngine:
       .map(_.toNioPath)
       .evalTap(folder => IO.blocking(Files.writeString(folder.resolve("description.json"), answer)))
 
-  def imageDescribedAs(description: Description): Resource[IO, Path] =
+  def imageDescribedAs(description: Description): Resource[IO, Path] = imageDescribedAs(answerOf(description))
+
+  /** What the engine's `describe` writes for an image with this one handler. */
+  def answerOf(description: Description): String =
     val handler = DescribedHandler(adapter = "com.example.Replay", description)
-    imageDescribedAs(Described(adapterApi = 1, List(handler), failures = Nil).asJson.noSpaces)
+    Described(adapterApi = 1, List(handler), failures = Nil).asJson.noSpaces
 
   /** The names of the environment variables the last `describe` JVM on the image folder had. */
   def environment(imageFolder: Path): IO[Set[String]] =

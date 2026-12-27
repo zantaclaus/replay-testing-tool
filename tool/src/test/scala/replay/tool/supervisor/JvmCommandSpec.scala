@@ -1,7 +1,9 @@
 package replay.tool.supervisor
 
 import munit.FunSuite
-import replay.tool.settings.{BucketSettings, ByteSize, ReplaySettings, Secret}
+import replay.domain.Secret
+import replay.recording.{BucketAccess, BucketCredentials, BucketTimeouts}
+import replay.tool.settings.{BucketSettings, ByteSize, ReplaySettings}
 
 import java.net.URI
 import java.nio.file.Path
@@ -24,16 +26,15 @@ class JvmCommandSpec extends FunSuite:
   )
 
   private val bucket = BucketSettings(
-    endpoint = URI("http://minio:9000"),
-    region = "us-east-1",
-    accessKey = Secret("bucket-access-key"),
-    secretKey = Secret("bucket-secret-key"),
-    bucket = "recorded-runs",
-    prefix = "runs",
-    pathStyle = true,
-    connectTimeout = 5.seconds,
-    readTimeout = 30.seconds,
-    callTimeout = 2.minutes
+    BucketAccess(
+      endpoint = URI("http://minio:9000"),
+      region = "us-east-1",
+      BucketCredentials(accessKey = Secret("bucket-access-key"), secretKey = Secret("bucket-secret-key")),
+      pathStyle = true,
+      BucketTimeouts(connect = 5.seconds, read = 30.seconds, total = 2.minutes)
+    ),
+    name = "recorded-runs",
+    prefix = "runs"
   )
 
   private val socket = Path.of("/tmp/replay-1/socket")
@@ -90,7 +91,7 @@ class JvmCommandSpec extends FunSuite:
     assert(!command(withoutCoverage).exists(_.startsWith("-javaagent")))
 
   test("the bucket's keys are on no command line"):
-    val keys = List(bucket.accessKey.value, bucket.secretKey.value)
+    val keys = List("bucket-access-key", "bucket-secret-key")
 
     assert(!command(withCoverage).exists(argument => keys.exists(argument.contains)))
 

@@ -6,7 +6,7 @@ import { Table } from '../../design/Table';
 import text from '../../design/text.module.css';
 import { hourLabel } from '../../time/hour';
 import { localTime } from '../../time/instant';
-import { counted } from '../../words';
+import { counted, formatCount } from '../../words';
 import styles from './LiveReplay.module.css';
 
 /** The hours being replayed right now, each with how far it is. */
@@ -53,7 +53,7 @@ export function HoursInProgress({ hours }: { hours: HourProgress[] }) {
                     />
                   )}
                   <span>
-                    {hour.runsDone.toLocaleString('en-US')}{' '}
+                    {formatCount(hour.runsDone)}{' '}
                     <span className={styles.unknown}>
                       {hour.runsTotal === undefined
                         ? '(total not counted yet)'

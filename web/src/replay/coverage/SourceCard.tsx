@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '../../api/errorMessage';
 import { sourceTextQuery } from '../../api/queries';
@@ -31,6 +31,11 @@ export function SourceCard({ replayId, file, line }: Props) {
     ...sourceTextQuery(replayId, file.path),
     enabled: file.sourceSkipped === undefined,
   });
+  const sourceText = source.data?.text;
+  const lines = useMemo(
+    () => (sourceText === undefined ? undefined : sourceLines(sourceText, file)),
+    [sourceText, file],
+  );
   const [search] = useSearchParams();
   const place = gapPlace(file, line);
   const gap = place.number === undefined ? undefined : file.gaps[place.number - 1];
@@ -72,7 +77,7 @@ export function SourceCard({ replayId, file, line }: Props) {
       )}
       {source.error && <Unkept file={file}>{errorMessage(source.error)}</Unkept>}
       {source.isLoading && <SourceSkeleton />}
-      {source.data && <SourceView lines={sourceLines(source.data.text, file)} line={line} />}
+      {lines && <SourceView lines={lines} line={line} />}
     </Card>
   );
 }

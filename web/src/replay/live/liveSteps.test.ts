@@ -1,5 +1,6 @@
+import type { LiveReplay } from '../../api/replays';
 import { aReplay, hourCounts } from '../../test/replays';
-import { isLive, stepsOf, type LiveReplay } from './liveSteps';
+import { stepsOf } from './liveSteps';
 
 const live = (...replay: Parameters<typeof aReplay>) => aReplay(...replay) as LiveReplay;
 
@@ -42,11 +43,4 @@ it('a finalizing replay has replayed its hours and is building the report', () =
     'Finalizing: Building the report (current)',
     'Done: The report (next)',
   ]);
-});
-
-it('a replay is live until it is done, failed or stopped', () => {
-  expect(isLive(aReplay('queued'))).toBe(true);
-  expect(isLive(aReplay('finalizing'))).toBe(true);
-  expect(isLive(aReplay('done'))).toBe(false);
-  expect(isLive(aReplay('stopped'))).toBe(false);
 });

@@ -7,6 +7,7 @@ import doobie.implicits.*
 
 import replay.protocol.AttemptId
 import replay.tool.database.ReplayRows
+import replay.tool.health.Health
 
 import java.util.UUID
 
@@ -20,7 +21,7 @@ class QueryPlanSpec extends QueueSuite:
     val history =
       sql"""INSERT INTO replay
               (id, handler, image_commit, image_digest, from_hour, to_hour, lanes, coverage, status, finished_at)
-            SELECT gen_random_uuid(), 'allocate-order', 'commit', ${ReplayRows.imageDigest}, '2026120100', '2026120104', 4, true,
+            SELECT gen_random_uuid(), 'allocate-order', ${ReplayRows.imageCommit}, ${ReplayRows.imageDigest}, '2026120100', '2026120104', 4, true,
                    'done', now()
             FROM generate_series(1, 2000)""".update.run *>
         sql"""INSERT INTO replay_hour (replay_id, hour, status)
@@ -46,14 +47,14 @@ class QueryPlanSpec extends QueueSuite:
   test("a claim reads only queued hours"):
     for
       replay <- busyQueue
-      plan <- planOf(Claim.nextHour(replay, instance, mayBeSolo = false).toFragment)
+      plan <- planOf(Claim.nextHour(replay, instance, settings.lease, mayBeSolo = false).toFragment)
     yield assert(plan.contains("replay_hour_queued"), plan)
 
   test("a heartbeat reads only the hours in flight"):
     for
       replay <- busyQueue
       held = HeldHour(AttemptId(replay, hour("2026120800"), number = 1), runsDone = 0, runsTotal = None)
-      plan <- planOf(Heartbeat.renew(instance, hoursInFlight = 2, List(held)).toFragment)
+      plan <- planOf(Heartbeat.renew(instance, settings.lease, hoursInFlight = 2, List(held)).toFragment)
     yield assert(plan.contains("replay_hour_running"), plan)
 
   test("the reaper reads only the hours in flight"):
@@ -61,3 +62,11 @@ class QueryPlanSpec extends QueueSuite:
       _ <- busyQueue
       plan <- planOf(Reaper.expireLeases(settings).toFragment)
     yield assert(plan.contains("replay_hour_running"), plan)
+
+  test("the counts of the readiness read only queued hours and hours in flight"):
+    for
+      _ <- busyQueue
+      plan <- planOf(Health.queueState.toFragment)
+    yield
+      assert(plan.contains("replay_hour_queued"), plan)
+      assert(plan.contains("replay_hour_running"), plan)

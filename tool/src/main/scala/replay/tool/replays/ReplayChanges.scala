@@ -7,6 +7,7 @@ import doobie.postgres.implicits.*
 import replay.domain.Hour
 import replay.tool.database.StoredWords.given
 import replay.tool.queue.{AttemptCause, HourStatus}
+import replay.tool.vocabulary.ReplayStatus
 
 import java.util.UUID
 

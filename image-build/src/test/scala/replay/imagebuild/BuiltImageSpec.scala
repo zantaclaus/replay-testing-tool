@@ -3,10 +3,10 @@ package replay.imagebuild
 import io.circe.Json
 import io.circe.parser.{decode, parse}
 import munit.FunSuite
-import replay.domain.ImageManifest
+import replay.domain.{Digest, ImageManifest}
 import replay.imagebuild.Fixtures.*
 
-import java.nio.file.Files
+import java.nio.file.{Files, Path}
 import java.time.Instant
 
 class BuiltImageSpec extends FunSuite:
@@ -19,7 +19,7 @@ class BuiltImageSpec extends FunSuite:
   private def ordersBuild(): HandlerBuild =
     val tests = jar("orders-tests.jar", "orders/OrdersSpec.class" -> "")
     build(
-      classPath = List(ordersJar(), jar("json.jar"), contractJar(version = 1), tests),
+      classPath = List(ordersJar(), jar("json.jar"), tests),
       testJars = List(tests),
       sourceRoots = List(
         sourceRoot(
@@ -32,9 +32,11 @@ class BuiltImageSpec extends FunSuite:
     )
 
   /** What a layer is to a registry, wherever its file was written. */
-  private def content(layer: Layer): (String, Long, String) = (layer.blob.digest, layer.blob.size, layer.diffId)
+  private def content(layer: Layer): (Digest, Long, Digest) = (layer.blob.digest, layer.blob.size, layer.diffId)
 
   private def names(layer: Layer): List[String] = entries(layer.blob.file).map(_.name)
+
+  private def textOf(jar: Path): String = new String(Files.readAllBytes(jar), "UTF-8")
 
   private def json(bytes: Array[Byte]): Json = parse(new String(bytes, "UTF-8")).toTry.get
 
@@ -84,6 +86,17 @@ class BuiltImageSpec extends FunSuite:
     val listed = (image.manifest.classPath ++ image.manifest.testJars).map(name => s"jars/$name")
     assertEquals(names(image.layers(2)).sorted, listed.sorted)
 
+  test("two jars with one file name are both in the jars layer, each under a path of its own"):
+    val (core, otherCore) = (jar("core.jar", "a/Core.class" -> "a"), jar("core.jar", "b/Core.class" -> "b"))
+
+    val image = imageOf(build(List(ordersJar(), core, otherCore)))
+
+    val held = entries(image.layers(2).blob.file).map(entry => entry.name -> entry.text).toMap
+    assertEquals(
+      held - "jars/fixture-handler.jar",
+      Map("jars/core.jar" -> textOf(core), "jars/2/core.jar" -> textOf(otherCore))
+    )
+
   test("the same build at the same time gives the same image digest"):
     val build = ordersBuild()
 
@@ -104,7 +117,7 @@ class BuiltImageSpec extends FunSuite:
     def descriptor(mediaType: String, blob: Blob) =
       Json.obj(
         "mediaType" -> Json.fromString(mediaType),
-        "digest" -> Json.fromString(blob.digest),
+        "digest" -> Json.fromString(blob.digest.text),
         "size" -> Json.fromLong(blob.size)
       )
     assertEquals(
@@ -123,7 +136,7 @@ class BuiltImageSpec extends FunSuite:
     val image = imageOf(ordersBuild())
 
     val config = json(Files.readAllBytes(image.config.file)).hcursor
-    assertEquals(config.downField("rootfs").get[List[String]]("diff_ids"), Right(image.layers.map(_.diffId)))
+    assertEquals(config.downField("rootfs").get[List[Digest]]("diff_ids"), Right(image.layers.map(_.diffId)))
     assertEquals(config.downField("rootfs").get[String]("type"), Right("layers"))
     assertEquals(config.get[String]("created"), Right("2026-12-01T02:00:00Z"))
     assertEquals(config.get[String]("os"), Right("linux"))
@@ -133,7 +146,7 @@ class BuiltImageSpec extends FunSuite:
     val image = imageOf(ordersBuild())
 
     val bytes = Files.readAllBytes(image.config.file)
-    assertEquals(image.config.digest, Blob.digestOf(bytes))
+    assertEquals(image.config.digest, Digest.of(bytes))
     assertEquals(image.config.size, bytes.length.toLong)
 
   test("no file is written when the adapters are faulty"):

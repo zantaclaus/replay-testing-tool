@@ -3,8 +3,9 @@ package replay.tool.speedtest
 import cats.effect.{IO, Resource}
 import org.testcontainers.mysql.MySQLContainer
 import replay.domain.Hour
+import replay.domain.Secret
 import replay.recording.RecordedRun
-import replay.tool.settings.{Secret, WarehouseSettings}
+import replay.tool.settings.WarehouseSettings
 
 import java.sql.{Connection, DriverManager, Timestamp}
 import scala.concurrent.duration.DurationInt

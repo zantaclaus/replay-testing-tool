@@ -1,6 +1,6 @@
 package replay.kit
 
-import replay.adapter.RecordedCalls
+import replay.adapter.{Name, RecordedCalls}
 
 /** The recorded calls of one run, for a unit test of an adapter. A listed call answers once: the first one to the asked
   * service and operation that has not answered yet. Requests are kept and not compared, so assert on `asked`.
@@ -15,8 +15,11 @@ final class RecordedCallList private (recorded: Seq[RecordedCallList.Call]) exte
     *
     * @throws RecordedCallList.Unrecorded
     *   when none is left
+    * @throws NotACallName
+    *   when the service or the operation is no name, which in a replay makes the run `unit failed`
     */
   def answer(service: String, operation: String, request: String): String = synchronized {
+    List(service, operation).find(!Name.isName(_)).foreach(malformed => throw new NotACallName(malformed))
     requests :+= Asked(service, operation, request)
     val next = unanswered.indexWhere(call => call.service == service && call.operation == operation)
     if (next < 0) throw new Unrecorded(service, operation)

@@ -13,6 +13,14 @@ import replay.tool.database.StoredWords
 enum AttemptCause(val word: String, val countsAsFailed: Boolean):
   case Saved extends AttemptCause("saved", countsAsFailed = false)
   case HourFailed extends AttemptCause("hour failed", countsAsFailed = true)
+
+  /** The hour was never replayed, and that was not the hour's fault: the registry or the bucket did not answer, or this
+    * instance got no replay JVM up. The failure says which.
+    */
+  case NotReplayed extends AttemptCause("not replayed", countsAsFailed = false)
+
+  /** The hour was replayed and the database refused what it gave. */
+  case NotSaved extends AttemptCause("not saved", countsAsFailed = true)
   case JvmLost extends AttemptCause("jvm lost", countsAsFailed = true)
   case LeaseLost extends AttemptCause("lease lost", countsAsFailed = true)
 

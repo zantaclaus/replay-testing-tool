@@ -18,7 +18,7 @@ class AllocateOrderReplaySpec extends FunSuite {
   private val granted = Call("quota", "reserve", """{"decision":"GRANTED","units":3}""")
   private val priced = Call("pricing", "quote", """{"prices":[{"sku":"TEA","unitPrice":12.50}]}""")
 
-  private val recordedOutput =
+  private val expectedOutput =
     """{"orderId":"order-1","state":"ALLOCATED","lines":[{"sku":"TEA","status":"ALLOCATED","warehouseId":"BKK-1",""" +
       """"quantity":3,"backordered":0,"unitPrice":12.50,"discount":0.05,"total":35.62}],""" +
       """"summary":{"unitsAsked":3,"unitsAllocated":3,"unitsBackordered":0}}"""
@@ -30,7 +30,7 @@ class AllocateOrderReplaySpec extends FunSuite {
 
     val output = adapter.replay(adapter.input(recordedInput), calls)
 
-    assertEquals((output, calls.neverAsked), (recordedOutput, Nil))
+    assertEquals((output, calls.neverAsked), (expectedOutput, Nil))
   }
 
   test("each request reaches the recording as JSON, under the names production recorded") {

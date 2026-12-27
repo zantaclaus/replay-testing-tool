@@ -20,7 +20,7 @@ private[engine] object HourReader:
   ): Unit =
     try
       source(hour.attempt.hour) match
-        case Left(failure) => hour.fail(word(failure))
+        case Left(failure) => fail(hour, failure)
         case Right(runs) =>
           try
             hour.counted(runs.total)
@@ -40,14 +40,14 @@ private[engine] object HourReader:
   ): Unit =
     while !hour.isOver && batches.hasNext do
       batches.next() match
-        case Left(failure) => hour.fail(word(failure))
+        case Left(failure) => fail(hour, failure)
         case Right(runs) =>
           turn.await()
           if !hour.isOver then
             hour.feeding()
             work.put(Batch(hour, runs))
 
-  private def word(failure: ExportFailure): HourFailure = failure match
-    case ExportFailure.NoExport => HourFailure.NoExport
-    case ExportFailure.Unreadable(_) => HourFailure.UnreadableExport
-    case ExportFailure.Transport(_) => HourFailure.BucketUnreachable
+  private def fail(hour: HourInFlight, failure: ExportFailure): Unit = failure match
+    case ExportFailure.NoExport => hour.fail(HourFailure.NoExport, exception = None)
+    case ExportFailure.Unreadable(exception) => hour.fail(HourFailure.UnreadableExport, Some(exception))
+    case ExportFailure.Transport(exception) => hour.fail(HourFailure.BucketUnreachable, Some(exception))

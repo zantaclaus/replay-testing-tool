@@ -7,6 +7,7 @@ import doobie.postgres.implicits.*
 import fs2.Stream
 import replay.protocol.{AttemptId, HourFailure}
 import replay.tool.database.StoredWords.given
+import replay.tool.supervisor.JvmLoss
 
 import java.util.UUID
 import scala.concurrent.duration.DurationInt
@@ -46,12 +47,12 @@ class ClaimSpec extends QueueSuite:
     for
       replay <- replayOf("2026120800")
       _ <- claimBy(queueOf())
-      leaseAge <-
-        sql"SELECT extract(epoch FROM now() - heartbeat_at)::float8 FROM replay_hour WHERE replay_id = $replay"
+      leaseLeft <-
+        sql"SELECT extract(epoch FROM lease_until - now())::float8 FROM replay_hour WHERE replay_id = $replay"
           .query[Double]
           .unique
           .transact(transactor)
-    yield assert(leaseAge >= 0 && leaseAge < settings.lease.toSeconds, leaseAge)
+    yield assert(leaseLeft > 0 && leaseLeft <= settings.lease.toSeconds, leaseLeft)
 
   test("an attempt records how long its hour waited in the queue"):
     for
@@ -137,7 +138,7 @@ class ClaimSpec extends QueueSuite:
     for
       _ <- replayOf("2026120800")
       first <- claimBy(queue)
-      _ <- queue.jvmLost(first.attempt, AttemptSteps.none)
+      _ <- queue.jvmLost(first.attempt, JvmLoss.Stalled, AttemptSteps.none)
       again <- claimBy(queue)
     yield assertEquals(again, ClaimedHour(first.attempt.copy(number = 2), solo = true))
 
@@ -148,7 +149,7 @@ class ClaimSpec extends QueueSuite:
       replay <- replayOf("2026120800", "2026120801", "2026120802")
       held <- claimBy(holding)
       poison <- claimBy(other)
-      _ <- other.jvmLost(poison.attempt, AttemptSteps.none)
+      _ <- other.jvmLost(poison.attempt, JvmLoss.Stalled, AttemptSteps.none)
       next <- holding.claim(List(held))
     yield assertEquals(next, Some(ClaimedHour(AttemptId(replay, hour("2026120802"), number = 1), solo = false)))
 
@@ -157,7 +158,7 @@ class ClaimSpec extends QueueSuite:
     for
       _ <- replayOf("2026120800", "2026120801")
       first <- claimBy(queue)
-      _ <- queue.jvmLost(first.attempt, AttemptSteps.none)
+      _ <- queue.jvmLost(first.attempt, JvmLoss.Stalled, AttemptSteps.none)
       solo <- claimBy(queue)
       more <- queue.claim(List(solo))
     yield assertEquals(more, None)
@@ -177,7 +178,7 @@ class ClaimSpec extends QueueSuite:
     for
       _ <- replayOf("2026120800")
       failed <- claimBy(queue)
-      _ <- queue.fail(failed.attempt, HourFailure.BucketUnreachable, AttemptSteps.none)
+      _ <- queue.fail(failed.attempt, HourFailure.LanesExhausted, AttemptSteps.none)
       duringThePause <- queue.claim(Nil)
       _ <- pauseEnds(failed.attempt)
       afterThePause <- queue.claim(Nil)
@@ -189,7 +190,7 @@ class ClaimSpec extends QueueSuite:
     val queue = queueOf(retryPause = 10.minutes)
     def failOnce: IO[AttemptId] =
       claimBy(queue).flatMap(claimed =>
-        queue.fail(claimed.attempt, HourFailure.BucketUnreachable, AttemptSteps.none).as(claimed.attempt)
+        queue.fail(claimed.attempt, HourFailure.LanesExhausted, AttemptSteps.none).as(claimed.attempt)
       )
     for
       _ <- replayOf("2026120800")
@@ -206,7 +207,7 @@ class ClaimSpec extends QueueSuite:
       _ <- replayOf("2026120800")
       newer <- replayOf("2026120900")
       failed <- claimBy(queue)
-      _ <- queue.jvmLost(failed.attempt, AttemptSteps.none)
+      _ <- queue.jvmLost(failed.attempt, JvmLoss.Stalled, AttemptSteps.none)
       next <- queue.claim(Nil)
     yield assertEquals(next.map(_.attempt.replay), Some(newer))
 
@@ -221,19 +222,14 @@ class ClaimSpec extends QueueSuite:
       again <- queue.claim(Nil).replicateA(2)
     yield assertEquals(again.flatten.map(_.attempt.hour), List(released.attempt.hour, lost.attempt.hour))
 
-  test("an hour that could not be started is given back without using up an attempt, and pauses"):
-    val queue = queueOf(retryPause = 1.hour)
+  test("an hour one instance could not replay may be claimed by another at once, whatever the pause"):
+    val sick = queueOf(retryPause = 1.hour)
     for
       _ <- replayOf("2026120800")
-      claimed <- claimBy(queue)
-      _ <- queue.notStarted(claimed.attempt, AttemptSteps.none)
-      row <- hourRow(claimed.attempt)
-      attempts <- attemptRows(claimed.attempt)
-      atOnce <- queue.claim(Nil)
-    yield
-      assertEquals((row.status, row.failedAttempts), ("queued", 0))
-      assertEquals(attempts.map(_.cause), List(Some("released")))
-      assertEquals(atOnce, None)
+      claimed <- claimBy(sick)
+      _ <- sick.notReplayed(claimed.attempt, HourFailureCause.JvmNotStarted, AttemptSteps.none)
+      again <- queueOf().claim(Nil)
+    yield assertEquals(again, Some(ClaimedHour(claimed.attempt.copy(number = 2), solo = false)))
 
   private def pauseEnds(attempt: AttemptId): IO[Unit] =
     sql"UPDATE replay_hour SET not_before = now() WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour}".update.run

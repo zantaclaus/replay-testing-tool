@@ -1,5 +1,5 @@
 import { sampleReport } from '../../test/replays';
-import { filterRules, isRuleFilter, ruleChips } from './rules';
+import { filterRules, isRuleFilter, ruleChips, whyNoRules } from './rules';
 
 const rules = () => [
   ...sampleReport('done.coverage-off').rules,
@@ -39,4 +39,14 @@ it('only the filters of the page are taken from a URL', () => {
   expect(isRuleFilter('proposed')).toBe(true);
   expect(isRuleFilter('')).toBe(true);
   expect(isRuleFilter('deleted')).toBe(false);
+  expect(isRuleFilter('toString')).toBe(false);
+});
+
+it('a report without rules says whether the adapter has none or could not be described', () => {
+  const report = { ...sampleReport('done'), rules: [] };
+
+  expect(whyNoRules({ ...report, warnings: [] })).toBe('The adapter has no rules.');
+  expect(whyNoRules({ ...report, warnings: ['rules unknown'] })).toBe(
+    'The adapter could not be described, so its rules are not known. They were applied.',
+  );
 });

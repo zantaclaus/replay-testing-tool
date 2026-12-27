@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { instantSchema } from './instant';
 import { hourSchema } from '../time/hour';
-import { getJson, post, postJson } from './http';
+import { hourStatusSchema } from './hourStatus';
+import { instantSchema } from './instant';
+import { getJson, post, postJson, REGISTRY_TIMEOUT_MILLIS } from './http';
 import { imagePinSchema } from './images';
 import { reportSchema } from './report';
 import { totalsSchema } from './totals';
@@ -14,8 +15,6 @@ export const replayStatusSchema = z.enum([
   'failed',
   'stopped',
 ]);
-
-export const hourStatusSchema = z.enum(['queued', 'running', 'finished', 'failed', 'stopped']);
 
 const hourStatusCountsSchema = z.object({
   total: z.number(),
@@ -56,7 +55,11 @@ const hourProgressSchema = z.object({
   finishedAt: instantSchema.optional(),
 });
 
-export const replayListSchema = z.object({ replays: z.array(replaySummarySchema) });
+export const replayListSchema = z.object({
+  replays: z.array(replaySummarySchema),
+  /** Older replays are left out of the list. */
+  more: z.boolean(),
+});
 
 export const replayDetailSchema = z.object({
   replay: replaySummarySchema,
@@ -80,7 +83,16 @@ const attemptTimingsSchema = z.object({
   claimedAt: instantSchema,
   endedAt: instantSchema.optional(),
   cause: z
-    .enum(['saved', 'hour failed', 'jvm lost', 'lease lost', 'released', 'stopped'])
+    .enum([
+      'saved',
+      'hour failed',
+      'not replayed',
+      'not saved',
+      'jvm lost',
+      'lease lost',
+      'released',
+      'stopped',
+    ])
     .optional(),
   failure: z.string().optional(),
   claimMillis: z.number().optional(),
@@ -98,7 +110,6 @@ export const replayTimingsSchema = z.object({
 export const sourceTextSchema = z.object({ path: z.string(), text: z.string() });
 
 export type ReplayStatus = z.infer<typeof replayStatusSchema>;
-export type HourStatus = z.infer<typeof hourStatusSchema>;
 export type ReplaySummary = z.infer<typeof replaySummarySchema>;
 export type HourProgress = z.infer<typeof hourProgressSchema>;
 export type ReplayDetail = z.infer<typeof replayDetailSchema>;
@@ -116,9 +127,21 @@ export const getReplayTimings = (id: string) =>
 export const getSourceText = (id: string, path: string) =>
   getJson(`${replayPath(id)}/source/${sourcePath(path)}`, sourceTextSchema);
 export const startReplay = (replay: StartReplay) =>
-  postJson('/replays', replay, replayStartedSchema);
+  postJson('/replays', replay, replayStartedSchema, REGISTRY_TIMEOUT_MILLIS);
 export const stopReplay = (id: string) => post(`${replayPath(id)}/stop`);
 
-/** A replay that has not ended can still change, so its pages poll. */
-export const hasEnded = (status: ReplayStatus) =>
-  status === 'done' || status === 'failed' || status === 'stopped';
+/** A replay whose hours or report are being worked on. */
+export type LiveReplay = ReplaySummary & { status: 'queued' | 'running' | 'finalizing' };
+
+export const isLive = (replay: ReplaySummary): replay is LiveReplay =>
+  replay.status === 'queued' || replay.status === 'running' || replay.status === 'finalizing';
+
+/**
+ * Nothing of the replay changes any more. The status alone does not tell: Stop sets `stopped` at
+ * once, and the report of the hours that finished comes later, together with `finishedAt`.
+ */
+export const hasEnded = (replay: ReplaySummary) => replay.finishedAt !== undefined;
+
+/** How many hours will not run again, whichever way they ended. */
+export const hoursEnded = ({ hours }: ReplaySummary) =>
+  hours.finished + hours.failed + hours.stopped;

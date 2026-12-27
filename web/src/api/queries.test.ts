@@ -13,6 +13,12 @@ it('the list of replays is asked again every 3 s while a replay has not ended', 
   expect(pollOf.replays({ replays: [aReplay('finalizing')] })).toBe(3_000);
 });
 
+it('the list of replays is asked again every 3 s while a stopped replay waits for its report', () => {
+  const stopped = aReplay('stopped', { finishedAt: undefined });
+
+  expect(pollOf.replays({ replays: [stopped] })).toBe(3_000);
+});
+
 it('the list of replays is asked again every 30 s once every replay has ended, for a replay started elsewhere', () => {
   const ended = [aReplay('done'), aReplay('failed'), aReplay('stopped')];
 
@@ -26,6 +32,13 @@ it('a replay is asked again every 3 s while it is queued or running, and not onc
   expect(pollOf.replay(detail('replay.done'))).toBe(false);
   expect(pollOf.replay(detail('replay.failed'))).toBe(false);
   expect(pollOf.replay(detail('replay.stopped'))).toBe(false);
+});
+
+it('a stopped replay is asked again every 3 s until its report is built', () => {
+  const ended = detail('replay.stopped');
+  const stopped = { ...ended, replay: { ...ended.replay, finishedAt: undefined } };
+
+  expect(pollOf.replay({ ...stopped, report: undefined })).toBe(3_000);
 });
 
 it('the speed tests are asked again every 3 s while one is running, and every 30 s otherwise', () => {

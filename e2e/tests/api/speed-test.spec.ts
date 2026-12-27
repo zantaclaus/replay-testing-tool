@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
+import type { SpeedTest, SpeedTestSource } from '../../../web/src/api/speedTests';
 import type { ToolApi } from '../../src/api/toolApi';
-import type { SpeedTest } from '../../src/api/types';
 import { anomalousHour, workingDay } from '../../src/data';
 import { plantedRuns } from '../../src/planted';
 import { tool1 } from '../../src/tools';
 import { until } from '../../src/until';
 
-async function speedTested(tool: ToolApi, source: SpeedTest['source']): Promise<SpeedTest> {
+async function speedTested(tool: ToolApi, source: SpeedTestSource): Promise<SpeedTest> {
   const id = await tool.startSpeedTest(source, anomalousHour);
   return until(
     `the end of the speed test from ${source}`,

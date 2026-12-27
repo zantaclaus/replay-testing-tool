@@ -2,16 +2,17 @@ package replay.kit
 
 import replay.kit.JsonCodec.Entry
 
-import java.lang.reflect.Type
+import java.lang.reflect.{ParameterizedType, Type}
 
-/** The codec of `JsonCodec.of`: one entry per class, found by the class a type names. */
+/** The codec of `JsonCodec.of`: one entry per type. */
 private[kit] final class CodecOfEntries(listed: List[Entry[_]]) extends JsonCodec {
 
-  private val entries: Map[Class[_], Entry[_]] = listed.map(entry => entry.valueClass -> entry).toMap
+  private val entries: Map[Type, Entry[_]] = listed.map(entry => boxed(entry.valueType) -> entry).toMap
 
   private val refusal: Option[Refused] = {
-    val erased = listed.map(_.valueClass).find(_.getTypeParameters.nonEmpty).map(found => new ErasedType(found.getName))
-    val twice = listed.groupBy(_.valueClass).collectFirst { case (found, same) if same.size > 1 => found }
+    val types = listed.map(_.valueType)
+    val erased = types.find(Types.isErased).map(found => new ErasedType(s"the codec entry for ${found.getTypeName}"))
+    val twice = types.groupBy(boxed).collectFirst { case (found, same) if same.size > 1 => found }
     erased.orElse(twice.map(found => new DuplicateCodec(found)))
   }
 
@@ -23,11 +24,18 @@ private[kit] final class CodecOfEntries(listed: List[Entry[_]]) extends JsonCode
 
   private def entryOf(valueType: Type): Option[Entry[Any]] = {
     refusal.foreach(refused => throw refused)
-    valueType match {
-      case plain: Class[_] => entries.get(Boxed.of(plain)).map(_.asInstanceOf[Entry[Any]])
-      case _ => None
-    }
+    entries.get(boxed(valueType)).map(_.asInstanceOf[Entry[Any]])
   }
 
   private def known(valueType: Type): Entry[Any] = entryOf(valueType).getOrElse(throw new NoCodec(valueType))
+
+  /** One form for the types that are one to a codec: a primitive class and its boxed one, and a type with arguments
+    * whoever made it.
+    */
+  private def boxed(valueType: Type): Type = valueType match {
+    case plain: Class[_] => Boxed.of(plain)
+    case generic: ParameterizedType =>
+      AppliedType(Types.classOfValues(generic), generic.getActualTypeArguments.toList.map(boxed))
+    case other => other
+  }
 }

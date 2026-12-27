@@ -69,4 +69,5 @@ it('the filters count the hours each would leave', () => {
 it('only the filters of the page are taken from a URL', () => {
   expect(isHourFilter('mismatch')).toBe(true);
   expect(isHourFilter('queued')).toBe(false);
+  expect(isHourFilter('toString')).toBe(false);
 });

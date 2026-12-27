@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Reason, Report, Verdict } from './api/types';
+import type { Group, Report, Verdict } from '../../web/src/api/report';
 import { plantedPath, type HourRange, type MockData } from './stack/mockData';
 
 /** The sample handler images as the loader's planted file names them, and the tag each is pushed under. */
@@ -9,7 +9,7 @@ export type SampleImage = keyof typeof tags;
 export interface Outcome {
   verdict: Verdict;
   /** Absent for Match. */
-  reason?: Reason;
+  reason?: Group['reason'];
   runs: number;
 }
 

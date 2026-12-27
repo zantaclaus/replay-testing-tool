@@ -3,7 +3,7 @@ import { errorMessage } from '../../api/errorMessage';
 import { replayTimingsQuery } from '../../api/queries';
 import type { HourProgress, ReplaySummary } from '../../api/replays';
 import type { Report } from '../../api/report';
-import { Notice } from '../../design/Notice';
+import { RetryNotice } from '../../design/RetryNotice';
 import { parseHour } from '../../time/hour';
 import { useUrlState } from '../../url/useUrlState';
 import { counted } from '../../words';
@@ -39,10 +39,13 @@ export function HoursTab({ replay, hours, report }: Props) {
         replay={replay}
         hours={hours}
       />
-      {timings.error && (
-        <Notice tone="bad">Could not load the timings. {errorMessage(timings.error)}</Notice>
+      {timings.error ? (
+        <RetryNotice onRetry={() => void timings.refetch()}>
+          Could not load the timings. {errorMessage(timings.error)}
+        </RetryNotice>
+      ) : (
+        <TimeCard attempts={timings.data && everyAttempt(timings.data)} />
       )}
-      <TimeCard attempts={timings.data && everyAttempt(timings.data)} />
       <HoursTable
         hours={report.hours}
         show={show}
@@ -51,7 +54,7 @@ export function HoursTab({ replay, hours, report }: Props) {
           change({ show: next });
         }}
       />
-      {chosen && (
+      {chosen && !timings.error && (
         <AttemptsCard
           hour={chosen.hour}
           attempts={timings.data?.hours.find((hour) => hour.hour === chosen.hour)?.attempts}

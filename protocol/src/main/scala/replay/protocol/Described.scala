@@ -17,10 +17,15 @@ final case class DescribedHandler(adapter: String, description: Description) der
 /** A fault, and the class of the adapter that has it. A fault of the whole image names no class.
   *
   * @param thrown
-  *   when the adapter threw: the class of what it threw, then `: ` and the class that is missing when it is a
-  *   `NoClassDefFoundError` or a `ClassNotFoundException`. Never an exception's message
+  *   when the adapter threw: the class of what it threw. After `: ` follows the class that is missing when it is a
+  *   `NoClassDefFoundError` or a `ClassNotFoundException`, and the class of its cause when it is an
+  *   `ExceptionInInitializerError`. Never an exception's message
   */
-final case class DescribeFailure(fault: AdapterFault, adapter: Option[String], thrown: Option[String] = None)
+final case class DescribeFailure(fault: AdapterFault, adapter: Option[String], thrown: Option[String] = None):
+
+  /** One line: the fault's fixed word and the adapter's class, then in brackets what the adapter threw. */
+  def text: String =
+    (fault.word :: adapter.toList).mkString(": ") + thrown.fold("")(thrown => s" ($thrown)")
 
 object DescribeFailure:
   given Codec[DescribeFailure] = Codec.from(

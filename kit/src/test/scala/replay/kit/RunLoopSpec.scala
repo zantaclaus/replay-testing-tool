@@ -233,7 +233,7 @@ class RunLoopSpec extends FunSuite {
     assert(!ranLater)
   }
 
-  test("a task given to the loop of a run that ended is refused with IllegalStateException") {
+  test("a task given to the loop of a run that ended is refused with RunHasEnded") {
     var kept = Option.empty[ExecutionContext]
     RunLoop.run { context =>
       kept = Some(context)
@@ -242,7 +242,7 @@ class RunLoopSpec extends FunSuite {
 
     val thrown = thrownBy(kept.get.execute(() => ()))
 
-    assertEquals(thrown.getClass.getName, classOf[IllegalStateException].getName)
+    assertEquals(thrown.getClass.getName, classOf[RunHasEnded].getName)
   }
 
   test("a run whose handler kept the loop of an earlier run fails at once and does not wait") {
@@ -256,7 +256,7 @@ class RunLoopSpec extends FunSuite {
 
     val thrown = thrownBy(RunLoop.run(handle))
 
-    assertEquals((firstRun, thrown.getClass.getName), (1, classOf[IllegalStateException].getName))
+    assertEquals((firstRun, thrown.getClass.getName), (1, classOf[RunHasEnded].getName))
   }
 
   test("a task another thread gives after the run ended is refused on that thread") {
@@ -269,6 +269,6 @@ class RunLoopSpec extends FunSuite {
 
     new Thread(() => refused.success(thrownBy(kept.get.execute(() => ())))).start()
 
-    assertEquals(Await.result(refused.future, 5.seconds).getClass.getName, classOf[IllegalStateException].getName)
+    assertEquals(Await.result(refused.future, 5.seconds).getClass.getName, classOf[RunHasEnded].getName)
   }
 }

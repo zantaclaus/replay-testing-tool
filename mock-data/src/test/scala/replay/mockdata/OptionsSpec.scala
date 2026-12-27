@@ -1,7 +1,9 @@
 package replay.mockdata
 
 import munit.FunSuite
-import replay.mockdata.Fixtures.hour
+import replay.domain.Fixtures.hour
+import replay.domain.Secret
+import replay.recording.{BucketAccess, BucketCredentials}
 
 import java.net.URI
 import java.nio.file.Path
@@ -32,9 +34,19 @@ class OptionsSpec extends FunSuite:
           to = hour("2026120100"),
           peak = 50_000,
           mix = Mix.default,
-          bucket = Options
-            .Bucket(URI.create("http://localhost:9000"), "us-east-1", "recordings", "runs", "writer", "writer-secret"),
-          warehouse = Some(Options.Warehouse("jdbc:mysql://localhost:3306/warehouse", "loader", "loader-secret")),
+          bucket = Options.Bucket(
+            BucketAccess(
+              URI.create("http://localhost:9000"),
+              "us-east-1",
+              BucketCredentials(accessKey = Secret("writer"), secretKey = Secret("writer-secret")),
+              pathStyle = true,
+              Options.bucketTimeouts
+            ),
+            name = "recordings",
+            prefix = "runs"
+          ),
+          warehouse =
+            Some(Options.Warehouse("jdbc:mysql://localhost:3306/warehouse", "loader", Secret("loader-secret"))),
           planted = None
         )
       )
@@ -90,6 +102,11 @@ class OptionsSpec extends FunSuite:
   do
     test(s"$name is refused"):
       assertEquals(parse(arguments), Left(problem))
+
+  test("the options do not print the secrets"):
+    val printed = parse(oneHour).toString
+
+    assertEquals(environment.values.toList.filter(_.endsWith("-secret")).filter(printed.contains), Nil)
 
   test("a missing secret is refused by the name of its variable"):
     assertEquals(

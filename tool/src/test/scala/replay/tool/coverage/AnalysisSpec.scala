@@ -3,8 +3,11 @@ package replay.tool.coverage
 import cats.effect.IO
 import fs2.Stream
 import munit.CatsEffectSuite
-import replay.domain.{CoverageScope, ImageManifest}
+import replay.domain.CoverageScope
+import replay.tool.images.ImageFolder
 import replay.tool.report.{CoverageFile, Gap, GapKind, LineCounts, LineRange}
+
+import java.nio.file.Files
 
 class AnalysisSpec extends CatsEffectSuite:
 
@@ -15,10 +18,10 @@ class AnalysisSpec extends CatsEffectSuite:
   private def analyse(
       hours: List[Array[Byte]],
       scope: CoverageScope = PricingImage.scope,
-      manifest: ImageManifest = image().manifest
+      image: ImageFolder = image().imageFolder
   ): IO[AnalysedCode] =
     val classes = MeasuredClasses.of(scope, PricingImage.adapter).fold(warning => fail(warning.word), identity)
-    ExecutionMerge.union(Stream.emits(hours)).flatMap(Analysis.analyse(image().folder, manifest, classes, _))
+    ExecutionMerge.union(Stream.emits(hours)).flatMap(Analysis.analyse(image, classes, _))
 
   private def discount(hours: Array[Byte]*): IO[CoverageFile] =
     analyse(hours.toList).map(_.files.find(_.path == PricingImage.discount).getOrElse(fail("Discount not measured")))
@@ -92,11 +95,26 @@ class AnalysisSpec extends CatsEffectSuite:
   test("a test jar is never analysed, even when the class path lists it"):
     val listed = image().manifest.copy(classPath = image().manifest.classPath ++ image().manifest.testJars)
 
-    analyse(Nil, scope = everything, manifest = listed).map: code =>
+    analyse(Nil, scope = everything, image = ImageFolder(image().folder, listed)).map: code =>
       assert(!code.files.map(_.path).contains("com/example/pricing/Fixtures.java"))
+
+  test("of a class that two jars hold differently, the one the class loader takes is measured: the first"):
+    PricingImage.unpacked.use: twice =>
+      val other = twice.folder.resolveSibling("other")
+      val shorter = "package com.example.pricing; public final class Discount { public static int of() { return 0; } }"
+      val listed = twice.manifest.copy(classPath = twice.manifest.classPath :+ "older-pricing.jar")
+      for
+        _ <- IO.blocking:
+          val classes = Files.createDirectories(other.resolve("classes"))
+          JavaCode.compile(Map(PricingImage.discount -> shorter), other.resolve("sources"), classes)
+          JavaCode.jar(twice.imageFolder.jars.resolve("older-pricing.jar"), classes)(_ => true)
+        code <- analyse(List(twice.hour(amount = 5)), image = ImageFolder(twice.folder, listed))
+      yield
+        assertEquals(code.classes, 1)
+        assertEquals(code.files.map(_.lines), List(LineCounts(covered = 1, partlyCovered = 1, missed = 4)))
 
   test("the same jar is analysed when the manifest does not call it a test jar"):
     val asCode = image().manifest.copy(classPath = image().manifest.testJars, testJars = Nil)
 
-    analyse(Nil, scope = everything, manifest = asCode).map: code =>
+    analyse(Nil, scope = everything, image = ImageFolder(image().folder, asCode)).map: code =>
       assertEquals(code.files.map(_.path), List("com/example/pricing/Fixtures.java"))

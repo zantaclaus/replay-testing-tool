@@ -21,7 +21,8 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
   * @param readyDeadline
   *   from starting the replay JVM to its `Ready`
   * @param readDeadline
-  *   added to the run time limit: a replay JVM none of whose attempts moves for that long is lost
+  *   added to the run time limit: a replay JVM none of whose attempts moves for that long is lost. An attempt does not
+  *   move while the JVM waits for the bucket, so one S3 call has to end sooner
   * @param stopDeadline
   *   the wait for `HourCancelled`, and for the process to exit after `Shutdown`
   * @param describeDeadline
@@ -52,7 +53,7 @@ object ReplaySettings:
     env.optional("REPLAY_ENGINE_CLASS_PATH", Path.of("/opt/replay/engine"))(path),
     env.optional("REPLAY_JACOCO_AGENT", Path.of("/opt/replay/jacocoagent.jar"))(path),
     env.optional("REPLAY_JVM_READY_DEADLINE", 1.minute)(duration),
-    env.optional("REPLAY_JVM_READ_DEADLINE", 30.seconds)(duration),
+    env.optional("REPLAY_JVM_READ_DEADLINE", 2.minutes)(duration),
     env.optional("REPLAY_JVM_STOP_DEADLINE", 10.seconds)(duration),
     env.optional("REPLAY_DESCRIBE_DEADLINE", 1.minute)(duration)
   ).mapN(ReplaySettings.apply)

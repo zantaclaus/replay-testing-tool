@@ -1,4 +1,4 @@
-import type { HourStatus } from '../api/replays';
+import type { HourStatus } from '../api/hourStatus';
 import type { Tone } from '../design/tone';
 
 const stateOf: Record<HourStatus, { label: string; tone: Tone }> = {

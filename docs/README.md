@@ -8,11 +8,11 @@ Every document, what it answers and who it is for. Start with [overview.md](over
 | [overview.md](overview.md) | What problem does the tool solve, what are its parts, and how does one replay go from the form to the report? | a new engineer, an AI agent |
 | [glossary.md](glossary.md) | What does this word mean, where is it defined in the code, and how is it spelled in the API? | everyone, as a look-up |
 | [requirement.md](requirement.md) | What must the tool do? | whoever judges whether a behaviour is right |
-| [architecture.md](architecture.md) | How is it built, and why this way? Processes, modules, queue, protocol, coverage, images, data safety | an engineer or agent who changes the design |
+| [architecture.md](architecture.md) | How is it built, and why this way? Processes, modules, queue, protocol, coverage, images, data safety. What does an hour's failure mean, and what does the tool leave to its deployment? | an engineer or agent who changes the design, an operator |
 | [adapter.md](adapter.md) | How is a handler connected to the tool? The Scala kit, the handler contract, and the steps to add a handler | an adapter author |
-| [api.md](api.md) | Which endpoints are there, which body does each take and give, and which error words exist? | a caller of the API, a page author |
-| [settings.md](settings.md) | Which environment variables are there, with which defaults and limits? | an operator |
-| [measurements.md](measurements.md) | How fast is it, how much memory does it use, and what was not done? | an operator, a reviewer |
+| [api.md](api.md) | Which endpoints are there, which body does each take and give, which fields come later, and which error words exist? | a caller of the API, a page author |
+| [settings.md](settings.md) | Which environment variables are there, with which defaults and limits, and how much memory does an instance need? | an operator |
+| [measurements.md](measurements.md) | How fast is it, how much memory does it use, what was not done or done differently, and where do the pages differ from the mock-ups in `design/`? | an operator, a reviewer |
 | [conventions.md](conventions.md) | How is code written and tested here, and when is a change done? | an engineer or agent about to change code |
 
 Outside `docs/`: [../mock-data/README.md](../mock-data/README.md) describes the generated hours and the file the
@@ -40,8 +40,9 @@ that take the kit as published jars, and `contract/` holds one JSON sample per A
 **An operator**
 
 1. [overview.md](overview.md): "The parts" and "From the form to the report".
-2. [settings.md](settings.md): every variable.
-3. [architecture.md](architecture.md): "Queue, leases, finalize", "Images" and "Data safety".
+2. [settings.md](settings.md): every variable, and "The memory of an instance".
+3. [architecture.md](architecture.md): "Queue, leases, finalize" with "When an hour or a replay does not move",
+   "Images", and "Data safety" with "What the tool leaves to its deployment".
 4. [measurements.md](measurements.md): what to expect of lanes, memory and time.
 5. [api.md](api.md): the health endpoints and `GET /service/readiness`.
 

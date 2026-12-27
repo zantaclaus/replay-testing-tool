@@ -52,7 +52,12 @@ final class Replays(
 
   /** The newest replays that pass the filter, without their reports. */
   def list(filter: ReplayFilter): IO[ReplayList] =
-    ReplayQueries.list(filter).to[List].transact(transactor).map(ReplayList(_))
+    ReplayQueries
+      .list(filter)
+      .to[List]
+      .transact(transactor)
+      .map: latest =>
+        ReplayList(latest.take(ReplayQueries.ListLimit), more = latest.sizeIs > ReplayQueries.ListLimit)
 
   /** None for an id that names no replay. */
   def find(id: UUID): IO[Option[ReplayDetail]] =

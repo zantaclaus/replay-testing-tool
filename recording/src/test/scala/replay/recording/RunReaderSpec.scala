@@ -2,7 +2,9 @@ package replay.recording
 
 import munit.FunSuite
 import org.apache.parquet.hadoop.metadata.CompressionCodecName
-import org.apache.parquet.schema.MessageType
+import org.apache.parquet.schema.LogicalTypeAnnotation.{timestampType, TimeUnit}
+import org.apache.parquet.schema.PrimitiveType.PrimitiveTypeName
+import org.apache.parquet.schema.{MessageType, Type, Types}
 import replay.domain.Position
 import replay.recording.ExportFailure.Unreadable
 import replay.recording.Fixtures.*
@@ -11,7 +13,22 @@ import scala.jdk.CollectionConverters.*
 
 class RunReaderSpec extends FunSuite:
 
-  private val onlyFile = DataFile(index = 0, key = "part-0.parquet", size = 0)
+  private val onlyFile = DataFile(index = 0, key = "part-0.parquet", size = 0, eTag = "any")
+
+  private val notTheExportsColumns = Unreadable("replay.recording.BrokenContract$ColumnMissingOrOfAnotherType")
+
+  private def withColumns(change: Type => Type): MessageType =
+    new MessageType("run", ExportSchema.file.getFields.asScala.map(change).asJava)
+
+  private def withColumn(changed: Type): MessageType =
+    withColumns(column => if column.getName == changed.getName then changed else column)
+
+  /** The export's columns as Spark and many other writers declare them. */
+  private val allOptional: MessageType = withColumns: column =>
+    Types
+      .optional(column.asPrimitiveType.getPrimitiveTypeName)
+      .as(column.getLogicalTypeAnnotation)
+      .named(column.getName)
 
   private def reader(bytes: Array[Byte], file: DataFile = onlyFile): RunReader =
     RunReader.inMemory(file, bytes).orFail
@@ -56,7 +73,7 @@ class RunReaderSpec extends FunSuite:
     assertEquals(log.fetches.size, forTheFirstBatch)
 
   test("a run's position is the index of its file and its row in that file"):
-    val third = DataFile(index = 2, key = "part-2.parquet", size = 0)
+    val third = DataFile(index = 2, key = "part-2.parquet", size = 0, eTag = "any")
 
     val positions =
       reader(exportFile(runs(25), rowsPerRowGroup = 10), third).readAll.flatMap(_.orFail).map(_.position)
@@ -84,7 +101,6 @@ class RunReaderSpec extends FunSuite:
     val failure = RunReader.inMemory(onlyFile, notParquet).left.toOption.get
 
     assertEquals(failure, Unreadable("java.lang.RuntimeException"))
-    assert(!failure.retryable)
 
   test("an empty file is unreadable"):
     assert(RunReader.inMemory(onlyFile, Array.empty).left.exists(_.isInstanceOf[Unreadable]))
@@ -96,7 +112,35 @@ class RunReaderSpec extends FunSuite:
 
     val failure = RunReader.inMemory(onlyFile, bytes).left.toOption.get
 
-    assertEquals(failure, Unreadable("org.apache.parquet.io.InvalidRecordException"))
+    assertEquals(failure, notTheExportsColumns)
+
+  test("a file that declares every column optional is read like one that does not"):
+    val written = Seq(run(0), run(1).copy(input = None), run(2))
+
+    val read = reader(parquetFile(allOptional, rowsPerRowGroup = 10)(rowsOf(written))).readAll.flatMap(_.orFail)
+
+    assertEquals(read.map(found => shown(found.run)).toList, written.map(shown).toList)
+
+  for column <- List(ExportSchema.RunId, ExportSchema.TaskType, ExportSchema.State, ExportSchema.RecordedAt) do
+    test(s"a run without a $column makes the file unreadable, and does not get the value of the run before"):
+      val bytes = parquetFile(allOptional, rowsPerRowGroup = 10): row =>
+        rowsOf(Seq(run(0)))(row) ++ rowsOf(Seq(run(1)), leftOut = Some(column))(row)
+
+      val batches = reader(bytes).readAll.toList
+
+      assertEquals(batches, List(Left(Unreadable("replay.recording.BrokenContract$NullInRequiredColumn"))))
+
+  test("a file whose timestamps are not in milliseconds is unreadable"):
+    val inMicros = Types.required(PrimitiveTypeName.INT64).as(timestampType(true, TimeUnit.MICROS))
+    val bytes = parquetFile(withColumn(inMicros.named(ExportSchema.RecordedAt)), rowsPerRowGroup = 10)(_ => Nil)
+
+    assertEquals(RunReader.inMemory(onlyFile, bytes).left.toOption, Some(notTheExportsColumns))
+
+  test("a file that holds a column as another primitive type is unreadable"):
+    val asNumber = Types.required(PrimitiveTypeName.INT64).named(ExportSchema.RunId)
+    val bytes = parquetFile(withColumn(asNumber), rowsPerRowGroup = 10)(_ => Nil)
+
+    assertEquals(RunReader.inMemory(onlyFile, bytes).left.toOption, Some(notTheExportsColumns))
 
   test("a file compressed with another codec than ZSTD is unreadable"):
     val snappy = exportFile(runs(5), rowsPerRowGroup = 10, codec = CompressionCodecName.SNAPPY)
@@ -113,7 +157,7 @@ class RunReaderSpec extends FunSuite:
     val batches = reader(bytes).readAll.toList
 
     assertEquals(batches.size, 1)
-    assert(batches.head.left.exists(failure => failure.isInstanceOf[Unreadable] && !failure.retryable))
+    assert(batches.head.left.exists(_.isInstanceOf[Unreadable]))
 
   test("the row groups before one that does not decode are still read"):
     val bytes = exportFile(runs(25), rowsPerRowGroup = 10)

@@ -3,20 +3,20 @@ import { useParams } from 'react-router';
 import { errorMessage } from '../api/errorMessage';
 import { ApiError } from '../api/http';
 import { replayQuery, replaysQuery } from '../api/queries';
-import { stopReplay } from '../api/replays';
+import { isLive, stopReplay } from '../api/replays';
 import { NotFoundPage } from '../app/NotFoundPage';
 import { paths, REPLAY_TABS, type ReplayTab } from '../app/paths';
-import { Button } from '../design/Button';
 import { Notice } from '../design/Notice';
 import { Page } from '../design/Page';
 import { PageHeader } from '../design/PageHeader';
+import { RetryNotice } from '../design/RetryNotice';
+import text from '../design/text.module.css';
 import { short } from '../words';
 import { EndedReplay } from './EndedReplay';
 import { LiveReplay } from './live/LiveReplay';
-import { isLive } from './live/liveSteps';
 import { ReplayHeader } from './ReplayHeader';
-import styles from './ReplayPage.module.css';
 import { ReplaySkeleton } from './ReplaySkeleton';
+import { standingInWords } from './standingInWords';
 
 /** Asking again for a replay the tool does not know gets the same answer. */
 const isUnknownReplay = (error: Error) => error instanceof ApiError && error.status === 404;
@@ -49,14 +49,9 @@ export function ReplayPage() {
           crumbs={[{ label: 'Replays', to: paths.replays }, { label: short(id) }]}
         />
         {error ? (
-          <div className={styles.notLoaded}>
-            <Notice tone="bad">{errorMessage(error)}</Notice>
-            {!isUnknownReplay(error) && (
-              <Button variant="outline" size="small" onClick={() => void refetch()}>
-                Try again
-              </Button>
-            )}
-          </div>
+          <RetryNotice onRetry={isUnknownReplay(error) ? undefined : () => void refetch()}>
+            {errorMessage(error)}
+          </RetryNotice>
         ) : (
           <ReplaySkeleton />
         )}
@@ -66,6 +61,10 @@ export function ReplayPage() {
   const { replay } = data;
   return (
     <Page>
+      {/* The one part that is read aloud as it changes; it stays while a replay goes from live to ended. */}
+      <span role="status" aria-label="Standing" className={text.visuallyHidden}>
+        {standingInWords(replay)}
+      </span>
       <ReplayHeader replay={replay} stopping={stop.isPending} onStop={stop.mutate} />
       {stop.error && (
         <Notice tone="bad">Could not stop the replay. {errorMessage(stop.error)}</Notice>

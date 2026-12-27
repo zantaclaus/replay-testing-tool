@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { classNames } from '../../design/classNames';
 import text from '../../design/text.module.css';
 import tones from '../../design/tone.module.css';
@@ -16,7 +16,8 @@ type Props = {
   line?: number;
 };
 
-export function SourceView({ lines, line }: Props) {
+/** Drawn again only for other lines: a file can have thousands, and a search beside it draws the tab per key. */
+export const SourceView = memo(function SourceView({ lines, line }: Props) {
   const pointedAt = useRef<HTMLLIElement>(null);
   useEffect(() => {
     pointedAt.current?.scrollIntoView({ block: 'center' });
@@ -66,4 +67,4 @@ export function SourceView({ lines, line }: Props) {
       </div>
     </>
   );
-}
+});

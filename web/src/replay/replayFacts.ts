@@ -1,4 +1,4 @@
-import type { ReplaySummary } from '../api/replays';
+import { isLive, type ReplaySummary } from '../api/replays';
 import { durationLabel } from '../time/duration';
 import { hourRangeLabel, hoursReplayed, HOUR_ZONE } from '../time/hour';
 import { localDate, localTime } from '../time/instant';
@@ -28,11 +28,14 @@ export function replayFacts(replay: ReplaySummary, timeZone?: string): ReplayFac
   ];
 }
 
-function elapsed({ startedAt, finishedAt, requestedAt }: ReplaySummary): ReplayFact[] {
+function elapsed(replay: ReplaySummary): ReplayFact[] {
+  const { startedAt, finishedAt, requestedAt } = replay;
   if (finishedAt)
     return startedAt
       ? [{ before: 'Took', value: durationLabel(finishedAt.getTime() - startedAt.getTime()) }]
       : [];
+  // Stopped, and waiting for its report: nothing runs, and its end is not known yet.
+  if (!isLive(replay)) return [];
   return [
     startedAt
       ? { before: 'Running for', since: startedAt }

@@ -54,6 +54,12 @@ it('one hour on one lane is told in the singular', () => {
   );
 });
 
+it('a stopped replay whose report is still being built runs no clock', () => {
+  const stopped = aReplay('stopped', { finishedAt: undefined });
+
+  expect(replayFacts(stopped, 'UTC').at(-1)).toMatchObject({ before: 'Started' });
+});
+
 it('a replay stopped before it started took no time worth telling', () => {
   const stopped = aReplay('stopped', {
     startedAt: undefined,

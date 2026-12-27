@@ -14,8 +14,8 @@ final class NotATrait private[kit] (asked: Class[_]) extends Refused(s"${asked.g
 /** The trait has a field with a value, which a fake cannot hold. Make it a `def`. */
 final class TraitHasFields private[kit] (asked: Class[_]) extends Refused(s"${asked.getName} has a field with a value")
 
-/** A type is not known when the code runs: a type parameter, or a type argument the compiler erased, as it does with
-  * the `Int` of `Future[Int]`.
+/** A type is not known when the code runs: a method's type parameter, `Any`, or a type argument the compiler erased, as
+  * it does with the `Int` of `Future[Int]`.
   */
 final class ErasedType private[kit] (where: String) extends Refused(s"the type of $where is erased")
 
@@ -33,11 +33,15 @@ final class OverloadedMethod private[kit] (method: Method) extends Refused(s"${R
 /** A service or a method name does not have the shape the tool accepts for the name of a call. */
 final class NotACallName private[kit] (name: String) extends Refused(s"$name is not a call name")
 
+/** An operation is given for a method that is no recorded call of the trait: none has that name, or it has a body. */
+final class UnknownMethod private[kit] (asked: Class[_], method: String)
+    extends Refused(s"${asked.getName} has no recorded call $method")
+
 /** The codec does not support a type that a fake or an adapter needs. A codec of your own may throw it too. */
 final class NoCodec(valueType: Type) extends Refused(s"no codec for ${valueType.getTypeName}")
 
-/** A codec has two entries for one class. */
-final class DuplicateCodec private[kit] (valueClass: Class[_]) extends Refused(s"two codecs for ${valueClass.getName}")
+/** A codec has two entries for one type. */
+final class DuplicateCodec private[kit] (valueType: Type) extends Refused(s"two codecs for ${valueType.getTypeName}")
 
 private[kit] object Refused {
 

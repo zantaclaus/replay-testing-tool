@@ -1,6 +1,7 @@
 package replay.imagebuild
 
 import munit.FunSuite
+import replay.domain.Digest
 import replay.imagebuild.Fixtures.*
 
 import java.nio.file.attribute.FileTime
@@ -64,8 +65,8 @@ class LayerSpec extends FunSuite:
 
     val gzip = Files.readAllBytes(layer.blob.file)
     val tar = Using.resource(new GZIPInputStream(Files.newInputStream(layer.blob.file)))(_.readAllBytes())
-    assertEquals(layer.blob.digest, Blob.digestOf(gzip))
-    assertEquals(layer.diffId, Blob.digestOf(tar))
+    assertEquals(layer.blob.digest, Digest.of(gzip))
+    assertEquals(layer.diffId, Digest.of(tar))
     assertEquals(layer.blob.size, gzip.length.toLong)
 
   test("a layer of no files is still a tar a reader can open"):

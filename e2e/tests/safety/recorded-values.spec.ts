@@ -32,8 +32,11 @@ test('no container log holds a recorded value', async () => {
 });
 
 test('the database holds no recorded value', async () => {
-  const [replay] = await tool1.replays();
-  if (replay === undefined) throw new Error('the suite left no replay behind');
+  // One whose non-Match runs are sure to be stored, and no longer being written.
+  const replay = (await tool1.replays()).find(
+    ({ status, totals }) => status === 'done' && totals.mismatch > 0,
+  );
+  if (replay === undefined) throw new Error('the suite left no replay with a Mismatch behind');
   const dumped = await occurrences(
     ['exec', '--no-TTY', 'postgres', 'pg_dump', '--username=replay', 'replay'],
     [canary, 'COPY public.non_match_run', replay.id],
@@ -54,6 +57,7 @@ test('no answer of the API during the suite holds a recorded value', () => {
     /^GET \/replays\/[0-9a-f-]{36}\/timings 200$/m,
     /^GET \/replays\/[0-9a-f-]{36}\/source\/.+ 200$/m,
     /^POST \/replays\/[0-9a-f-]{36}\/stop 409$/m,
+    /^POST \/replays 400$/m,
     /^GET \/images 200$/m,
     /^GET \/pull-tests\/[0-9a-f-]{36} 200$/m,
     /^GET \/service\/readiness 200$/m,

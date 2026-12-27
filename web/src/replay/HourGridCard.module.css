@@ -60,7 +60,7 @@
 }
 
 .failed {
-  background: var(--tone-red-fill);
+  background: var(--tone-red-mark);
 }
 
 .stopped {

@@ -11,6 +11,9 @@ enum AdapterFault(val word: String):
   /** No adapter is registered, or none for the handler asked for. */
   case NoAdapter extends AdapterFault("no adapter")
 
+  /** Nothing on the class path of an image build states the version of the contract the handlers were built against. */
+  case NoContract extends AdapterFault("no replay-adapter-api jar on the class path")
+
   /** The registered class is not on the class path. */
   case AdapterClassNotFound extends AdapterFault("adapter class not found")
   case NotAnAdapter extends AdapterFault("not a ReplayAdapter")

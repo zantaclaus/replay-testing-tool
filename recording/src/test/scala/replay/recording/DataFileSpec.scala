@@ -6,8 +6,11 @@ class DataFileSpec extends FunSuite:
 
   private val folder = "task-runs-20261201-09/"
 
+  private def listed(name: String, size: Long): DataFile.Listed =
+    DataFile.Listed(folder + name, size, eTag = s"tag of $name")
+
   private def names(objects: (String, Long)*): List[String] =
-    DataFile.inNameOrder(folder, objects.map((name, size) => (folder + name, size))).map(_.key.stripPrefix(folder))
+    DataFile.inNameOrder(folder, objects.map(listed)).map(_.key.stripPrefix(folder))
 
   test("a name starting with an underscore is not data"):
     assertEquals(names("_SUCCESS" -> 0L, "part-0.parquet" -> 10L), List("part-0.parquet"))
@@ -25,10 +28,15 @@ class DataFileSpec extends FunSuite:
     assertEquals(names("part-2" -> 1L, "part-0" -> 1L, "part-1" -> 1L), List("part-0", "part-1", "part-2"))
 
   test("a data file's index is its place in name order, counted without the names that are not data"):
-    val files =
-      DataFile.inNameOrder(folder, List(folder + "part-b" -> 20L, folder + "_SUCCESS" -> 0L, folder + "part-a" -> 10L))
+    val files = DataFile.inNameOrder(folder, List(listed("part-b", 20), listed("_SUCCESS", 0), listed("part-a", 10)))
 
-    assertEquals(files, List(DataFile(0, folder + "part-a", 10L), DataFile(1, folder + "part-b", 20L)))
+    assertEquals(
+      files,
+      List(
+        DataFile(0, folder + "part-a", 10, eTag = "tag of part-a"),
+        DataFile(1, folder + "part-b", 20, eTag = "tag of part-b")
+      )
+    )
 
   test("a folder with only names that are not data has no data files"):
     assertEquals(names("_SUCCESS" -> 0L, ".hidden" -> 3L), Nil)

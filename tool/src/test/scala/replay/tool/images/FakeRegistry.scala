@@ -3,6 +3,7 @@ package replay.tool.images
 import cats.effect.IO
 import org.http4s.client.Client
 import org.http4s.{HttpApp, Response, Status}
+import replay.domain.Digest
 import replay.tool.settings.RegistrySettings
 
 import java.net.URI
@@ -35,9 +36,9 @@ object FakeRegistry:
       tag: String,
       layers: Option[List[Array[Byte]]] = None
   ): Map[String, IO[Response[IO]]] =
-    val manifests = List(tag, image.digest.written).map(name => s"/manifests/$name" -> ok(image.registryManifest()))
+    val manifests = List(tag, image.digest.text).map(name => s"/manifests/$name" -> ok(image.registryManifest()))
     val blobs = image.layers
       .zip(layers.getOrElse(image.layers))
       .map: (own, sent) =>
-        s"/blobs/${Digest.of(own).written}" -> ok(sent)
+        s"/blobs/${Digest.of(own).text}" -> ok(sent)
     (manifests ++ blobs).toMap

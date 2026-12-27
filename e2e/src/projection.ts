@@ -1,4 +1,4 @@
-import type { Report } from './api/types';
+import type { Report } from '../../web/src/api/report';
 
 /**
  * What a report says about the runs: everything in it but how long the hours took and when. Two replays of the same

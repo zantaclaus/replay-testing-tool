@@ -23,9 +23,9 @@ const IDLE_POLL_MILLIS = 30_000;
  */
 export const pollOf = {
   replays: (list?: { replays: ReplaySummary[] }) =>
-    list?.replays.some((replay) => !hasEnded(replay.status)) ? LIVE_POLL_MILLIS : IDLE_POLL_MILLIS,
+    list?.replays.some((replay) => !hasEnded(replay)) ? LIVE_POLL_MILLIS : IDLE_POLL_MILLIS,
   replay: (detail?: ReplayDetail) =>
-    detail && !hasEnded(detail.replay.status) ? LIVE_POLL_MILLIS : false,
+    detail && !hasEnded(detail.replay) ? LIVE_POLL_MILLIS : false,
   speedTests: (list?: { speedTests: SpeedTest[] }) =>
     list?.speedTests.some((test) => test.status === 'running')
       ? LIVE_POLL_MILLIS

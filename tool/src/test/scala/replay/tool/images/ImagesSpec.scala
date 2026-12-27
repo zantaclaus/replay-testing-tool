@@ -1,9 +1,10 @@
 package replay.tool.images
 
 import cats.syntax.all.*
+import replay.domain.Digest
 import replay.tool.images.Fixtures.*
 import replay.tool.images.ImageFailure.{AmbiguousCommit, UnknownImage}
-import replay.tool.images.ImageReference.{CommitPrefix, Pinned, PullRequest}
+import replay.tool.images.ImageReference.{CommitPrefix, Pinned, Tag}
 
 import java.time.Instant
 
@@ -21,16 +22,23 @@ class ImagesSpec extends RegistrySuite:
   test("a commit prefix names the one image built from a commit that starts with it"):
     for
       repository <- repository
-      _ <- repository.push(first, first.manifest.commit) >> repository.push(second, second.manifest.commit)
+      _ <- repository.push(first, first.manifest.commit.text) >> repository.push(second, second.manifest.commit.text)
       images <- Images(repository.read())
       _ <- images.image(CommitPrefix("ab12cd34")).assertEquals(Right(described(first, tag = None)))
-      _ <- images.image(CommitPrefix(second.manifest.commit)).assertEquals(Right(described(second, tag = None)))
+      _ <- images.image(CommitPrefix(second.manifest.commit.text)).assertEquals(Right(described(second, tag = None)))
+    yield ()
+
+  test("a whole commit names its image without a look at the tag list"):
+    val commitOfFirst = first.manifest.commit.text
+    for
+      images <- Images(FakeRegistry.answering(FakeRegistry.serving(first, commitOfFirst)))
+      _ <- images.image(CommitPrefix(commitOfFirst)).assertEquals(Right(described(first, tag = None)))
     yield ()
 
   test("a commit prefix that starts the commits of several images is an ambiguous commit"):
     for
       repository <- repository
-      _ <- repository.push(first, first.manifest.commit) >> repository.push(second, second.manifest.commit)
+      _ <- repository.push(first, first.manifest.commit.text) >> repository.push(second, second.manifest.commit.text)
       images <- Images(repository.read())
       _ <- images.image(CommitPrefix("ab12cd3")).assertEquals(Left(AmbiguousCommit))
     yield ()
@@ -38,7 +46,7 @@ class ImagesSpec extends RegistrySuite:
   test("a commit prefix that starts no image's commit is an unknown image, and a PR tag is not a commit"):
     for
       repository <- repository
-      _ <- repository.push(first, first.manifest.commit, "PR-7")
+      _ <- repository.push(first, first.manifest.commit.text, "PR-7")
       images <- Images(repository.read())
       _ <- images.image(CommitPrefix("ffffffff")).assertEquals(Left(UnknownImage))
     yield ()
@@ -48,7 +56,7 @@ class ImagesSpec extends RegistrySuite:
       repository <- repository
       _ <- repository.push(first, "PR-7")
       images <- Images(repository.read())
-      found <- images.image(PullRequest(7))
+      found <- images.image(Tag(pullRequest(7)))
     yield
       assertEquals(found, Right(described(first, tag = Some("PR-7"))))
       assertEquals(found.map(_.pin), Right(ImagePin(commit("ab12cd34e"), first.digest)))
@@ -58,7 +66,7 @@ class ImagesSpec extends RegistrySuite:
       repository <- repository
       _ <- repository.push(first, "PR-7")
       images <- Images(repository.read())
-      _ <- images.image(PullRequest(8)).assertEquals(Left(UnknownImage))
+      _ <- images.image(Tag(pullRequest(8))).assertEquals(Left(UnknownImage))
     yield ()
 
   test("a pin names its image whatever the tags say"):
@@ -85,7 +93,7 @@ class ImagesSpec extends RegistrySuite:
     for
       repository <- repository
       _ <- List(nine -> "PR-9", ten -> "PR-10", eleven -> "PR-11").traverse_ : (image, tag) =>
-        repository.push(image, tag, image.manifest.commit)
+        repository.push(image, tag, image.manifest.commit.text)
       images <- Images(repository.read())
       listed <- images.list
     yield
@@ -117,15 +125,15 @@ class ImagesSpec extends RegistrySuite:
       downloads <- repository.downloads
     yield
       assertEquals(listed.map(_.images.map(_.handlers)), Right(List.fill(2)(List("allocate-order", "release-order"))))
-      assertEquals(downloads.toSet, Set(first, second).map(image => Digest.of(image.manifestLayer).written))
+      assertEquals(downloads.toSet, Set(first, second).map(image => Digest.of(image.manifestLayer).text))
 
   test("a first layer is downloaded once, however often its image is looked at"):
     for
       repository <- repository
-      _ <- repository.push(first, "PR-7", first.manifest.commit)
+      _ <- repository.push(first, "PR-7", first.manifest.commit.text)
       images <- Images(repository.read())
       _ <- images.list >> images.latest >> images.image(CommitPrefix("ab12cd34")) >> images.image(Pinned(first.pin))
-      _ <- repository.downloads.assertEquals(List(Digest.of(first.manifestLayer).written))
+      _ <- repository.downloads.assertEquals(List(Digest.of(first.manifestLayer).text))
     yield ()
 
   test("the tags of a repository are read to the last page"):
@@ -141,5 +149,5 @@ class ImagesSpec extends RegistrySuite:
       repository <- repository
       _ <- repository.push(first, "PR-7")
       images <- Images(repository.read())
-      found <- images.image(PullRequest(7))
+      found <- images.image(Tag(pullRequest(7)))
     yield assertEquals(found.map(_.builtAt), Right(Instant.parse("2026-12-09T08:45:10Z")))

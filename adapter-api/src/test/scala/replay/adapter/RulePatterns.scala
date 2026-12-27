@@ -11,7 +11,6 @@ object RulePatterns:
     "state:/**",
     "state:/lines/**/warehouse-id",
     "state:/_meta/x1",
-    "state:/batches/ABC-123/total",
     "call:quota.reserve",
     "call:*.*",
     "call:quota.*",
@@ -31,6 +30,8 @@ object RulePatterns:
     "state:/lines/to*",
     "state:/total amount",
     "state:/" + "a" * 65,
+    "state:/batches/ABC-123/total",
+    "state:/deadbeef",
     "output:/summary",
     "call:quota",
     "call:quota.reserve.again",
@@ -38,5 +39,6 @@ object RulePatterns:
     "call:quota.reserve:request/",
     "call:quota.reserve:response/code",
     "call:**.reserve",
-    "call:1quota.reserve"
+    "call:1quota.reserve",
+    "call:payment.charge-3ds"
   )

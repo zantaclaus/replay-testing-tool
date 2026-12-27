@@ -20,6 +20,11 @@ class RecordedRunSpec extends FunSuite:
   test("a run's bytes are the lengths of its strings and binaries, and 8 for the timestamp"):
     assertEquals(run.bytes, 5L + 14L + 9L + 8L + 2L + 2L + 7L)
 
+  test("a run prints as its size, without anything that was recorded"):
+    val canary = run.copy(runId = "CANARY-1", taskType = "CANARY-2", state = "CANARY-3", input = json("CANARY-4"))
+
+    assertEquals(canary.toString, "RecordedRun(49 bytes)")
+
   test("a null column adds no bytes"):
     assertEquals(run.copy(calls = None, output = None).bytes, 5L + 14L + 9L + 8L + 2L)
 

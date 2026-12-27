@@ -3,17 +3,18 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { errorMessage } from '../api/errorMessage';
 import { replaysQuery } from '../api/queries';
-import { hasEnded, stopReplay, type ReplaySummary } from '../api/replays';
+import { isLive, stopReplay, type ReplaySummary } from '../api/replays';
 import { paths } from '../app/paths';
-import { Button, ButtonLink } from '../design/Button';
+import { ButtonLink } from '../design/Button';
 import { Card } from '../design/Card';
-import { PlusIcon, SearchIcon } from '../design/icons';
+import { PlusIcon } from '../design/icons';
 import { Notice } from '../design/Notice';
 import { Page } from '../design/Page';
 import { PageHeader } from '../design/PageHeader';
 import { Pagination } from '../design/Pagination';
 import { PickField } from '../design/PickField';
-import { TextField } from '../design/TextField';
+import { RetryNotice } from '../design/RetryNotice';
+import { SearchField } from '../design/SearchField';
 import { useNow } from '../time/useNow';
 import { counted, short } from '../words';
 import { countByStatus, filterReplays, handlersOf, pageOf } from './filters';
@@ -73,28 +74,23 @@ export function ReplaysPage() {
               change({ handler });
             }}
           />
-          <TextField
+          <SearchField
             ref={search}
             id="replay-search"
-            type="search"
             label="Search replays"
             placeholder="Search id, handler or commit..."
             className={styles.search}
-            leading={<SearchIcon size={18} />}
             value={filters.q}
-            onChange={(event) => {
-              change({ q: event.target.value });
+            onSearch={(q) => {
+              change({ q });
             }}
           />
         </div>
         {error && (
           <div className={styles.notice}>
-            <Notice tone="bad">{errorMessage(error)}</Notice>
-            {!replays && (
-              <Button variant="outline" size="small" onClick={() => void refetch()}>
-                Try again
-              </Button>
-            )}
+            <RetryNotice onRetry={replays ? undefined : () => void refetch()}>
+              {errorMessage(error)}
+            </RetryNotice>
           </div>
         )}
         {stop.error && (
@@ -133,7 +129,9 @@ export function ReplaysPage() {
         />
       )}
       <footer className={styles.footer}>
-        <span>Filters and search look at the latest 100 replays.</span>
+        <span>
+          {data?.more && 'Older replays are left out: filters and search look at the latest 100.'}
+        </span>
         <VerdictLegend />
       </footer>
     </Page>
@@ -142,7 +140,7 @@ export function ReplaysPage() {
 
 function leadOf(replays: ReplaySummary[]): string {
   const latest = `The ${counted(replays.length, 'latest replay')}, newest first.`;
-  const notFinished = replays.filter((replay) => !hasEnded(replay.status)).length;
+  const notFinished = replays.filter(isLive).length;
   return notFinished === 0
     ? latest
     : `${latest} The list updates every 3 s while ${notFinished} ${notFinished === 1 ? 'is' : 'are'} not finished.`;

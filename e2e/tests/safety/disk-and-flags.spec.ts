@@ -1,10 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { busyHours } from '../../src/data';
-import { tags } from '../../src/planted';
-import { instancesInFlight } from '../../src/replays';
+import { mainClassOf, runningJvms, type Jvm } from '../../src/jvms';
+import { instancesThatSaved, stopped, threeDayReplay, whileRunning } from '../../src/replays';
 import { inService, toolServices } from '../../src/stack/compose';
 import { tool1 } from '../../src/tools';
-import { until } from '../../src/until';
 
 const safetyFlags = [
   '-XX:-HeapDumpOnOutOfMemoryError',
@@ -15,48 +13,26 @@ const safetyFlags = [
   '-XX:-UsePerfData',
 ];
 
-interface Jvm {
-  commandLine: string[];
-  /** The largest core file the process may write, as the limit it can raise itself and the one it cannot: `0 0`. */
-  coreLimits: string;
-}
-
-/** The JVMs alive in a tool's container. */
-async function jvmsOf(service: string): Promise<Jvm[]> {
-  const processes = await inService(service, [
-    'sh',
-    '-c',
-    `for process in /proc/[0-9]*; do
-       echo "$(grep 'Max core file size' $process/limits | tr -s ' ' | cut -d ' ' -f 5,6) $(tr '\\0' ' ' < $process/cmdline)"
-     done 2>/dev/null`,
-  ]);
-  return processes
-    .split('\n')
-    .map((line) => line.trim().split(' '))
-    .filter(([, , program]) => program?.endsWith('java'))
-    .map(([soft, hard, ...commandLine]) => ({ commandLine, coreLimits: `${soft} ${hard}` }));
+/** Every JVM of the stack while both instances replay hours. */
+async function jvmsWhileReplaying(): Promise<Jvm[]> {
+  const id = await tool1.startReplay(threeDayReplay);
+  try {
+    await whileRunning(
+      'an hour saved by each instance',
+      tool1,
+      id,
+      (timings) => instancesThatSaved(timings).size === 2,
+    );
+    return await runningJvms();
+  } finally {
+    await stopped(tool1, id);
+  }
 }
 
 test('the tool and the replay JVMs run with every data-safety flag, may write no core file, and nothing turns heap dumps on', async () => {
-  const id = await tool1.startReplay({
-    image: tags.v1,
-    handler: 'allocate-order',
-    from: busyHours.from,
-    to: busyHours.to,
-  });
-  await until(
-    'hours in flight on both instances',
-    30_000,
-    () => tool1.timings(id),
-    (timings) => instancesInFlight(timings).size === 2,
-  );
+  const jvms = await jvmsWhileReplaying();
 
-  const jvms = (await Promise.all(toolServices.map(jvmsOf))).flat();
-
-  const mainClasses = jvms.map((jvm) =>
-    jvm.commandLine.find((argument) => argument.endsWith('.Main')),
-  );
-  expect(mainClasses.sort()).toEqual([
+  expect(jvms.map(mainClassOf).sort()).toEqual([
     'replay.engine.Main',
     'replay.engine.Main',
     'replay.tool.Main',

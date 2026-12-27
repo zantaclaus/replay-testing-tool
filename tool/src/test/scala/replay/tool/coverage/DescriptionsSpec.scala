@@ -2,10 +2,12 @@ package replay.tool.coverage
 
 import cats.effect.{IO, Resource}
 import cats.syntax.all.*
+import io.circe.syntax.*
+import replay.protocol.{AdapterFault, DescribeFailure, Described}
 import replay.tool.Eventually.eventuallySeen
-import replay.tool.TestSettings
+import replay.tool.{CapturedLogs, TestSettings}
 import replay.tool.database.PostgresSuite
-import replay.tool.report.ReportWarning
+import replay.tool.vocabulary.ReportWarning
 
 import java.io.IOException
 import java.nio.file.Path
@@ -108,6 +110,23 @@ class DescriptionsSpec extends PostgresSuite:
           assertEquals(List(first, second), List.fill(2)(Left(ReportWarning.DescribeFailed)))
           assertEquals(runs.size, 2)
 
+  test("of an adapter with a fault, the log says the fault, the adapter's class and the class it threw"):
+    val threw = DescribeFailure(AdapterFault.AdapterThrew, Some("com.example.Replay"), Some("java.lang.LinkageError"))
+    val answer = Described(adapterApi = 1, handlers = Nil, failures = List(threw)).asJson.noSpaces
+
+    FakeEngine
+      .imageDescribedAs(answer)
+      .use: folder =>
+        for
+          pin <- CoverageFixtures.newPin
+          captured <- CapturedLogs.during(descriptions(folder).of(pin, "price-order"))
+        yield
+          assertEquals(captured.result, Left(ReportWarning.DescribeFailed))
+          assert(
+            captured.logs.contains("describe failed: adapter threw: com.example.Replay (java.lang.LinkageError)"),
+            captured.logs
+          )
+
   test("a describe JVM that describes another handler than the one asked for is 'describe failed'"):
     FakeEngine
       .imageDescribedAs(description)
@@ -120,6 +139,17 @@ class DescriptionsSpec extends PostgresSuite:
   test("a describe JVM that writes something else than a description is 'describe failed'"):
     FakeEngine
       .imageDescribedAs("""{"handler": 7}""")
+      .use: folder =>
+        for
+          pin <- CoverageFixtures.newPin
+          described <- descriptions(folder).of(pin, "price-order")
+        yield assertEquals(described, Left(ReportWarning.DescribeFailed))
+
+  test("a description larger than any adapter has use for is 'describe failed', though it would read as one"):
+    val padded = FakeEngine.answerOf(description) + " " * DescribeJvm.MaxOutputBytes
+
+    FakeEngine
+      .imageDescribedAs(padded)
       .use: folder =>
         for
           pin <- CoverageFixtures.newPin

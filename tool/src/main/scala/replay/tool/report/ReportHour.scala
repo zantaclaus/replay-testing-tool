@@ -3,7 +3,7 @@ package replay.tool.report
 import io.circe.Codec
 import replay.domain.Hour
 import replay.tool.queue.{HourFailureCause, HourStatus}
-import replay.tool.replays.Totals
+import replay.tool.vocabulary.Totals
 
 import java.time.Instant
 

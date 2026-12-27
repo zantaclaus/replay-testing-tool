@@ -4,9 +4,12 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
+import replay.tool.database.Lease
 import replay.tool.database.StoredWords.given
+import replay.tool.vocabulary.ReplayStatus
 
 import java.util.UUID
+import scala.concurrent.duration.FiniteDuration
 
 private[queue] object Claim:
 
@@ -30,7 +33,7 @@ private[queue] object Claim:
     * @param mayBeSolo
     *   false for an instance that holds other hours: a solo hour would not be alone in its replay JVM
     */
-  def nextHour(replay: UUID, instance: UUID, mayBeSolo: Boolean): Query0[ClaimedHour] =
+  def nextHour(replay: UUID, instance: UUID, lease: FiniteDuration, mayBeSolo: Boolean): Query0[ClaimedHour] =
     val alone = if mayBeSolo then Fragment.empty else fr"AND NOT solo"
     (fr"""WITH picked AS (
             SELECT replay_id, hour
@@ -41,7 +44,9 @@ private[queue] object Claim:
             FOR UPDATE SKIP LOCKED
           ), claimed AS (
             UPDATE replay_hour
-            SET status = ${HourStatus.Running}, holder = $instance, heartbeat_at = now(), claimed_at = now(),
+            SET status = ${HourStatus.Running}, holder = $instance, lease_until = ${Lease.until(
+        lease
+      )}, claimed_at = now(),
                 attempt = attempt + 1, runs_done = 0, runs_total = NULL
             WHERE (replay_id, hour) IN (SELECT replay_id, hour FROM picked) AND status = ${HourStatus.Queued}
             RETURNING replay_id, hour, attempt, solo
@@ -56,9 +61,9 @@ private[queue] object Claim:
           )
           SELECT replay_id, hour, attempt, solo FROM claimed""").query[ClaimedHour]
 
-  /** The replay's status is spelled out in this package: its words belong to `replays`, which is built on the queue. */
   def startReplay(replay: UUID): Update0 =
-    sql"UPDATE replay SET status = 'running', started_at = now() WHERE id = $replay AND status = 'queued'".update
+    sql"""UPDATE replay SET status = ${ReplayStatus.Running}, started_at = now()
+          WHERE id = $replay AND status = ${ReplayStatus.Queued}""".update
 
   /** Whoever changes the hours of a replay as a whole locks the replay's row first: a claim, a Stop, and a failure of
     * the whole replay. Taking their locks in one order they cannot deadlock, and an hour is never claimed halfway
@@ -67,7 +72,12 @@ private[queue] object Claim:
   def lockReplay(replay: UUID): ConnectionIO[Unit] =
     sql"SELECT 1 FROM replay WHERE id = $replay FOR UPDATE".query[Int].option.void
 
-  def from(replay: UUID, instance: UUID, mayBeSolo: Boolean): ConnectionIO[Option[ClaimedHour]] =
-    lockReplay(replay) *> nextHour(replay, instance, mayBeSolo).option.flatTap(
+  def from(
+      replay: UUID,
+      instance: UUID,
+      lease: FiniteDuration,
+      mayBeSolo: Boolean
+  ): ConnectionIO[Option[ClaimedHour]] =
+    lockReplay(replay) *> nextHour(replay, instance, lease, mayBeSolo).option.flatTap(
       _.traverse_(_ => startReplay(replay).run)
     )

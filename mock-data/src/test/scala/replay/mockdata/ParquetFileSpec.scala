@@ -19,7 +19,7 @@ class ParquetFileSpec extends FunSuite:
 
   private def reader(bytes: Array[Byte]): RunReader =
     RunReader
-      .inMemory(new DataFile(index = 0, key = "part-00000.parquet", size = bytes.length.toLong), bytes)
+      .inMemory(new DataFile(index = 0, key = "part-00000.parquet", size = bytes.length.toLong, eTag = "any"), bytes)
       .toOption
       .get
 

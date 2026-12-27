@@ -2,11 +2,10 @@ import { Link, useSearchParams } from 'react-router';
 import { Card } from '../../design/Card';
 import { Checkbox } from '../../design/Checkbox';
 import { classNames } from '../../design/classNames';
-import { SearchIcon } from '../../design/icons';
 import { StaggerItem, StaggerList } from '../../design/motion';
 import { ProgressBar } from '../../design/ProgressBar';
+import { SearchField } from '../../design/SearchField';
 import { Segmented } from '../../design/Segmented';
-import { TextField } from '../../design/TextField';
 import text from '../../design/text.module.css';
 import { withUrlState } from '../../url/useUrlState';
 import { shareLabel } from '../../words';
@@ -66,15 +65,13 @@ export function FileList(props: Props) {
             },
           ]}
         />
-        <TextField
+        <SearchField
           id="file-search"
-          type="search"
           label="Search files"
           placeholder="Search files..."
-          leading={<SearchIcon size={18} />}
           value={props.q}
-          onChange={(event) => {
-            props.onFilter({ q: event.target.value });
+          onSearch={(q) => {
+            props.onFilter({ q });
           }}
         />
         {view === 'files' && (

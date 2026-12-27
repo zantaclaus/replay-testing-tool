@@ -13,9 +13,15 @@ private[recording] final class ObjectRanges(client: S3Client, bucket: String, fi
 
   def read(offset: Long, target: ByteBuffer): Unit =
     val last = offset + target.remaining - 1
-    val request = GetObjectRequest.builder().bucket(bucket).key(file.key).range(s"bytes=$offset-$last").build()
+    val request = GetObjectRequest
+      .builder()
+      .bucket(bucket)
+      .key(file.key)
+      .ifMatch(file.eTag)
+      .range(s"bytes=$offset-$last")
+      .build()
     val answer = client.getObjectAsBytes(request).asByteBuffer()
-    // S3 answers a range that runs past the end with the bytes it has: the object is no longer the one that was
-    // listed. Thrown as the S3 client's own failure, so the hour is tried again from a new listing.
+    // A range that runs past the end is answered with the bytes there are, by a store that does not heed If-Match.
+    // Thrown as the S3 client's own failure, so the hour is tried again from a new listing.
     if answer.remaining < target.remaining then throw SdkClientException.create("object shorter than listed")
     val _ = target.put(answer)

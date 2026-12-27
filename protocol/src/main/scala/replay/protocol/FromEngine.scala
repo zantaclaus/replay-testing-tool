@@ -13,8 +13,12 @@ enum FromEngine:
   /** The first frame: the versions the engine speaks. */
   case Ready(protocol: Int, adapterApi: Int)
 
-  /** Sent in place of `Ready`: no hour of this replay can be replayed. */
-  case StartFailed(failure: StartFailure)
+  /** Sent in place of `Ready`: no hour of this replay can be replayed.
+    *
+    * @param fault
+    *   what is wrong with the image or its adapter, when that is why
+    */
+  case StartFailed(failure: StartFailure, fault: Option[DescribeFailure])
 
   /** How far an attempt is. Sent when the hour's runs are counted, then every few thousand runs replayed, and about
     * once a second whatever happens: it is also the sign that the attempt is alive.
@@ -45,10 +49,25 @@ enum FromEngine:
       timings: HourTimings
   )
 
-  case HourFailed(attempt: AttemptId, failure: HourFailure)
+  /** The hour could not be replayed.
+    *
+    * @param exception
+    *   the class of what was thrown and nothing else of it, when an exception is why
+    */
+  case HourFailed(attempt: AttemptId, failure: HourFailure, exception: Option[String])
 
   /** The answer to `CancelHour`: nothing more follows for this attempt. */
   case HourCancelled(attempt: AttemptId)
+
+  /** The last frame of an engine that ends because an exception ended one of its threads. It may come in place of
+    * `Ready`.
+    *
+    * @param thread
+    *   the engine's own name for the thread
+    * @param exception
+    *   the class of what was thrown and nothing else of it
+    */
+  case EngineFailed(thread: String, exception: String)
 
 object FromEngine:
   private given Configuration = Frames.configuration

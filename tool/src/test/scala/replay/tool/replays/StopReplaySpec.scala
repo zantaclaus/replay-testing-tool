@@ -9,6 +9,7 @@ import replay.tool.TestSettings
 import replay.tool.database.PostgresSuite
 import replay.tool.queue.{AttemptCause, HourQueue, HourStatus}
 import replay.tool.replays.Fixtures.*
+import replay.tool.vocabulary.ReplayStatus
 
 import java.time.Instant
 import java.util.UUID
@@ -135,17 +136,13 @@ class StopReplaySpec extends PostgresSuite:
 
   test("a stop and a claim of the same replay take the replay first, so neither waits for the other for ever"):
     val queue = HourQueue(transactor, UUID.randomUUID, TestSettings.queue)
-    val untilAnotherStatementWaits =
-      sql"""DO 'BEGIN
-                  WHILE NOT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted) LOOP PERFORM pg_sleep(0.01); END LOOP;
-                END'""".update.run
     // The stop holds the replay, as it does from its first statement, until the claim waits; then it stops the hours.
     def stopHeldOpen(id: UUID, replayHeld: IO[Unit]): IO[Either[StopRefusal, Unit]] =
       WeakAsync
         .liftIO[ConnectionIO]
         .use: lift =>
           val stop = sql"SELECT 1 FROM replay WHERE id = $id FOR UPDATE".query[Int].unique *>
-            lift.liftIO(replayHeld) *> untilAnotherStatementWaits *> ReplayChanges.stop(id)
+            lift.liftIO(replayHeld) *> untilAStatementWaitsForALock *> ReplayChanges.stop(id)
           stop.transact(transactor)
     // The oldest replay with a queued hour is the one an instance that holds nothing claims from.
     val oldest = ReplayRow(requestedAt = Some(Instant.EPOCH))

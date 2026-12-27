@@ -1,5 +1,7 @@
 package replay.tool.images
 
+import replay.domain.Digest
+
 import java.net.URI
 import java.net.http.HttpRequest.BodyPublishers
 import java.net.http.HttpResponse.BodyHandlers
@@ -25,7 +27,7 @@ final class RegistryPusher(registry: URI, repository: String):
     val started = sent(HttpRequest.newBuilder(URI.create(s"$root/blobs/uploads/")).POST(BodyPublishers.noBody()), 202)
     val upload = registry.resolve(started.headers.firstValue("Location").get)
     val separator = if Option(upload.getQuery).isDefined then "&" else "?"
-    val finish = URI.create(s"$upload${separator}digest=${Digest.of(blob).written}")
+    val finish = URI.create(s"$upload${separator}digest=${Digest.of(blob).text}")
     val _ = sent(HttpRequest.newBuilder(finish).PUT(BodyPublishers.ofByteArray(blob)), expected = 201)
 
   private def sent(request: HttpRequest.Builder, expected: Int): HttpResponse[String] =

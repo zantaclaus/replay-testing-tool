@@ -4,6 +4,7 @@ import type { Image } from '../api/images';
 import { imagesQuery } from '../api/queries';
 import { Notice } from '../design/Notice';
 import { PickField, type PickOption } from '../design/PickField';
+import { RetryNotice } from '../design/RetryNotice';
 import text from '../design/text.module.css';
 import { localDate, localTime } from '../time/instant';
 import { counted, short } from '../words';
@@ -94,7 +95,8 @@ function LookupLine({ lookup }: { lookup: ImageLookup }) {
         {counted(lookup.image.handlers.length, 'handler')}.
       </Notice>
     );
-  if (lookup.error) return <Notice tone="bad">{errorMessage(lookup.error)}</Notice>;
+  if (lookup.error)
+    return <RetryNotice onRetry={lookup.retry}>{errorMessage(lookup.error)}</RetryNotice>;
   if (lookup.isLooking) return <Notice tone="neutral">Looking for the image…</Notice>;
   return null;
 }

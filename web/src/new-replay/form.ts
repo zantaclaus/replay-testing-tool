@@ -11,6 +11,7 @@ import {
 } from '../time/hour';
 import { isImageReference, pinReference } from './imageReference';
 import type { Prefill } from './prefill';
+import type { ImageLookup } from './useImageLookup';
 
 export const MAX_HOURS = 744;
 
@@ -69,12 +70,16 @@ export type FormCheck = {
   request?: StartReplay;
 };
 
-/** Checks the form against the image its reference was found to name, if it was found. */
-export function checkForm(form: ReplayForm, image: Image | undefined): FormCheck {
+/** Checks the form against what the tool found under its image reference. */
+export function checkForm(
+  form: ReplayForm,
+  lookup: Pick<ImageLookup, 'image' | 'error'>,
+): FormCheck {
+  const { image } = lookup;
   const range = rangeOf(form);
   const handler = handlerOf(form, image);
   const problems = {
-    image: imageProblem(form.image.trim(), image),
+    image: imageProblem(form.image.trim(), lookup),
     handler: handler ? undefined : 'Pick a handler.',
     hours: hoursProblem(range),
   };
@@ -97,11 +102,15 @@ export function checkForm(form: ReplayForm, image: Image | undefined): FormCheck
 export const firstProblem = ({ problems }: Pick<FormCheck, 'problems'>) =>
   STEPS.map((step) => problems[step]).find(Boolean);
 
-function imageProblem(reference: string, image: Image | undefined): string | undefined {
+function imageProblem(
+  reference: string,
+  { image, error }: Pick<ImageLookup, 'image' | 'error'>,
+): string | undefined {
   if (reference === '') return 'Type a commit or pick an image.';
   if (!isImageReference(reference))
     return 'An image is a commit of 8 to 40 hex characters, a PR-<n> tag or a pin.';
-  return image ? undefined : 'Waiting for the image.';
+  if (image) return undefined;
+  return error ? 'The image could not be found.' : 'Waiting for the image.';
 }
 
 function hoursProblem(range: HourRange | undefined): string | undefined {

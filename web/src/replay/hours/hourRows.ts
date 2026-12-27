@@ -86,7 +86,7 @@ const FILTERS = {
 
 export type HourFilter = keyof typeof FILTERS;
 
-export const isHourFilter = (text: string): text is HourFilter => text in FILTERS;
+export const isHourFilter = (text: string): text is HourFilter => Object.hasOwn(FILTERS, text);
 
 export const filterHours = (hours: ReportHour[], show: HourFilter) =>
   hours.filter(FILTERS[show].keeps);

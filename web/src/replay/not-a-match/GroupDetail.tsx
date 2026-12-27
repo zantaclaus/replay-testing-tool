@@ -6,7 +6,7 @@ import { Table } from '../../design/Table';
 import text from '../../design/text.module.css';
 import { verdictLabel, verdictTone } from '../../replays/verdicts';
 import { HOUR_ZONE, hourLabel } from '../../time/hour';
-import { counted, shareLabel } from '../../words';
+import { counted, formatCount, shareLabel } from '../../words';
 import { groupSpan } from './groups';
 import styles from './NotAMatchTab.module.css';
 
@@ -36,7 +36,7 @@ export function GroupDetail({ group }: { group: Group }) {
       <dl className={styles.facts}>
         <div className={styles.fact}>
           <dt>Runs</dt>
-          <dd>{group.runs.toLocaleString('en-US')}</dd>
+          <dd>{formatCount(group.runs)}</dd>
         </div>
         <div className={styles.fact}>
           <dt>Share of all runs</dt>
@@ -95,7 +95,7 @@ export function GroupDetail({ group }: { group: Group }) {
           <h3 id="example-runs" className={styles.partTitle}>
             Example runs{' '}
             <span>
-              {examples.length.toLocaleString('en-US')} of {group.runs.toLocaleString('en-US')}
+              {formatCount(examples.length)} of {formatCount(group.runs)}
             </span>
           </h3>
           <CopyButton
@@ -113,8 +113,7 @@ export function GroupDetail({ group }: { group: Group }) {
           ))}
           {examples.length > RUN_IDS_SHOWN && (
             <li className={styles.moreRunIds}>
-              and {(examples.length - RUN_IDS_SHOWN).toLocaleString('en-US')} more, all copied with
-              Copy
+              and {formatCount(examples.length - RUN_IDS_SHOWN)} more, all copied with Copy
             </li>
           )}
         </ul>

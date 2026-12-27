@@ -6,6 +6,7 @@ it('a queued replay tells its position in the queue', () => {
     label: 'Queued',
     detail: 'Position 3',
     live: true,
+    canStop: true,
   });
   expect(replayStateInShort(aReplay('queued', { queuePosition: 3 })).label).toBe('Queued, 3rd');
 });
@@ -26,15 +27,17 @@ it('a running replay shows the share of its hours that have ended', () => {
     detail: '5/24 hours',
     progress: 5 / 24,
     live: true,
+    canStop: true,
   });
   expect(replayStateInShort(running).label).toBe('5/24 h');
 });
 
-it('a finalizing replay is building its report', () => {
+it('a finalizing replay is building its report and can no longer be stopped', () => {
   expect(replayState(aReplay('finalizing'))).toMatchObject({
     label: 'Finalizing',
     detail: 'Building the report',
     live: true,
+    canStop: false,
   });
 });
 
@@ -46,6 +49,7 @@ it('a done replay says nothing more when every hour finished', () => {
     tone: 'grey',
     detail: undefined,
     live: false,
+    canStop: false,
   });
 });
 

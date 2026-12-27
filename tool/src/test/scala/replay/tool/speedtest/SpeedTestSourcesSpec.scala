@@ -3,20 +3,23 @@ package replay.tool.speedtest
 import cats.effect.IO
 import cats.syntax.all.*
 import munit.CatsEffectSuite
+import replay.domain.Fixtures.hour
 import replay.domain.Hour
+import replay.domain.Secret
 import replay.recording.Fixtures.{exportFile, runs}
-import replay.recording.{Export, ExportSchema, RecordedRun}
+import replay.recording.{BucketTimeouts, Export, ExportSchema, RecordedRun}
+import replay.testing.ClosedPort
+import replay.tool.CapturedLogs
 import replay.tool.health.{Bucket, Minio}
-import replay.tool.settings.{BucketSettings, ByteSize, Secret, SpeedTestSettings, WarehouseSettings}
+import replay.tool.settings.{BucketSettings, ByteSize, SpeedTestSettings, WarehouseSettings}
 import replay.tool.speedtest.SpeedTestFailure.*
 import replay.tool.speedtest.SpeedTestStep.*
 import software.amazon.awssdk.services.s3.S3Client
 
-import java.net.{ServerSocket, URI}
 import java.sql.ResultSet
 import scala.concurrent.duration.{Duration, DurationInt}
-import scala.util.Using
 
+/** Each test takes an hour of its own, because the tests share the warehouse and the bucket. */
 class SpeedTestSourcesSpec extends CatsEffectSuite:
 
   override def munitIOTimeout: Duration = 3.minutes
@@ -34,9 +37,6 @@ class SpeedTestSourcesSpec extends CatsEffectSuite:
 
   private val roomy = SpeedTestSettings(memoryBudget = ByteSize.megabytes(64), filesAtOnce = 2)
 
-  /** Each test takes an hour of its own, because the tests share the warehouse and the bucket. */
-  private def hour(text: String): Hour = Hour.parse(text).get
-
   private def fromWarehouse(hour: Hour, settings: WarehouseSettings = warehouse): IO[Measurement] =
     WarehouseRead.measure(settings)(hour)
 
@@ -46,7 +46,7 @@ class SpeedTestSourcesSpec extends CatsEffectSuite:
       bucket: BucketSettings = bucket,
       client: S3Client = client
   ): IO[Measurement] =
-    S3Read.measure(new Export(client, bucket.bucket, bucket.prefix), settings)(hour)
+    S3Read.measure(new Export(client, bucket.name, bucket.prefix), settings)(hour)
 
   private def put(hour: Hour, file: String, bytes: Array[Byte]): IO[Unit] = Minio.put(client, bucket, hour, file, bytes)
 
@@ -68,8 +68,6 @@ class SpeedTestSourcesSpec extends CatsEffectSuite:
       .traverse_ : (runs, index) =>
         put(hour, s"part-$index.parquet", exportFile(runs, rowsPerRowGroup = 6))
     files *> Warehouse.insert(warehouse, hour, recorded)
-
-  private def closedPort: Int = Using.resource(new ServerSocket(0))(_.getLocalPort)
 
   private def whileTableIsLocked[A](test: IO[A]): IO[A] =
     Warehouse
@@ -138,7 +136,7 @@ class SpeedTestSourcesSpec extends CatsEffectSuite:
     assertIO(fromWarehouse(hour("2026120106")).map(_.counted), Right(RunCount.none))
 
   test("a warehouse that does not answer fails the test as warehouse unreachable, with no step timed"):
-    val nowhere = warehouse.copy(url = s"jdbc:mysql://127.0.0.1:$closedPort/tasks")
+    val nowhere = warehouse.copy(url = s"jdbc:mysql://127.0.0.1:${ClosedPort.number()}/tasks")
 
     assertIO(fromWarehouse(hour("2026120107"), nowhere), Measurement(Nil, Left(WarehouseUnreachable)))
 
@@ -158,21 +156,22 @@ class SpeedTestSourcesSpec extends CatsEffectSuite:
   test("an hour with no folder in the bucket fails the test as no export"):
     assertIO(fromS3(hour("2026120110")).map(_.counted), Left(NoExport))
 
-  test("a file that is not Parquet fails the test as unreadable export"):
+  test("a file that is not Parquet fails the test as unreadable export, and the log has the class of what was thrown"):
     val broken = hour("2026120111")
 
     for
       _ <- put(broken, "part-0.parquet", "not a Parquet file".getBytes)
-      measured <- fromS3(broken)
-    yield assertEquals(measured.counted, Left(UnreadableExport))
+      captured <- CapturedLogs.during(fromS3(broken))
+    yield
+      assertEquals(captured.result.counted, Left(UnreadableExport))
+      assert(captured.logs.exists(_.contains("unreadable export: java.lang.RuntimeException")), captured.logs)
 
   test("a bucket that does not answer fails the test as bucket unreachable"):
-    val nowhere = bucket.copy(
-      endpoint = URI.create(s"http://127.0.0.1:$closedPort"),
-      connectTimeout = 1.second,
-      readTimeout = 1.second,
-      callTimeout = 5.seconds
+    val access = bucket.access.copy(
+      endpoint = ClosedPort.address(),
+      timeouts = BucketTimeouts(connect = 1.second, read = 1.second, total = 5.seconds)
     )
+    val nowhere = bucket.copy(access = access)
 
     assertIO(
       Bucket.client(nowhere).use(fromS3(hour("2026120112"), bucket = nowhere, _)),

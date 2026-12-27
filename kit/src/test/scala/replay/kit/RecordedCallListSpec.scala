@@ -1,6 +1,7 @@
 package replay.kit
 
 import munit.FunSuite
+import replay.kit.Fixtures.thrownBy
 import replay.kit.RecordedCallList.{Asked, Call, Unrecorded}
 
 class RecordedCallListSpec extends FunSuite {
@@ -46,6 +47,15 @@ class RecordedCallListSpec extends FunSuite {
       List(Asked("inventory", "lookup", "\"sku-a\""), Asked("quota", "reserve", "\"member\""))
     )
   }
+
+  for ((service, operation) <- List("order-2026" -> "reserve", "quota" -> "charge-3ds"))
+    test(s"a call to $service.$operation is refused as NotACallName, as the tool refuses it in a replay") {
+      val calls = RecordedCallList.of(Call(service, operation, "answer"))
+
+      val thrown = thrownBy(calls.answer(service, operation, "{}"))
+
+      assertEquals(thrown.getClass.getName, classOf[NotACallName].getName)
+    }
 
   test("listed calls nothing asked for are named") {
     val unused = Call("quota", "reserve", "granted")

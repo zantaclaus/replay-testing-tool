@@ -64,7 +64,8 @@ object RunReader:
     ExportFailure.catching:
       val parquet = ParquetFileReader.open(RangedStream.inputFile(ranges), options)
       try
-        parquet.getFileMetaData.getSchema.checkContains(ExportSchema.read)
+        if !ExportSchema.isHeldBy(parquet.getFileMetaData.getSchema) then
+          throw new BrokenContract.ColumnMissingOrOfAnotherType
         parquet.setRequestedSchema(ExportSchema.read)
         new RunReader(parquet, file)
       catch

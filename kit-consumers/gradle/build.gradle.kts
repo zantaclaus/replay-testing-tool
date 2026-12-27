@@ -30,6 +30,11 @@ dependencies {
     testImplementation("org.scalameta:munit_2.13:1.3.7")
 }
 
+// The kit and the contract are Java 17 class files, so this build needs a JDK 17 or later, and says so.
+tasks.withType<ScalaCompile>().configureEach {
+    scalaCompileOptions.additionalParameters = listOf("-release", "17")
+}
+
 tasks.test {
     useJUnit()
 }

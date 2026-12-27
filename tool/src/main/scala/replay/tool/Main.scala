@@ -12,10 +12,10 @@ import replay.tool.health.{Bucket, Health, Startup}
 import replay.tool.images.{ImageCache, ImagePull, Images, Registry}
 import replay.tool.queue.{Heartbeat, HourQueue, Reaper}
 import replay.tool.replays.{ImageProblem, Replays}
-import replay.tool.report.Finalize
+import replay.tool.report.{Cleanup, Finalize}
 import replay.tool.settings.{ByteSize, Settings}
 import replay.tool.speedtest.SpeedTests
-import replay.tool.worker.{ReplayBinding, Worker}
+import replay.tool.worker.{Pulse, ReplayBinding, Worker}
 
 /** The tool as a process: one instance of the service. It is set only from the environment. */
 object Main extends IOApp:
@@ -36,15 +36,17 @@ object Main extends IOApp:
     for
       id <- Resource.eval(IO.randomUUID)
       startup <- Resource.eval(Startup.create)
+      pulse <- Resource.eval(Pulse.create)
       transactor <- Database.transactor(settings.database)
       registry <- Registry.client(settings.registry).map(Registry(_, settings.registry))
       images <- Resource.eval(Images(registry))
-      imageCache <- Resource.eval(ImageCache.open(settings.imageCache, ImagePull(registry).into))
+      imageCache <- Resource.eval(
+        ImageCache.open(settings.imageCache, ImagePull(registry, settings.imageCache.size).into)
+      )
       bucket <- Bucket.client(settings.bucket)
-      exported = Export(bucket, settings.bucket.bucket, settings.bucket.prefix)
+      exported = Export(bucket, settings.bucket.name, settings.bucket.prefix)
       speedTests <- SpeedTests.resource(
         transactor,
-        id,
         settings.queue,
         SpeedTests.reading(settings.warehouse, exported, settings.speedTest)
       )
@@ -57,9 +59,8 @@ object Main extends IOApp:
       )
       health = Health(
         transactor,
-        settings.queue,
         registry = registry.ping,
-        bucket = Bucket.probe(bucket, settings.bucket.bucket)
+        bucket = Bucket.probe(bucket, settings.bucket.name)
       )
       api = Api(
         startReplay = replays.start,
@@ -77,7 +78,8 @@ object Main extends IOApp:
         speedTest = speedTests.get,
         serviceReadiness = health.serviceReadiness,
         started = startup.started,
-        ready = health.ready
+        ready = health.ready,
+        alive = pulse.isBeating
       )
       _ <- HttpApi.server(settings.httpPort, HttpApi.app(api, settings.webDir))
       _ <- Resource.eval(startup.after(Database.migrate(settings.database)))
@@ -91,18 +93,24 @@ object Main extends IOApp:
         descriptions.kept,
         coverage.measure
       )
+      cleanup = Cleanup(transactor, settings.keepReplays)
       heartbeat <- Heartbeat.resource(settings.database, settings.queue, id, settings.replay.hoursInFlight)
       worker <- Resource.eval(
         Worker.create(
           HourQueue(transactor, id, settings.queue),
           heartbeat,
           Reaper(transactor, settings.queue),
-          finalize.finalizeOne,
+          finalize.finalizeOne.ifM(IO.pure(true), cleanup.deleteOne),
           ReplayBinding(replays.subject, imageCache, descriptions, settings.replay, settings.bucket).of,
           settings.replay,
-          settings.queue
+          settings.queue,
+          pulse
         )
       )
       _ <- Worker.resource(worker)
-      _ <- Resource.eval(logger.info(s"instance $id is working, and answers on port ${settings.httpPort}"))
+      _ <- Resource.eval(
+        logger.info(
+          s"instance $id, built from ${settings.buildCommit}, is working, and answers on port ${settings.httpPort}"
+        )
+      )
     yield ()

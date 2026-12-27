@@ -62,7 +62,9 @@ class HourResultSpec extends FunSuite:
 
     assertEquals(result.groups.map(_.reason.detail), List("state:/early", "state:/late"))
 
-  test("an hour keeps its first 500 groups, and what is left counts into one group per reason kind"):
+  test(
+    "of more than 500 groups of one size an hour keeps the first 500, and the rest counts into one group per reason kind"
+  ):
     val differences = (0 until 520).map(row => at(0, row.toLong) -> difference(s"state:/field$row"))
     val errors =
       (520 until 530).map(row => at(0, row.toLong) -> RunResult.without(Reason(ReasonKind.NewPathError, s"Error$row")))
@@ -78,6 +80,20 @@ class HourResultSpec extends FunSuite:
       )
     )
     assertEquals(groups.map(_.runs).sum, 530L)
+
+  test("a large group is kept whole, however many small ones come before it in the hour"):
+    val small = (0 until 500).map(row => at(0, row.toLong) -> difference(s"state:/field$row"))
+    val large = (500 until 520).map(row => at(0, row.toLong) -> difference("state:/total"))
+
+    val groups = resultOf(Random(5).shuffle(small ++ large)).groups
+
+    assertEquals(
+      groups.takeRight(2),
+      List(
+        HourGroup(Reason(ReasonKind.Difference, "state:/total"), runs = 20, first = Position(0, 500)),
+        HourGroup(Reason.other(ReasonKind.Difference), runs = 1, first = Position(0, 499))
+      )
+    )
 
   test("the non-Match runs kept are the first by position, in position order, whatever order they finished in"):
     val runs = for file <- 0 to 1; row <- 0 until 50 yield at(file, row.toLong) -> difference("state:/total")

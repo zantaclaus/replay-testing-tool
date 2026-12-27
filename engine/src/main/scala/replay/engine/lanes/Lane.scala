@@ -46,10 +46,11 @@ private[engine] final class Lane(
 
   private def startThread(resume: Option[Cursor]): Unit =
     val _ = threads.start(s"lane-$number"):
-      Thread.currentThread.setContextClassLoader(adapter.loader)
+      makeThreadOurs()
       val instance =
         try Some(adapter.make())
         catch case _: Throwable => None
+      makeThreadOurs()
       var cursor = resume.getOrElse(Cursor(work.take(), 0))
       while replayRest(instance, cursor) == ThreadFate.GoesOn do cursor = Cursor(work.take(), 0)
 
@@ -70,14 +71,16 @@ private[engine] final class Lane(
       case Left(reason) =>
         batch.hour.record(positioned, RunResult.without(reason))
         ThreadFate.GoesOn
-      case Right(run) if warmUp(instance, batch, index, run) == ThreadFate.Abandoned => ThreadFate.Abandoned
       case Right(run) =>
-        batch.hour.runStarting()
-        handOver(instance, batch, index, run) match
-          case None => ThreadFate.Abandoned
-          case Some(result) =>
-            batch.hour.record(positioned, result)
-            ThreadFate.GoesOn
+        warmUp(instance, batch, index, run) match
+          case ThreadFate.Abandoned => ThreadFate.Abandoned
+          case ThreadFate.GoesOn =>
+            batch.hour.runStarting()
+            handOver(instance, batch, index, run) match
+              case None => ThreadFate.Abandoned
+              case Some(result) =>
+                batch.hour.record(positioned, result)
+                ThreadFate.GoesOn
 
   // The lane's first run is replayed once with its result dropped, so class loading and first-time initialisation are
   // not counted against any run. It is watched like any other: a warm-up that hangs is that run's timeout. An
@@ -105,7 +108,16 @@ private[engine] final class Lane(
     val outcome = instance.fold(Outcome.AdapterNotMade)(Lane.outcome(_, run.input, calls))
     Option.when(inFlight.decide()):
       current.set(None)
+      makeThreadOurs()
       RunVerdict.of(run.output, outcome, calls.close(), rules)
+
+  /** Undoes what handler code may have done to the lane's thread: an interrupt it left would end the lane's next wait
+    * or the next run's, and the next run looks its classes up through the context class loader. Called only while the
+    * watchdog has no run of this thread to interrupt.
+    */
+  private def makeThreadOurs(): Unit =
+    val _ = Thread.interrupted()
+    Thread.currentThread.setContextClassLoader(adapter.loader)
 
 private object Lane:
 

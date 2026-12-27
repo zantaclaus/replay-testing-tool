@@ -5,42 +5,46 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import doobie.{ConnectionIO, WeakAsync}
+import doobie.{ConnectionIO, FC, Transactor, WeakAsync}
 import replay.domain.{Differences, NonMatchRun, Position, Reason}
 import replay.protocol.{AttemptId, HourFailure, StartFailure}
 import replay.tool.Eventually.eventuallySeen
 import replay.tool.{CapturedLogs, TestSettings}
 import replay.tool.images.{ImageFailure, RegistryFault}
-import replay.tool.queue.{Heartbeat, HourCoverage, HourQueue, HourRow, QueueSuite}
-import replay.tool.report.ReportWarning
+import replay.tool.queue.{Heartbeat, HourCoverage, HourQueue, HourRow, QueueSuite, StoredHours}
 import replay.tool.settings.QueueSettings
 import replay.tool.supervisor.HourOutcome.{Failed, JvmLost, ProtocolMismatch, StartFailed}
-import replay.tool.supervisor.{AttemptProgress, JvmLoss}
+import replay.tool.supervisor.{AttemptProgress, JvmLoss, ReplayedHour}
+import replay.tool.vocabulary.ReportWarning
 
+import java.sql.SQLException
+import java.time.Instant
 import java.util.UUID
-import scala.concurrent.duration.{DurationInt, FiniteDuration}
+import java.util.concurrent.atomic.AtomicBoolean
+import scala.concurrent.duration.DurationInt
 
 /** Workers on a real queue, with replay JVMs that live in the test. */
-class WorkerSpec extends QueueSuite:
+class WorkerSpec extends QueueSuite, StoredHours:
 
   private val replaySettings = TestSettings.replay
 
-  private val quick = settings.copy(heartbeat = 100.millis, poll = 50.millis)
+  /** The lease is what a worker waits before it judges the leases of others. Its own hours have that of `settings`. */
+  private val quick = settings.copy(lease = 300.millis, heartbeat = 100.millis, poll = 50.millis)
 
   private type Bind = UUID => Resource[IO, Either[ImageFailure, Binding]]
 
   private def worker(
       bind: Bind,
       finalizeOne: IO[Boolean] = IO.pure(false),
-      retryPause: FiniteDuration = settings.retryPause,
-      timing: QueueSettings = quick
+      timing: QueueSettings = quick,
+      database: Transactor[IO] = transactor
   ): Resource[IO, Worker] =
     val instance = UUID.randomUUID
     Heartbeat
-      .resource(database, settings, instance, replaySettings.hoursInFlight)
+      .resource(this.database, settings, instance, replaySettings.hoursInFlight)
       .evalMap: heartbeat =>
-        val queue = HourQueue(transactor, instance, settings.copy(retryPause = retryPause))
-        Worker.create(queue, heartbeat, reaper, finalizeOne, bind, replaySettings, timing)
+        val queue = HourQueue(database, instance, settings.copy(retryPause = timing.retryPause, poll = 10.millis))
+        Pulse.create.flatMap(Worker.create(queue, heartbeat, reaper, finalizeOne, bind, replaySettings, timing, _))
 
   /** An instance that works and, at the end, shuts down in order. */
   private def working(bind: Bind): Resource[IO, Unit] = worker(bind).flatMap(Worker.resource)
@@ -66,6 +70,13 @@ class WorkerSpec extends QueueSuite:
   private def firstStarted(jvms: FakeJvms): IO[AttemptId] =
     eventuallySeen(jvms.whatWasAsked)(_.started.nonEmpty).map(_.started.head)
 
+  /** Returns once a heartbeat that began after this was called has been acted on: the first one seen may have begun
+    * before, the second has not, and the third begins when the second is over.
+    */
+  private def aHeartbeatIsOver: IO[Unit] =
+    val renewed = sql"SELECT max(lease_until) FROM instance".query[Option[Instant]].unique.transact(transactor)
+    renewed.flatMap(before => eventuallySeen(renewed)(_ != before)).replicateA_(3)
+
   /** Keeps these hours from being saved for as long as `test` runs, by holding their rows. */
   private def whileNoSaveGoesThrough[A](replay: UUID, hours: List[String])(test: IO[A]): IO[A] =
     val held = hours.traverse_ : hour =>
@@ -90,6 +101,24 @@ class WorkerSpec extends QueueSuite:
       assertEquals(attempts.map(attempt => (attempt.number, attempt.cause)), List.fill(6)((1, Some("saved"))))
       assertEquals(matched, 6 * FakeJvms.replayed.counts.matched)
 
+  test("everything the JVM says of a replayed hour is saved with it"):
+    for
+      jvms <- FakeJvms.create(attempt => IO.pure(ReplayedHour.outcome(attempt)))
+      replay <- replayOf("2026120800")
+      _ <- working(jvms.bind).surround(allEnded(replay, List("2026120800"), "finished"))
+      attempt = AttemptId(replay, hour("2026120800"), number = 1)
+      counts <- storedCounts(attempt)
+      groups <- storedGroups(attempt)
+      runs <- storedNonMatchRuns(attempt)
+      ruleHits <- storedRuleHits(attempt)
+      coverage <- storedCoverage(attempt)
+    yield
+      assertEquals(counts, ReplayedHour.counts)
+      assertEquals(groups, ReplayedHour.groups.map(group => group.reason -> group.runs))
+      assertEquals(runs, ReplayedHour.nonMatchRuns(attempt))
+      assertEquals(ruleHits, ReplayedHour.ruleHits)
+      assertEquals(coverage, (Some(ReplayedHour.coverage.toList), None))
+
   test("an hour held by an instance that crashed is replayed by another once its lease has run out"):
     for
       crashed <- FakeJvms.holding
@@ -104,7 +133,7 @@ class WorkerSpec extends QueueSuite:
   test("an hour whose replay JVM was lost is replayed again, alone, in a new JVM"):
     for
       jvms <- FakeJvms.create: attempt =>
-        IO.pure(if attempt.number == 1 then JvmLost(JvmLoss.Exited) else FakeJvms.replayed)
+        IO.pure(if attempt.number == 1 then JvmLost(JvmLoss.Exited(1)) else FakeJvms.replayed)
       replay <- replayOf("2026120800")
       rows <- working(jvms.bind).surround(allEnded(replay, List("2026120800"), "finished"))
       attempts <- causes(replay, "2026120800")
@@ -122,7 +151,9 @@ class WorkerSpec extends QueueSuite:
           .query[Boolean]
           .unique
           .transact(transactor)
-          .map(isTheFirst => if isTheFirst then StartFailed(StartFailure.AdapterNotLoaded) else FakeJvms.replayed)
+          .map(isTheFirst =>
+            if isTheFirst then StartFailed(StartFailure.AdapterNotLoaded, fault = None) else FakeJvms.replayed
+          )
       replay <- replayOf(hours*)
       next <- replayOf("2026120900")
       rows <- working(jvms.bind).surround:
@@ -146,6 +177,19 @@ class WorkerSpec extends QueueSuite:
       assertEquals(rows.map(row => (row.failure, row.attempt)), List.fill(2)((Some("protocol mismatch"), 1)))
       assertEquals(asked.bound, Vector(replay))
 
+  test("of an hour the replay JVM could not read, the log has the failure and the class of what was thrown"):
+    val unreadable = Failed(HourFailure.UnreadableExport, Some("org.apache.parquet.io.InvalidRecordException"))
+    for
+      jvms <- FakeJvms.create(_ => IO.pure(unreadable))
+      replay <- replayOf("2026120800")
+      captured <- CapturedLogs.during(working(jvms.bind).surround(allEnded(replay, List("2026120800"), "failed")))
+    yield assert(
+      captured.logs.exists(
+        _.contains("hour 2026120800: unreadable export: org.apache.parquet.io.InvalidRecordException")
+      ),
+      captured.logs
+    )
+
   test("an hour of a replay that is stopped is cancelled in the JVM, and its attempt ends as stopped"):
     for
       jvms <- FakeJvms.holding
@@ -161,6 +205,40 @@ class WorkerSpec extends QueueSuite:
     yield
       assertEquals(attempts, List(Some("stopped")))
       assertEquals(row.status, "stopped")
+
+  test("an hour whose replay is stopped while its JVM starts is cancelled in the JVM as soon as that is up"):
+    for
+      isUp <- IO.deferred[Unit]
+      jvms <- FakeJvms.create(_ => IO.never, starting = isUp.get)
+      replay <- replayOf("2026120800")
+      asked <- working(jvms.bind).surround:
+        for
+          _ <- eventuallySeen(jvms.whatWasAsked)(_.bound.nonEmpty)
+          _ <- stop(replay) *> aHeartbeatIsOver
+          _ <- isUp.complete(())
+          asked <- eventuallySeen(jvms.whatWasAsked)(_.cancelled.nonEmpty)
+        yield asked
+      row <- hourRow(replay, hour("2026120800"))
+      attempts <- causes(replay, "2026120800")
+    yield
+      assertEquals(asked.cancelled, asked.started.toSet)
+      assertEquals((row.status, attempts), ("stopped", List(Some("stopped"))))
+
+  test("of an hour that was replayed and no longer held, the log says that nothing was written"):
+    for
+      answer <- IO.deferred[Unit]
+      jvms <- FakeJvms.create(_ => answer.get.as(FakeJvms.replayed))
+      replay <- replayOf("2026120800")
+      lines <- CapturedLogs.reading: logged =>
+        worker(jvms.bind, timing = quick.copy(heartbeat = 1.hour))
+          .flatMap(Worker.resource)
+          .surround:
+            firstStarted(jvms) *> stop(replay) *> answer.complete(()) *>
+              eventuallySeen(logged)(_.exists(_.contains("nothing written")))
+    yield assert(
+      lines.exists(_.contains(s"replay $replay hour 2026120800: lease lost or replay stopped, nothing written")),
+      lines
+    )
 
   test("an instance that shuts down cancels its hours and gives them back without spending an attempt"):
     for
@@ -204,12 +282,13 @@ class WorkerSpec extends QueueSuite:
       attempts <- attemptRows(replay, hour("2026120800"))
     yield assertEquals(
       attempts.map(attempt => (attempt.cause, attempt.failure)),
-      List((Some("hour failed"), Some("image unavailable")), (Some("saved"), None))
+      List((Some("not replayed"), Some("image unavailable")), (Some("saved"), None))
     )
 
-  test("a registry that stays down for many polls costs no hour its attempts: each hour pauses between its tries"):
+  test("a registry that stays down for many retry pauses costs no hour an attempt"):
     val hours = List("2026120800", "2026120801", "2026120802")
-    val outage = quick.poll * 8
+    val pause = quick.poll
+    val outage = pause * 12
     for
       jvms <- FakeJvms.replaying
       start <- IO.monotonic
@@ -218,8 +297,60 @@ class WorkerSpec extends QueueSuite:
           .eval(IO.monotonic.map(_ - start < outage))
           .flatMap(down => if down then Resource.pure(Left(unreachable)) else jvms.bind(replay))
       replay <- replayOf(hours*)
-      rows <- worker(bind, retryPause = outage).flatMap(Worker.resource).surround(allEnded(replay, hours, "finished"))
-    yield assert(rows.forall(_.failedAttempts < settings.hourAttempts), rows)
+      rows <- worker(bind, timing = quick.copy(retryPause = pause))
+        .flatMap(Worker.resource)
+        .surround(allEnded(replay, hours, "finished"))
+      firstHour <- causes(replay, hours.head)
+    yield
+      assertEquals(rows.map(_.failedAttempts), List(0, 0, 0))
+      assert(firstHour.count(_.contains("not replayed")) > 1, firstHour)
+
+  test(
+    "an instance that gets no replay JVM up spends no attempt, claims no other hour, and leaves them to a healthy one"
+  ):
+    val hours = List("2026120800", "2026120801")
+    for
+      healthy <- FakeJvms.replaying
+      tried <- IO.ref(0)
+      sickBind = (_: UUID) => Resource.eval(tried.update(_ + 1).as(Right(FakeJvms.lostAtStart(JvmLoss.Exited(1)))))
+      replay <- replayOf(hours*)
+      seen <- worker(sickBind, timing = quick.copy(retryPause = 1.hour))
+        .flatMap(Worker.resource)
+        .surround:
+          for
+            first <- eventuallySeen(attemptRows(replay, hour(hours.head)))(_.exists(_.cause.isDefined))
+            rows <- working(healthy.bind).surround(allEnded(replay, hours, "finished"))
+            triedInAll <- tried.get
+          yield (first.head, rows, triedInAll)
+    yield
+      val (first, rows, triedInAll) = seen
+      assertEquals((first.cause, first.failure), (Some("not replayed"), Some("exited 1")))
+      assertEquals(rows.map(row => (row.failedAttempts, row.solo)), List.fill(2)((0, false)))
+      assertEquals(triedInAll, 1)
+
+  test("after a bucket that did not answer an instance claims nothing until its pause is over"):
+    val inFlight = sixHours.take(replaySettings.hoursInFlight)
+    for
+      answer <- IO.deferred[Unit]
+      polls <- IO.ref(0)
+      jvms <- FakeJvms.create(_ => answer.get.as(Failed(HourFailure.BucketUnreachable, exception = None)))
+      replay <- replayOf(sixHours*)
+      logs <- CapturedLogs.reading: logged =>
+        worker(jvms.bind, finalizeOne = polls.update(_ + 1).as(false), timing = quick.copy(retryPause = 1.hour))
+          .flatMap(Worker.resource)
+          .surround:
+            for
+              _ <- eventuallySeen(jvms.whatWasAsked)(_.started.size == inFlight.size)
+              _ <- answer.complete(())
+              _ <- eventuallySeen(inFlight.traverse(causes(replay, _)))(_.forall(_.contains(Some("not replayed"))))
+              before <- polls.get
+              _ <- eventuallySeen(polls.get)(_ >= before + 5)
+              logs <- logged
+            yield logs
+      asked <- jvms.whatWasAsked
+    yield
+      assertEquals(asked.started.map(_.hour.text).sorted.toList, inFlight)
+      assertEquals(logs.count(_.contains("claims nothing for 3600000 ms")), 1)
 
   test(
     "an hour whose JVM could not be asked for goes back without spending an attempt, and is replayed at the next poll"
@@ -233,7 +364,7 @@ class WorkerSpec extends QueueSuite:
       attempts <- causes(replay, "2026120800")
     yield
       assertEquals(captured.result.map(_.failedAttempts), List(0))
-      assertEquals(attempts, List(Some("released"), Some("saved")))
+      assertEquals(attempts, List(Some("not replayed"), Some("saved")))
       assert(captured.logs.exists(_.contains("not started: java.lang.IllegalStateException")), captured.logs)
       assert(!captured.logs.exists(_.contains(recorded)), captured.logs)
 
@@ -291,26 +422,46 @@ class WorkerSpec extends QueueSuite:
         working(jvms.bind).surround(eventuallySeen(logged)(_.exists(_.contains("hour not saved (SQL state 23505)"))))
     yield assert(!lines.exists(_.contains(run.runId)), lines)
 
-  test("an hour the database did not let end is logged with the class of the error alone, and its lease ends it"):
-    val notEnded = "hour 2026120800: not ended: org.postgresql.util.PSQLException"
+  test("an ending the database refuses for good is logged with the class of the error alone, and the lease ends it"):
+    val notEnded = "hour 2026120800: not ended: java.sql.SQLException"
+    val recorded = "run-2026120800-000017"
     for
       answer <- IO.deferred[Unit]
-      jvms <- FakeJvms.create(_ => answer.get.as(Failed(HourFailure.NoExport)))
+      jvms <- FakeJvms.create(_ => answer.get.as(Failed(HourFailure.NoExport, exception = None)))
       replay <- replayOf("2026120800")
+      refuses = AtomicBoolean(false)
+      refused = FC.delay(refuses.get).flatMap(FC.raiseError[Unit](SQLException(recorded, "42501")).whenA)
+      refusing = Transactor.before.modify(transactor, refused *> _)
       lines <- CapturedLogs.reading: logged =>
-        working(jvms.bind).surround:
-          for
-            held <- firstStarted(jvms)
-            _ <- whileNoSaveGoesThrough(replay, List("2026120800")):
-              answer.complete(()) *> eventuallySeen(logged)(_.exists(_.contains(notEnded)))
-            _ <- expireLease(held)
-            _ <- allEnded(replay, List("2026120800"), "failed")
-            lines <- logged
-          yield lines
+        worker(jvms.bind, database = refusing)
+          .flatMap(Worker.resource)
+          .surround:
+            for
+              held <- firstStarted(jvms)
+              _ <- IO(refuses.set(true)) *> answer.complete(())
+              _ <- eventuallySeen(logged)(_.exists(_.contains(notEnded)))
+              _ <- IO(refuses.set(false)) *> expireLease(held)
+              _ <- allEnded(replay, List("2026120800"), "failed")
+              lines <- logged
+            yield lines
       attempts <- causes(replay, "2026120800")
     yield
       assertEquals(attempts, List(Some("lease lost"), Some("hour failed")))
-      assert(!lines.exists(_.contains("lock timeout")), lines)
+      assert(!lines.exists(_.contains(recorded)), lines)
+
+  test("an instance that has just started takes no hour whose lease ran out: its holder may be about to renew it"):
+    for
+      holder <- FakeJvms.holding
+      idle <- FakeJvms.replaying
+      polls <- IO.ref(0)
+      _ <- replayOf("2026120800")
+      held <- crashing(holder.bind).surround(firstStarted(holder))
+      _ <- expireLease(held)
+      _ <- worker(idle.bind, finalizeOne = polls.update(_ + 1).as(false), timing = quick.copy(lease = 1.hour))
+        .flatMap(Worker.resource)
+        .surround(eventuallySeen(polls.get)(_ >= 5))
+      row <- hourRow(held)
+    yield assertEquals((row.status, row.failedAttempts), ("running", 0))
 
   test("a worker finalizes one replay after the other while there is one, long before the next poll"):
     for

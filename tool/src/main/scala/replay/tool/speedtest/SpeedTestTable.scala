@@ -6,6 +6,7 @@ import doobie.implicits.*
 import doobie.postgres.implicits.*
 import io.circe.parser.decode
 import io.circe.syntax.*
+import replay.tool.database.Lease
 import replay.tool.database.StoredWords.{fixedWord, given}
 import replay.tool.speedtest.SpeedTestStatus.{Done, Failed, Running}
 
@@ -23,12 +24,19 @@ private[speedtest] object SpeedTestTable:
   private given Get[List[StepTiming]] =
     Get[String].temap(decode[List[StepTiming]](_).leftMap(_ => "not step timings"))
 
-  def insert(id: UUID, request: StartSpeedTest, holder: UUID): ConnectionIO[Int] =
-    sql"""INSERT INTO speed_test (id, source, hour, holder)
-          VALUES ($id, ${request.source}, ${request.hour}, $holder)""".update.run
+  /** A test with its holder's word on it: whether the holder let its lease run out. */
+  private val select: Fragment =
+    fr"""SELECT id, source, hour, status, failure, requested_at, finished_at, rows, bytes,
+                coalesce(steps::text, '[]'),
+                lease_until < now()
+         FROM speed_test"""
 
-  def renew(id: UUID): ConnectionIO[Int] =
-    sql"UPDATE speed_test SET heartbeat_at = now() WHERE id = $id AND status = $Running".update.run
+  def insert(id: UUID, request: StartSpeedTest, lease: FiniteDuration): ConnectionIO[Int] =
+    sql"""INSERT INTO speed_test (id, source, hour, lease_until)
+          VALUES ($id, ${request.source}, ${request.hour}, ${Lease.until(lease)})""".update.run
+
+  def renew(id: UUID, lease: FiniteDuration): ConnectionIO[Int] =
+    sql"UPDATE speed_test SET lease_until = ${Lease.until(lease)} WHERE id = $id AND status = $Running".update.run
 
   def finish(id: UUID, measured: Measurement): ConnectionIO[Int] =
     val status = measured.counted.fold(_ => Failed, _ => Done)
@@ -42,18 +50,11 @@ private[speedtest] object SpeedTestTable:
               steps = ${measured.steps.asJson.noSpaces}::jsonb
           WHERE id = $id AND status = $Running""".update.run
 
-  def find(id: UUID, lease: FiniteDuration): ConnectionIO[Option[SpeedTest]] =
-    (select(lease) ++ fr"WHERE id = $id").query[(SpeedTest, Boolean)].map(asRead).option
+  def find(id: UUID): ConnectionIO[Option[SpeedTest]] =
+    (select ++ fr"WHERE id = $id").query[(SpeedTest, Boolean)].map(asRead).option
 
-  def newest(lease: FiniteDuration): ConnectionIO[List[SpeedTest]] =
-    (select(lease) ++ fr"ORDER BY requested_at DESC, id LIMIT $Listed").query[(SpeedTest, Boolean)].map(asRead).to[List]
-
-  /** A test with its holder's word on it: whether the holder has stopped renewing for longer than the lease. */
-  private def select(lease: FiniteDuration): Fragment =
-    fr"""SELECT id, source, hour, status, failure, requested_at, finished_at, rows, bytes,
-                coalesce(steps::text, '[]'),
-                heartbeat_at < now() - ${lease.toMillis} * interval '1 millisecond'
-         FROM speed_test"""
+  val newest: ConnectionIO[List[SpeedTest]] =
+    (select ++ fr"ORDER BY requested_at DESC, id LIMIT $Listed").query[(SpeedTest, Boolean)].map(asRead).to[List]
 
   /** Nobody is left to end a running test whose holder is gone, so it is read as failed and the row stays as it is. */
   private def asRead(stored: SpeedTest, holderGone: Boolean): SpeedTest =

@@ -39,15 +39,16 @@ object JvmCommand:
 
   private[supervisor] def environment(bucket: BucketSettings): Map[String, String] =
     import EngineCommand.Bucket.*
+    val access = bucket.access
     Map(
-      Endpoint -> bucket.endpoint.toString,
-      Region -> bucket.region,
-      AccessKey -> bucket.accessKey.value,
-      SecretKey -> bucket.secretKey.value,
-      Name -> bucket.bucket,
+      Endpoint -> access.endpoint.toString,
+      Region -> access.region,
+      AccessKey -> access.credentials.accessKey.value,
+      SecretKey -> access.credentials.secretKey.value,
+      Name -> bucket.name,
       Prefix -> bucket.prefix,
-      PathStyle -> bucket.pathStyle.toString,
-      ConnectTimeoutMillis -> bucket.connectTimeout.toMillis.toString,
-      ReadTimeoutMillis -> bucket.readTimeout.toMillis.toString,
-      CallTimeoutMillis -> bucket.callTimeout.toMillis.toString
+      PathStyle -> access.pathStyle.toString,
+      ConnectTimeoutMillis -> access.timeouts.connect.toMillis.toString,
+      ReadTimeoutMillis -> access.timeouts.read.toMillis.toString,
+      CallTimeoutMillis -> access.timeouts.total.toMillis.toString
     )

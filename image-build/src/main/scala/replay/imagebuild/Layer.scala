@@ -1,6 +1,7 @@
 package replay.imagebuild
 
 import org.apache.commons.compress.archivers.tar.{TarArchiveEntry, TarArchiveOutputStream}
+import replay.domain.Digest
 
 import java.io.BufferedOutputStream
 import java.nio.file.{Files, Path}
@@ -9,7 +10,7 @@ import java.util.zip.GZIPOutputStream
 import scala.util.Using
 
 /** One layer of an image: a gzip tar, and the digest of the tar inside it, which the image's config lists. */
-private[imagebuild] final case class Layer(blob: Blob, diffId: String)
+private[imagebuild] final case class Layer(blob: Blob, diffId: Digest)
 
 private[imagebuild] object Layer:
 
@@ -23,8 +24,8 @@ private[imagebuild] object Layer:
     * deflate is: the diff id never depends on the JDK, the digest of the compressed file can.
     */
   def write(target: Path, files: Map[String, Path]): Layer =
-    val gzipDigest = Blob.sha256()
-    val tarDigest = Blob.sha256()
+    val gzipDigest = Digest.sha256()
+    val tarDigest = Digest.sha256()
     val gzip = new GZIPOutputStream(
       new DigestOutputStream(new BufferedOutputStream(Files.newOutputStream(target)), gzipDigest)
     )
@@ -42,4 +43,4 @@ private[imagebuild] object Layer:
           tar.putArchiveEntry(entry)
           Files.copy(file, tar)
           tar.closeArchiveEntry()
-    Layer(Blob(target, Blob.named(gzipDigest.digest()), Files.size(target)), Blob.named(tarDigest.digest()))
+    Layer(Blob(target, Digest.finished(gzipDigest.digest()), Files.size(target)), Digest.finished(tarDigest.digest()))

@@ -1,6 +1,6 @@
 package replay.tool.queue
 
-import replay.tool.report.ReportWarning
+import replay.tool.vocabulary.ReportWarning
 
 /** The coverage data of one replayed hour. */
 enum HourCoverage:

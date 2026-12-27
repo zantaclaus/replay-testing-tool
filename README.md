@@ -8,17 +8,8 @@ This repository holds the tool, a kit for writing a handler's adapter in Scala, 
 generator of mock recorded runs, and a playground that runs all of it on a laptop with `docker compose`. Nothing
 reaches outside the laptop at run time.
 
-Start with [docs/README.md](docs/README.md): it is the way into the documents and says which to read for what.
-
-- What it must do: [docs/requirement.md](docs/requirement.md)
-- How it is built and why: [docs/architecture.md](docs/architecture.md)
-- The system in ten minutes: [docs/overview.md](docs/overview.md)
-- Every fixed word: [docs/glossary.md](docs/glossary.md)
-- The Scala kit, the handler contract, and how to add a handler: [docs/adapter.md](docs/adapter.md)
-- The HTTP API: [docs/api.md](docs/api.md)
-- Every setting: [docs/settings.md](docs/settings.md)
-- Measurements, and what was not done or done differently: [docs/measurements.md](docs/measurements.md)
-- How code is written here, for the next change: [docs/conventions.md](docs/conventions.md)
+The documents are listed in [docs/README.md](docs/README.md), with what each answers and the order to read them
+in. New here? Read [docs/overview.md](docs/overview.md) first.
 
 ## From clone to a finished replay
 
@@ -61,9 +52,14 @@ When something fails:
 
 - `docker compose logs tool-1 tool-2` shows the tool's logs. They hold counts, durations and fixed words, never a
   recorded value.
-- The Hours tab of a replay shows each hour's status, its attempts and, for a failed hour, the failure word
-  ([docs/glossary.md](docs/glossary.md), Failure).
+- The Hours tab of a replay shows each hour's status, its attempts and, for a failed hour, the failure word.
+  `curl localhost:8081/replays/<id>/timings` shows every attempt of every hour with its cause, its failure and where
+  its time went.
 - <http://localhost:8081/service> shows whether the database, the registry and the bucket answer, and the queue.
+- [docs/architecture.md](docs/architecture.md), "When an hour or a replay does not move", says for each failure word
+  whether the hour is tried again and what to do, and which rows to read in Postgres.
+- A tool that does not start after a `git pull` (`docker compose logs tool-1` shows Flyway refusing the schema) has a
+  database made by an older `V1__replays.sql`. The playground's data is made to be thrown away: `make reset`.
 - `make reset`, then `make demo`, starts from nothing.
 
 `make up` stops at once, naming the port, when another program holds one of the host ports 8081, 8082, 9000, 9001,
@@ -98,9 +94,9 @@ scripts/load-mock-data.sh --peak 50000                           # the volume pr
 scripts/load-mock-data.sh --from 2026120100 --to 2026120102      # a few hours only
 ```
 
-The data is a function of the seed (42), the hour and the peak. Loading an hour again replaces it. The loader writes
-`.playground/planted.json`: what it planted in each hour and what each replay will report for it, which is what the
-end-to-end tests assert against. [mock-data/README.md](mock-data/README.md) describes the hours and that file.
+The data is a function of the seed (42), the hour, the peak and the rates. Loading an hour again replaces it. The loader
+writes `.playground/planted.json`: what it planted in each hour and what each replay will report for it, which is what
+the end-to-end tests assert against. [mock-data/README.md](mock-data/README.md) describes the hours and that file.
 
 ## Tests
 
@@ -120,11 +116,13 @@ runs, in this order, and stops at the first failure:
 
 The end-to-end tests never touch the playground. They start the same `docker-compose.yml` from nothing as project
 `replay-e2e`, with an image of their own (`replay-tool:replay-e2e`), on host ports of their own (18081, 18082, 19000,
-19001, 15050, 13306; `E2E_TOOL_1_PORT` and so on name others), push the sample images, load fourteen hours of seed 42
-and twelve busy hours, and remove the stack when they end. A port held by another program stops them before anything
-is built. What the last run left is in `e2e/.stack/`: the planted files, every API answer, and the containers' logs.
-The safety tests, which search those for recorded values, run after all the others and only when all the others
-passed.
+19001, 15050, 13306; `E2E_TOOL_1_PORT` and so on name others), push the sample images, load fourteen hours at up to
+10,000 runs and three days at up to 50,000 (about 1.7 million runs) of seed 42, and remove the stack when they end. With
+`E2E_KEEP=1` the stack stays, to look at after a failure, and the next run with it starts on that stack. A port held by
+another program stops them before anything is built. What the last run left is in `e2e/.stack/`: the planted files,
+every API answer, and the containers' logs. The safety tests, which search those for recorded values, run after all the
+others, also when one of the others failed. The end-to-end tests read the tool's answers with the zod schemas of `web/`,
+so they need `npm --prefix web ci` as well as `npm --prefix e2e ci`; `make test` runs both.
 
 A missing Docker fails the command; nothing is skipped silently. It ends by naming the volume tests, which it does
 not run:
@@ -149,46 +147,40 @@ sbt "tool/testOnly replay.tool.queue.*"
 npm --prefix web test
 ```
 
+To run the end-to-end tests by themselves, install what `make test` installs for them, once:
+
+```
+npm --prefix web ci
+npm --prefix e2e ci
+npm --prefix e2e exec playwright install chromium
+npm --prefix e2e test
+```
+
 ## Add a handler
 
 A handler is connected by one adapter class next to it, registered in
 `META-INF/services/replay.adapter.ReplayAdapter`, plus its rules. A handler written in Scala 2.13 writes that class
-with the kit: a description, the codecs of its own JSON library, one line per client trait and one method. A handler
-in another language implements the Java contract directly. The guide is steps 1 to 5 of
+with the kit; a handler in another language implements the Java contract directly. The guide is steps 1 to 5 of
 [docs/adapter.md](docs/adapter.md). `kit-consumers/sbt` and `kit-consumers/gradle` are complete builds to copy into
 a handler repository; `sample-handler-v2` is a larger adapter, with rules.
 
-A handler repository needs three things from this one. `sbt publishKit` publishes the two jars, in Maven layout, to
-`target/kit-repo`, which is what the builds under `kit-consumers/` read. A shared repository and a registry need an
-address and credentials that are the owner's to give: for the jars, change `publishTo` in `publishedForHandlers` of
-`build.sbt`.
+A handler repository needs three things from this one:
 
-- **The contract jar**, `io.replay:replay-adapter-api`, to compile the adapter against, as `provided`.
-- **The kit**, `io.replay:replay-kit` for Scala 2.13, as a normal dependency that goes into the image. An adapter
-  written against the contract does not need it.
-- **The image-build command**, which its CI job runs after the jars are built. As a container:
+| What | Is | How it gets there |
+|---|---|---|
+| The contract jar | `io.replay:replay-adapter-api`, to compile the adapter against, as `provided` | `sbt publishKit` publishes it, in Maven layout, to `target/kit-repo` (step 1) |
+| The kit | `io.replay:replay-kit` for Scala 2.13, a normal dependency that goes into the image. An adapter written against the contract does not need it | the same command (step 1) |
+| The image-build command | what the handler's CI runs after its jars are built: it checks the adapters, builds the image and pushes it | `docker build --target image-build -t replay-image-build .`; the command line and its options are step 5 |
 
-  ```
-  docker build --target image-build -t replay-image-build .
-
-  docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
-    -e REGISTRY_USER -e REGISTRY_PASSWORD replay-image-build \
-    --commit "$(git rev-parse HEAD)" --pull-request "$PR_NUMBER" \
-    --class-path "$RUNTIME_CLASS_PATH" --test-jar target/orders-tests.jar --source-root src/main/scala \
-    --registry https://registry.example.com --repository replay/orders
-  ```
-
-  The checkout is mounted at the container's working directory, so every path is given relative to the repository
-  root and every jar must lie under it. Without Docker, `sbt stage` lays the same jars out in
-  `target/stage/image-build/`, and the command is `java -cp 'target/stage/image-build/*' replay.imagebuild.Main`.
-  `REGISTRY_USER` and `REGISTRY_PASSWORD`, both or neither, name the user to push as; Basic and Bearer-token
-  registries are answered. How to get `$RUNTIME_CLASS_PATH` is in step 5 of the guide.
-
-The tool then replays the handler from the registry and repository named by its `REGISTRY_URL` and
-`REGISTRY_REPOSITORY`, so `--registry` and `--repository` must name the same two. The tool reads one repository and
-`PR-<n>` tags are per repository: one tool deployment and one registry repository per handler repository. For a
-registry that asks who is reading, give the tool its own `REGISTRY_USER` and `REGISTRY_PASSWORD`
-([docs/settings.md](docs/settings.md)); the playground's registry asks nobody.
+- A shared repository for the jars and a registry for the container need an address and credentials that are the
+  owner's to give: for the jars, change `publishTo` in `publishedForHandlers` of `build.sbt`.
+- The adapters are asked to describe themselves inside the image-build command, so their code can read its
+  `REGISTRY_PASSWORD`: give it a user who can push to this one repository and to nothing else.
+- The tool replays the handler from the registry and repository named by its `REGISTRY_URL` and
+  `REGISTRY_REPOSITORY`, so `--registry` and `--repository` must name the same two. The tool reads one repository
+  and `PR-<n>` tags are per repository: one tool deployment and one registry repository per handler repository.
+- For a registry that asks who is reading, give the tool its own `REGISTRY_USER` and `REGISTRY_PASSWORD`
+  ([docs/settings.md](docs/settings.md)); the playground's registry asks nobody.
 
 ## Layout
 
@@ -200,6 +192,7 @@ registry that asks who is reading, give the tool its own `REGISTRY_USER` and `RE
 | `protocol/` | the frames between the tool and the replay JVM |
 | `recording/` | reading the export: hour folders, the Parquet schema, row groups in ranges from S3, runs in batches |
 | `registry-auth/` | answering a registry that asks for credentials, shared by `image-build` and `tool` |
+| `image-adapters/` | loading an image's adapters and describing them, shared by `engine` and `image-build` |
 | `engine/` | the code that runs inside the replay JVM |
 | `image-build/` | the CLI that builds a replay image and pushes it |
 | `tool/` | the service: API, queue, replay JVM supervisor, images, coverage, report, speed test |
@@ -209,7 +202,7 @@ registry that asks who is reading, give the tool its own `REGISTRY_USER` and `RE
 | `kit-consumers/` | two builds outside the sbt build, one sbt and one Gradle, that take the kit and the contract as published jars; the starting point for a handler repository |
 | `mock-data/` | the generator of mock recorded runs |
 | `contract/` | one sample per API body, checked by the Scala codecs and by the pages |
-| `design/` | the design the pages follow |
+| `design/` | the mock-ups the pages started from. Not a specification: [docs/measurements.md](docs/measurements.md) lists where the pages differ. The pages' own tokens and components are in `web/src/design` |
 | `Dockerfile` | the tool's image, and the image-build command's |
 | `docker-compose.yml`, `compose/` | the playground, and what its services start with |
 | `scripts/` | what the `make` targets run |

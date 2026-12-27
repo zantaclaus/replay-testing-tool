@@ -29,5 +29,6 @@ object TestSettings:
       lease = 30.seconds,
       heartbeat = 10.seconds,
       poll = 2.seconds,
-      retryPause = Duration.Zero
+      retryPause = Duration.Zero,
+      outageLimit = 1.hour
     )

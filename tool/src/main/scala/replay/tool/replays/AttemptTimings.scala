@@ -11,7 +11,7 @@ import java.util.UUID
   * @param cause
   *   how the attempt ended; none while it is in flight
   * @param failure
-  *   the word of an attempt that ended `hour failed`
+  *   why, for an attempt that ended `hour failed` or `not replayed`, and how the replay JVM was lost for `jvm lost`
   * @param claimMillis
   *   from the hour being queued to this claim
   * @param imageMillis

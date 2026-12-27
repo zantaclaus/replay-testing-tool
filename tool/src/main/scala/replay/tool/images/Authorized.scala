@@ -9,6 +9,7 @@ import replay.registryauth.{Challenge, Credentials, Origin, Token}
 import replay.tool.settings.RegistrySettings
 
 import java.net.URI
+import java.nio.charset.StandardCharsets.UTF_8
 
 /** Tells the registry who is asking, when it asks. A request goes out as it is; when the registry answers 401 with a
   * challenge the user and the password can answer, the request goes out once more with what the challenge asked for,
@@ -59,8 +60,8 @@ private[images] final class Authorized private (
         case Left(answer) => Resource.pure(answer)
 
   /** The token of the registry's token service, or the status the service refused with: the request is then answered
-    * with that status, so a service that is down reads as a registry that is down. An answer without a token counts as
-    * a refusal.
+    * with that status, so a service that is down reads as a registry that is down. An answer without a token, or too
+    * large to be one, counts as a refusal.
     */
   private def token(challenge: Challenge.Bearer): IO[Either[Status, String]] =
     IO.fromEither(Uri.fromString(Token.request(challenge, scope).toString))
@@ -69,7 +70,9 @@ private[images] final class Authorized private (
           .run(authorized(Request[IO](uri = service), Some(user.basic)))
           .use: answer =>
             if answer.status == Status.Ok then
-              answer.bodyText.compile.string.map(Token.in(_).toRight(Status.Unauthorized))
+              SmallBody
+                .of(answer)
+                .map(_.flatMap(body => Token.in(String(body, UTF_8))).toRight(Status.Unauthorized))
             else IO.pure(Left(answer.status))
       .timeout(settings.timeout)
 

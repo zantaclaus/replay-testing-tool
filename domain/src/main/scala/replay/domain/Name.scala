@@ -16,7 +16,8 @@ private[domain] object Name:
   private val shape = "[A-Za-z_][A-Za-z0-9_-]{0,63}".r
   private val partOfAnId = "[0-9].*|[0-9A-Fa-f]{8,}".r
 
-  /** What a rule pattern may name. Wider than `isName`: a pattern is written by hand and holds no recorded value. */
+  /** What a handler may be called. Wider than `isName`: that name is written by hand and holds no recorded value. */
   def hasShape(text: String): Boolean = shape.matches(text)
 
+  /** What a path, a call and a rule pattern may name. The contract's `Name.isName` accepts exactly the same texts. */
   def isName(text: String): Boolean = hasShape(text) && !text.split('-').exists(partOfAnId.matches)

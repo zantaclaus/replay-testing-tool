@@ -2,11 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { answer, fakeApi, sampleRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/renderApp';
+import { aReplay } from '../test/replays';
 
 const replaysCard = () => screen.getByRole('region', { name: 'Replays' });
 const replayRows = () => within(replaysCard()).getAllByRole('row').slice(1);
-const rowOf = async (shortId: string) =>
-  (await within(replaysCard()).findByText(shortId)).closest('tr') ?? document.body;
+const rowOf = (shortId: string) =>
+  within(replaysCard()).findByRole('row', { name: new RegExp(shortId) });
 
 const RUNNING = '5c1d9e0b-7a2f-4b3c-9d4e-6f8a0b1c2d3e';
 
@@ -119,6 +120,49 @@ it('offers the handlers of the list as a filter and puts the choice in the URL',
   expect(replayRows()).toHaveLength(6);
 });
 
+describe('with more replays than one page holds', () => {
+  const eleven = () => ({
+    replays: Array.from({ length: 11 }, (_, index) =>
+      aReplay('done', { id: `00000000-0000-4000-8000-0000000000${10 + index}` }),
+    ),
+    more: false,
+  });
+
+  it('shows ten a page, and keeps the page in the URL', async () => {
+    fakeApi({ ...sampleRoutes(), 'GET /replays': eleven() });
+    const { user, address } = renderApp('/replays');
+    expect(await within(replaysCard()).findByText('1-10 of 11')).toBeVisible();
+    expect(replayRows()).toHaveLength(10);
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+
+    expect(address()).toBe('/replays?page=2');
+    expect(replayRows()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Previous page' }));
+    expect(address()).toBe('/replays');
+  });
+
+  it('starts again from the first page when a search is typed', async () => {
+    fakeApi({ ...sampleRoutes(), 'GET /replays': eleven() });
+    const { user, address } = renderApp('/replays?page=2');
+    await within(replaysCard()).findByText('11-11 of 11');
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search replays' }), 'a');
+
+    expect(address()).toBe('/replays?q=a');
+    expect(replayRows()).toHaveLength(10);
+  });
+});
+
+it('says that older replays are left out when the tool lists only the latest', async () => {
+  fakeApi({ ...sampleRoutes(), 'GET /replays': { replays: [aReplay('done')], more: true } });
+
+  renderApp('/replays');
+
+  expect(await screen.findByText(/^Older replays are left out/)).toBeVisible();
+});
+
 it('says so when no replay matches the filters', async () => {
   fakeApi();
 
@@ -224,6 +268,23 @@ it('closes the actions of a replay on Escape and gives the focus back to their b
 
   expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   expect(actions).toHaveFocus();
+});
+
+it('moves through the actions of a replay with the arrow keys, around the ends', async () => {
+  fakeApi();
+  const { user } = renderApp('/replays');
+  await rowOf('5c1d9e0b');
+  await user.click(screen.getByRole('button', { name: 'Actions for 5c1d9e0b' }));
+  const again = screen.getByRole('menuitem', { name: 'Replay again' });
+  const stop = screen.getByRole('menuitem', { name: 'Stop' });
+  expect(again).toHaveFocus();
+
+  await user.keyboard('{ArrowDown}');
+  expect(stop).toHaveFocus();
+  await user.keyboard('{ArrowDown}');
+  expect(again).toHaveFocus();
+  await user.keyboard('{ArrowUp}');
+  expect(stop).toHaveFocus();
 });
 
 it('opens the New replay form filled from a replay on "Replay again"', async () => {

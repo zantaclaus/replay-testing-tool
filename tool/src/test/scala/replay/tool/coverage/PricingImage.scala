@@ -3,6 +3,7 @@ package replay.tool.coverage
 import cats.effect.{IO, Resource}
 import fs2.io.file.Files as TemporaryFiles
 import io.circe.syntax.*
+import replay.domain.Fixtures.commit
 import replay.domain.{CoverageScope, ImageHandler, ImageManifest}
 import replay.tool.images.ImageFolder
 
@@ -108,7 +109,7 @@ object PricingImage:
     JavaCode.jar(jars.resolve("pricing.jar"), classes)(_ != testClass)
     JavaCode.jar(jars.resolve("pricing-tests.jar"), classes)(_ == testClass)
     val manifest = ImageManifest(
-      commit = "3f2a9c1d5b7e4f6a8c0d2e4f6a8b0c2d4e6f8a0b",
+      commit = commit("3f2a9c1d"),
       builtAt = Instant.parse("2026-12-08T03:00:00Z"),
       adapterApi = 1,
       handlers = List(ImageHandler(handler, adapter)),

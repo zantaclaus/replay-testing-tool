@@ -5,7 +5,7 @@ import cats.effect.{Deferred, IO, Ref}
 import cats.syntax.all.*
 import io.circe.syntax.*
 import munit.CatsEffectSuite
-import replay.domain.ImageManifest
+import replay.domain.{Digest, ImageManifest}
 import replay.tool.CapturedLogs
 import replay.tool.images.Fixtures.*
 import replay.tool.images.ImageFailure.{RegistryFailed, UnknownImage}
@@ -26,7 +26,7 @@ class ImageCacheSpec extends CatsEffectSuite:
 
   private def pinOf(character: Char): ImagePin = ImagePin(commit(character.toString), digest(character))
 
-  private def folderOf(pin: ImagePin): String = pin.digest.written.replace(':', '-')
+  private def folderOf(pin: ImagePin): String = pin.digest.text.replace(':', '-')
 
   /** A cache with room for this many of the test's images. */
   private def settings(folder: Path, images: Int): ImageCacheSettings =
@@ -117,6 +117,108 @@ class ImageCacheSpec extends CatsEffectSuite:
         assertEquals(first, Left(RegistryFailed(RegistryFault.DigestMismatch)))
         assertEquals(second, Left(RegistryFailed(RegistryFault.DigestMismatch)))
         assertEquals(namesIn(folder), Set.empty[String])
+
+  private val diskFull = Left(RegistryFailed(RegistryFault.NotStored("java.io.IOException")))
+
+  /** A pull onto a disk with room for one image and no more, whatever size the cache is given. */
+  private def ontoSmallDisk(cached: Path): ImageCache.Pull = (_, into) =>
+    IO.blocking(namesIn(cached).exists(_.startsWith("sha256-")))
+      .ifM(IO.pure(diskFull), write(into).as(Right(())))
+
+  test("an image the disk does not take is pulled again once the images nobody uses are gone"):
+    temporaryFolder.use: folder =>
+      for
+        cache <- ImageCache.open(settings(folder, images = 9), ontoSmallDisk(folder))
+        _ <- used(cache, a)
+        _ <- used(cache, b)
+      yield assertEquals(namesIn(folder), Set(folderOf(b)))
+
+  test("an image the disk does not take while every other is in use is not there, and those in use stay"):
+    temporaryFolder.use: folder =>
+      for
+        cache <- ImageCache.open(settings(folder, images = 9), ontoSmallDisk(folder))
+        found <- cache.use(a).use(_ => cache.use(b).use(IO.pure))
+      yield
+        assertEquals(found, diskFull)
+        assertEquals(namesIn(folder), Set(folderOf(a)))
+
+  test("a disk that takes no folder for an image is a failure like any other, named by the class of what was thrown"):
+    temporaryFolder.use: parent =>
+      val folder = parent.resolve("cache")
+      for
+        cache <- ImageCache.open(settings(folder, images = 2), (_, into) => write(into).as(Right(())))
+        _ <- IO.blocking(delete(folder))
+        found <- cache.use(a).use(IO.pure)
+      yield assertEquals(found, Left(RegistryFailed(RegistryFault.NotStored("java.nio.file.NoSuchFileException"))))
+
+  private def damage(folder: Path, pin: ImagePin): IO[Unit] =
+    IO.blocking(Files.writeString(folder.resolve(folderOf(pin)).resolve(ImageManifest.fileName), "")).void
+
+  test("an image that was damaged on disk is pulled again"):
+    cacheOf(images = 2): (cache, folder, asked) =>
+      for
+        _ <- used(cache, a)
+        _ <- damage(folder, a)
+        _ <- used(cache, a)
+        _ <- asked.get.assertEquals(List(digest('a'), digest('a')))
+      yield assertEquals(namesIn(folder), Set(folderOf(a)))
+
+  test("an image whose folder is gone from the disk is pulled again"):
+    cacheOf(images = 2): (cache, folder, asked) =>
+      for
+        _ <- used(cache, a)
+        _ <- IO.blocking(delete(folder.resolve(folderOf(a))))
+        _ <- used(cache, a)
+        _ <- asked.get.assertEquals(List(digest('a'), digest('a')))
+      yield ()
+
+  test("an image damaged while someone uses it is not taken from them: it may be asked for again later"):
+    cacheOf(images = 2): (cache, folder, asked) =>
+      for
+        second <- cache.use(a).use(_ => damage(folder, a) >> cache.use(a).use(IO.pure))
+        _ = assertEquals(second, Left(RegistryFailed(RegistryFault.FolderUnreadable)))
+        _ = assertEquals(namesIn(folder), Set(folderOf(a)))
+        _ <- used(cache, a)
+        _ <- asked.get.assertEquals(List(digest('a'), digest('a')))
+      yield ()
+
+  test("an image whose folder vanishes while it is in use can still be removed from the cache"):
+    cacheOf(images = 1): (cache, folder, _) =>
+      for
+        _ <- cache.use(a).use(_ => IO.blocking(delete(folder.resolve(folderOf(a)))))
+        warned <- CapturedLogs.during(used(cache, b)).map(_.logs)
+      yield
+        assertEquals(warned, Nil)
+        assertEquals(namesIn(folder), Set(folderOf(b)))
+
+  /** While `during` runs nothing can be renamed or deleted in the folder. */
+  private def refusingChanges(folder: Path)(during: IO[Unit]): IO[Unit] =
+    val writable = (allowed: Boolean) => IO.blocking(assert(folder.toFile.setWritable(allowed)))
+    writable(false).bracket(_ => during)(_ => writable(true))
+
+  test("an image the disk does not let go stays in the cache, and is used again without a pull"):
+    cacheOf(images = 1): (cache, folder, asked) =>
+      val both = (cache.use(a), cache.use(b)).tupled
+      for
+        bothInUse <- both.allocated
+        (_, release) = bothInUse
+        _ <- refusingChanges(folder)(release)
+        _ = assertEquals(namesIn(folder), Set(folderOf(a), folderOf(b)))
+        _ <- both.use_
+        _ <- asked.get.assertEquals(List(digest('a'), digest('b')))
+      yield assertEquals(namesIn(folder).size, 1)
+
+  test("an image is there to use although the one that made room for it could not be deleted"):
+    cacheOf(images = 1): (cache, folder, _) =>
+      for
+        _ <- used(cache, a)
+        jars = folder.resolve(folderOf(a)).resolve(ImageManifest.jarsFolder)
+        _ <- IO.blocking(assert(jars.toFile.setWritable(false)))
+        _ <- used(cache, b)
+        (deleting, cached) = namesIn(folder).partition(_.startsWith("temporary-"))
+        // The folder of the test is deleted at its end.
+        _ <- IO.blocking(deleting.foreach(folder.resolve(_).resolve(ImageManifest.jarsFolder).toFile.setWritable(true)))
+      yield assertEquals((deleting.size, cached), (1, Set(folderOf(b))))
 
   test("a pull that is cancelled leaves no folder behind, and the next use pulls again"):
     temporaryFolder.use: folder =>

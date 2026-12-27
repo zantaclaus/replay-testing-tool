@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type SubmitEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useState, type ReactNode, type SubmitEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { errorMessage } from '../api/errorMessage';
+import { ApiError } from '../api/http';
 import { replaysQuery } from '../api/queries';
 import { startReplay } from '../api/replays';
 import { paths } from '../app/paths';
@@ -28,21 +29,27 @@ export function NewReplayPage() {
   };
 
   const lookup = useImageLookup(form.image);
-  const { problems, request } = checkForm(form, lookup.image);
+  const { problems, request } = checkForm(form, lookup);
 
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const start = useMutation({
     mutationFn: startReplay,
-    onSuccess: async ({ id }) => {
-      await queryClient.invalidateQueries({ queryKey: replaysQuery.queryKey });
-      await navigate(paths.replay(id));
+    // Also after a start that got no answer: the replay may be in the list all the same.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: replaysQuery.queryKey });
     },
   });
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (request) start.mutate(request);
+    if (!request) return;
+    start.mutate(request, {
+      // Given here and not above, so that it does not run once the reader has left the page.
+      onSuccess: ({ id }) => {
+        void navigate(paths.replay(id));
+      },
+    });
   };
 
   const title = prefill.again ? 'Replay again' : 'New replay';
@@ -87,13 +94,24 @@ export function NewReplayPage() {
           range={rangeOf(form)}
           coverage={form.coverage}
           problem={firstProblem({ problems })}
-          starting={start.isPending}
-          failure={start.error ? errorMessage(start.error) : undefined}
+          starting={start.isPending || start.isSuccess}
+          failure={start.error && whyNotStarted(start.error)}
         />
       </form>
     </Page>
   );
 }
+
+/** Only an answer from the tool says that no replay was started; without one it may have been. */
+const whyNotStarted = (error: Error): ReactNode =>
+  error instanceof ApiError ? (
+    errorMessage(error)
+  ) : (
+    <>
+      The tool did not say whether the replay started. Look for it in{' '}
+      <Link to={paths.replays}>the list of replays</Link> before you start it again.
+    </>
+  );
 
 function crumbsOf(prefill: Prefill, title: string): Crumb[] {
   const earlier: Crumb[] =

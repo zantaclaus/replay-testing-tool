@@ -4,7 +4,6 @@ import replay.adapter.{CoverageScope, RecordedCalls, ReplayAdapter, Rule}
 
 import java.util.Collections
 import scala.concurrent.Future
-import scala.reflect.ClassTag
 
 /** The replay adapter of a handler written in Scala. Extend it in a class with a no-argument constructor, declare a
   * fake per client trait in a `val`, and write `handle`:
@@ -29,21 +28,20 @@ import scala.reflect.ClassTag
   * @param codec
   *   reads the recorded input and writes the output; the fakes declared with `fake` use it too
   * @tparam I
-  *   the handler's input, a class without type parameters
+  *   the handler's input
   * @tparam O
-  *   the handler's output, a class without type parameters
+  *   the handler's output
   * @throws Refused
-  *   `ErasedType` when `I` or `O` has type parameters, `NoCodec` when the codec does not support one of them
+  *   `NoCodec` when the codec does not support `I` or `O`
   */
 abstract class HandlerReplay[I, O](description: Description, codec: JsonCodec)(implicit
-    inputClass: ClassTag[I],
-    outputClass: ClassTag[O]
+    inputManifest: Manifest[I],
+    outputManifest: Manifest[O]
 ) extends ReplayAdapter[I] {
 
-  List(inputClass.runtimeClass, outputClass.runtimeClass).foreach { needed =>
-    if (needed.getTypeParameters.nonEmpty) throw new ErasedType(needed.getName)
-    if (!codec.supports(needed)) throw new NoCodec(needed)
-  }
+  private val inputType = Types.of(inputManifest)
+  private val outputType = Types.of(outputManifest)
+  List(inputType, outputType).find(!codec.supports(_)).foreach(needed => throw new NoCodec(needed))
 
   /** Runs the handler on the input of one recorded run. Build the handler here, with `recorded(fake)` for each of its
     * clients and `recorded.executionContext` for its `Future`s, so that nothing is shared between runs. A handler that
@@ -63,10 +61,19 @@ abstract class HandlerReplay[I, O](description: Description, codec: JsonCodec)(i
     *
     * @param service
     *   the other service as production recorded it, a constant
+    * @param operations
+    *   the recorded operation of each method that production recorded under another name than the method's
+    * @param leftOut
+    *   the classes whose arguments are no part of a request, such as a request context the client takes implicitly. An
+    *   `ExecutionContext` never is
     * @throws Refused
     *   as `Fake.of` does
     */
-  protected final def fake[T: ClassTag](service: String): Fake[T] = Fake.of[T](service, codec)
+  protected final def fake[T: Manifest](
+      service: String,
+      operations: Map[String, String] = Map.empty,
+      leftOut: Set[Class[_]] = Set.empty
+  ): Fake[T] = Fake.of[T](service, codec, operations, leftOut)
 
   final def handler(): String = description.handler
 
@@ -79,10 +86,10 @@ abstract class HandlerReplay[I, O](description: Description, codec: JsonCodec)(i
   final override def rules(): java.util.List[Rule] =
     Collections.unmodifiableList(java.util.Arrays.asList(description.rules: _*))
 
-  final def input(recordedInput: String): I = codec.read(recordedInput, inputClass.runtimeClass).asInstanceOf[I]
+  final def input(recordedInput: String): I = codec.read(recordedInput, inputType).asInstanceOf[I]
 
   final def replay(input: I, calls: RecordedCalls): String =
-    codec.write(RunLoop.run(context => handle(input, new Recorded(calls, context))), outputClass.runtimeClass)
+    codec.write(RunLoop.run(context => handle(input, new Recorded(calls, context))), outputType)
 
   private def javaSet(words: Set[String]): java.util.Set[String] = {
     val set = new java.util.LinkedHashSet[String]

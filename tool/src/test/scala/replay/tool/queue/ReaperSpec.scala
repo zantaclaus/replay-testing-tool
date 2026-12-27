@@ -5,6 +5,7 @@ import doobie.implicits.*
 import doobie.postgres.implicits.*
 
 import java.util.UUID
+import scala.concurrent.duration.DurationInt
 
 class ReaperSpec extends QueueSuite:
 
@@ -26,6 +27,18 @@ class ReaperSpec extends QueueSuite:
       _ <- replayOf("2026120800")
       claimed <- claimBy(queueOf())
       reaped <- reaper.reap
+      row <- hourRow(claimed.attempt)
+    yield
+      assertEquals(reaped, Reaped(requeued = 0, failed = 0))
+      assertEquals(row.status, "running")
+
+  test("a lease ends when its holder promised, whatever lease the instance that reaps has"):
+    val patient = HourQueue(transactor, UUID.randomUUID, settings.copy(lease = 1.hour))
+    val impatientReaper = Reaper(transactor, settings.copy(lease = 1.milli))
+    for
+      _ <- replayOf("2026120800")
+      claimed <- claimBy(patient)
+      reaped <- impatientReaper.reap
       row <- hourRow(claimed.attempt)
     yield
       assertEquals(reaped, Reaped(requeued = 0, failed = 0))
@@ -66,9 +79,11 @@ class ReaperSpec extends QueueSuite:
     val registered = sql"SELECT id FROM instance".query[UUID].to[Set].transact(transactor)
     for
       _ <- List(dead, live)
-        .traverse_(id => sql"INSERT INTO instance (id, hours_in_flight) VALUES ($id, 2)".update.run)
+        .traverse_(id =>
+          sql"INSERT INTO instance (id, hours_in_flight, lease_until) VALUES ($id, 2, now() + interval '30 seconds')".update.run
+        )
         .transact(transactor)
-      _ <- sql"UPDATE instance SET heartbeat_at = now() - interval '1 hour' WHERE id = $dead".update.run
+      _ <- sql"UPDATE instance SET lease_until = now() - interval '1 second' WHERE id = $dead".update.run
         .transact(transactor)
       _ <- reaper.reap
       left <- registered

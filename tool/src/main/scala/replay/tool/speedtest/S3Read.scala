@@ -3,6 +3,7 @@ package replay.tool.speedtest
 import cats.data.EitherT
 import cats.effect.IO
 import cats.syntax.all.*
+import org.typelevel.log4cats.slf4j.Slf4jLogger
 import replay.domain.Hour
 import replay.recording.{DataFile, Export, ExportFailure, RunReader}
 import replay.tool.settings.SpeedTestSettings
@@ -15,6 +16,8 @@ import scala.util.Using
   * counted and dropped.
   */
 private[speedtest] object S3Read:
+
+  private val logger = Slf4jLogger.getLogger[IO]
 
   def measure(exported: Export, settings: SpeedTestSettings)(hour: Hour): IO[Measurement] =
     StepClock.measure: clock =>
@@ -42,9 +45,13 @@ private[speedtest] object S3Read:
             (counted, batch).mapN((sum, runs) => runs.foldLeft(sum)((sum, found) => sum + RunCount.of(found.run)))
 
   private def reading[A](read: => Either[ExportFailure, A]): IO[Either[SpeedTestFailure, A]] =
-    IO.interruptible(read).map(_.leftMap(failure))
+    IO.interruptible(read)
+      .flatMap:
+        case Right(value) => IO.pure(Right(value))
+        case Left(ExportFailure.NoExport) => IO.pure(Left(SpeedTestFailure.NoExport))
+        case Left(ExportFailure.Unreadable(exception)) => failed(SpeedTestFailure.UnreadableExport, exception)
+        case Left(ExportFailure.Transport(exception)) => failed(SpeedTestFailure.BucketUnreachable, exception)
 
-  private def failure(of: ExportFailure): SpeedTestFailure = of match
-    case ExportFailure.NoExport => SpeedTestFailure.NoExport
-    case ExportFailure.Unreadable(_) => SpeedTestFailure.UnreadableExport
-    case ExportFailure.Transport(_) => SpeedTestFailure.BucketUnreachable
+  /** The page shows the failure's word alone, so the class of what was thrown is logged. */
+  private def failed(failure: SpeedTestFailure, exception: String): IO[Either[SpeedTestFailure, Nothing]] =
+    logger.warn(s"the S3 speed test failed: ${failure.word}: $exception").as(Left(failure))

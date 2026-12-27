@@ -1,6 +1,7 @@
 package replay.adapter;
 
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * A statement about a known difference between the new code and production, on a path pattern.
@@ -15,12 +16,13 @@ import java.util.regex.Pattern;
  *
  * <p>A pattern has the same three forms. A segment is a field name, {@code *} (exactly one segment)
  * or {@code **} (any number of segments, also none). {@code <service>} and {@code <operation>} are
- * a name or {@code *}. A name is a letter or underscore, then up to 63 letters, digits, underscores
- * or hyphens.
+ * a name or {@code *}. What a name is, {@link Name} says.
  *
- * <p>List indexes, ids and any other segment that is not shaped like a name are shown as {@code *}
- * in every path, so that one difference across many runs is one group. A pattern therefore cannot
- * name an index: write <code>state:/lines/&#42;/total</code>, not {@code state:/lines/0/total}.
+ * <p>List indexes, ids and any other segment that is not a name are shown as {@code *} in every
+ * path, so that one difference across many runs is one group. A pattern that named one would never
+ * match and is refused: write <code>state:/lines/&#42;/total</code>, not
+ * {@code state:/lines/0/total}, and <code>state:/member/&#42;</code> for a field
+ * {@code address-line-1}.
  *
  * <p>Rules are made in two steps, so that none exists without saying whether it is approved and
  * why:
@@ -64,23 +66,32 @@ public record Rule(Kind kind, String pattern, boolean approved, String why) {
    * Checks the rule. Prefer the factories {@link #ignore}, {@link #presence}, {@link #mask} and
    * {@link #expected}.
    *
-   * @throws IllegalArgumentException when the kind is missing, the pattern is missing or not one of
-   *     the three forms, or the reason is missing or blank. Rules are constants, so this stops the
-   *     image build and never a replay
+   * @throws InvalidRule when the kind is missing, the pattern is missing, not one of the three forms
+   *     or names what is not a name, or the reason is missing or blank. Rules are constants, so this
+   *     stops the image build and never a replay
    */
   public Rule {
     if (kind == null) {
-      throw new IllegalArgumentException(
+      throw new InvalidRule(
           "a rule needs a kind: make it with Rule.ignore, Rule.presence, Rule.mask or Rule.expected");
     }
     if (pattern == null) {
-      throw new IllegalArgumentException("a rule needs a pattern" + FORMS);
+      throw new InvalidRule("a rule needs a pattern" + FORMS);
     }
     if (!PATTERN.matcher(pattern).matches()) {
-      throw new IllegalArgumentException("not a rule pattern: " + pattern + FORMS);
+      throw new InvalidRule("not a rule pattern: " + pattern + FORMS);
     }
+    Stream.of(pattern.split("[:/.]"))
+        .filter(part -> !part.isEmpty() && !part.startsWith("*") && !Name.isName(part))
+        .findFirst()
+        .ifPresent(
+            part -> {
+              throw new InvalidRule(
+                  "not a rule pattern: " + pattern + " (" + part + " looks like an id, which a path shows as *:"
+                      + " write * in its place)");
+            });
     if (why == null || why.isBlank()) {
-      throw new IllegalArgumentException(
+      throw new InvalidRule(
           "the rule on " + pattern + " needs a reason: say why in approved(...) or proposed(...)");
     }
   }

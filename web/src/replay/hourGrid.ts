@@ -1,6 +1,6 @@
 import type { HourProgress } from '../api/replays';
 import { dateOf, hourDayLabel, hourLabel, hourOfDay, type Hour } from '../time/hour';
-import { counted } from '../words';
+import { counted, formatCount } from '../words';
 
 export type HourCell = {
   hour: Hour;
@@ -58,7 +58,7 @@ function standing(hour: HourProgress): string[] {
         'running',
         hour.runsTotal === undefined
           ? `${counted(hour.runsDone, 'run')} so far`
-          : `${hour.runsDone.toLocaleString('en-US')} of ${counted(hour.runsTotal, 'run')}`,
+          : `${formatCount(hour.runsDone)} of ${counted(hour.runsTotal, 'run')}`,
         `attempt ${hour.attempt}`,
       ];
     case 'finished':

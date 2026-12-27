@@ -1,8 +1,6 @@
 package replay.kit
 
-import replay.adapter.RecordedCalls
-
-import java.lang.reflect.Method
+import replay.adapter.{Name, RecordedCalls}
 
 /** One client method as the recorded call `<service>.<operation>`. */
 private[kit] final class Operation private (service: String, operation: String, request: Request, answer: Answer) {
@@ -14,11 +12,19 @@ private[kit] final class Operation private (service: String, operation: String, 
 
 private[kit] object Operation {
 
-  /** @throws Refused
+  /** @param leftOut
+    *   the classes whose arguments are no part of a request
+    * @throws Refused
     *   `NotACallName`, or what `Request.of` and `Answer.of` refuse
     */
-  def of(service: String, method: Method, codec: JsonCodec): Operation = {
-    if (!CallNames.isName(method.getName)) throw new NotACallName(method.getName)
-    new Operation(service, method.getName, Request.of(method, codec), Answer.of(method, codec))
+  def of(
+      service: String,
+      operation: String,
+      client: ClientMethod,
+      codec: JsonCodec,
+      leftOut: Set[Class[_]]
+  ): Operation = {
+    if (!Name.isName(operation)) throw new NotACallName(operation)
+    new Operation(service, operation, Request.of(client, codec, leftOut), Answer.of(client, codec))
   }
 }

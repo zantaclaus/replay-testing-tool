@@ -47,15 +47,18 @@ it('a saved attempt reached every step', () => {
 it('an attempt that failed names its failure and the steps it never reached', () => {
   const row = attemptRow(attemptOf('2026120802', 1));
 
-  expect(row).toMatchObject({ ending: 'Hour failed: bucket unreachable', tone: 'red' });
+  expect(row).toMatchObject({ ending: 'Not replayed: bucket unreachable', tone: 'warn' });
   expect(row.steps.filter((step) => !step.reached).map((step) => step.label)).toEqual([
     'Replay',
     'Save',
   ]);
 });
 
-it('an attempt that lost its JVM says so', () => {
-  expect(attemptRow(attemptOf('2026120802', 2))).toMatchObject({ ending: 'JVM lost', tone: 'red' });
+it('an attempt that lost its JVM says how', () => {
+  expect(attemptRow(attemptOf('2026120802', 2))).toMatchObject({
+    ending: 'JVM lost: exited 137',
+    tone: 'red',
+  });
 });
 
 it('an attempt that has not ended is in flight', () => {

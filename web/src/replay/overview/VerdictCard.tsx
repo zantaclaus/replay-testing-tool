@@ -3,9 +3,10 @@ import type { Report } from '../../api/report';
 import { paths } from '../../app/paths';
 import { Card } from '../../design/Card';
 import { CountUp } from '../../design/motion';
+import { SegmentBar } from '../../design/SegmentBar';
 import text from '../../design/text.module.css';
-import { VerdictBar, VerdictDot } from '../../design/VerdictBar';
-import { verdictShares, verdictSummary } from '../../replays/verdicts';
+import { VerdictDot } from '../../replays/VerdictDot';
+import { verdictSegments, verdictShares, verdictSummary } from '../../replays/verdicts';
 import { counted, shareLabel } from '../../words';
 import { GROUP_VERDICTS } from '../not-a-match/groups';
 import styles from './OverviewTab.module.css';
@@ -60,9 +61,9 @@ export function VerdictCard({ replayId, report }: Props) {
           )}
         </div>
       </div>
-      <VerdictBar
+      <SegmentBar
         label={`All runs by verdict: ${verdictSummary(inLegendOrder)}`}
-        segments={inLegendOrder}
+        segments={verdictSegments(inLegendOrder)}
         height={12}
         pills
       />

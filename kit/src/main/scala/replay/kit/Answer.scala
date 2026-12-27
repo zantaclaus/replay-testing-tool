@@ -1,6 +1,6 @@
 package replay.kit
 
-import java.lang.reflect.{Method, ParameterizedType, Type}
+import java.lang.reflect.{ParameterizedType, Type}
 import scala.concurrent.Future
 import scala.runtime.BoxedUnit
 import scala.util.control.NonFatal
@@ -28,32 +28,31 @@ private[kit] final class Answer private (inFuture: Boolean, readAs: Option[Type]
 
   private def read(response: String): AnyRef = readAs match {
     case None => BoxedUnit.UNIT
-    case Some(valueType) =>
-      try codec.read(response, valueType).asInstanceOf[AnyRef]
-      catch { case NonFatal(failure) => throw new AnswerNotDecoded(failure) }
+    case Some(valueType) => Answer.decoded(response)(codec.read(_, valueType)).asInstanceOf[AnyRef]
   }
 }
 
 private[kit] object Answer {
 
+  /** @throws AnswerNotDecoded
+    *   when `decode` fails on the response
+    */
+  def decoded[A](response: String)(decode: String => A): A =
+    try decode(response)
+    catch { case NonFatal(failure) => throw new AnswerNotDecoded(failure) }
+
   /** @throws Refused
     *   `ErasedType` or `NoCodec`
     */
-  def of(method: Method, codec: JsonCodec): Answer = {
-    val (inFuture, answered) = method.getGenericReturnType match {
+  def of(client: ClientMethod, codec: JsonCodec): Answer = {
+    val (inFuture, answered) = client.returnType match {
       case future: ParameterizedType if future.getRawType == classOf[Future[_]] =>
         (true, future.getActualTypeArguments.head)
       case other => (false, other)
     }
-    if (isErased(answered)) throw new ErasedType(s"what ${Refused.named(method)} returns")
+    if (Types.isErased(answered)) throw new ErasedType(s"what ${Refused.named(client.method)} returns")
     val isUnit = answered == java.lang.Void.TYPE || answered == classOf[BoxedUnit]
     if (!isUnit && !codec.supports(answered)) throw new NoCodec(answered)
     new Answer(inFuture, if (isUnit) None else Some(answered), codec)
-  }
-
-  private def isErased(answered: Type): Boolean = answered match {
-    case plain: Class[_] => plain == classOf[Object]
-    case generic: ParameterizedType => generic.getActualTypeArguments.exists(isErased)
-    case _ => true
   }
 }

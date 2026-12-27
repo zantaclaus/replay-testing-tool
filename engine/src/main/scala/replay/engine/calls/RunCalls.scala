@@ -19,7 +19,8 @@ private[engine] final class RunCalls(recorded: Vector[RecordedCall], rules: Rule
   def answer(service: String, operation: String, request: String): String = synchronized:
     if closed then throw new IllegalStateException("the run has ended")
     if failure.isDefined then throw new RunCalls.Refused
-    CallName.parse(service, operation) match
+    // A null is no name either. It is refused like any other, for the mark has to be set before anything is thrown.
+    Option(service).zip(Option(operation)).flatMap(CallName.parse(_, _)) match
       case None => refuse(CallFailure.MalformedName)
       case Some(call) =>
         // A request that is not JSON is compared as the text it is, so it shows as a `type` difference.
@@ -37,7 +38,9 @@ private[engine] final class RunCalls(recorded: Vector[RecordedCall], rules: Rule
     val neverAsked = unanswered.map(call => Difference(Path.call(call.name), DifferenceKind.Missing))
     CallsOutcome(failure, requestDifferences ++ neverAsked)
 
-  /** The recorded call that answers, with the differences of its request: the first equal one, or else the nearest. */
+  /** The recorded call that answers, with the differences of its request: the first equal one, or else the nearest.
+    * Only the calls asked so far are known, so the nearest may be the equal of a request that is asked later.
+    */
   private def best(call: CallName, asked: Json): Option[(RecordedCall, List[Difference])] =
     // Lazy and remembered: the search stops at an equal request, and no candidate is compared twice.
     val candidates = unanswered

@@ -1,9 +1,10 @@
 package replay.tool.images
 
 import cats.effect.IO
+import replay.domain.Digest
 import replay.tool.images.Fixtures.*
 import replay.tool.images.ImageFailure.UnknownImage
-import replay.tool.images.ImageReference.PullRequest
+import replay.tool.images.ImageReference.Tag
 import replay.tool.settings.{ByteSize, ImageCacheSettings}
 
 import java.nio.file.Path
@@ -16,7 +17,10 @@ class ImagePullSpec extends RegistrySuite:
   private def cacheOf(repository: Repository)(test: (ImageCache, Path) => IO[Unit]): IO[Unit] =
     temporaryFolder.use: folder =>
       ImageCache
-        .open(ImageCacheSettings(folder, ByteSize.megabytes(64)), ImagePull(repository.read()).into)
+        .open(
+          ImageCacheSettings(folder, ByteSize.megabytes(64)),
+          ImagePull(repository.read(), ByteSize.megabytes(64)).into
+        )
         .flatMap(test(_, folder))
 
   private def filesOf(cache: ImageCache, pin: ImagePin): IO[Either[ImageFailure, Map[String, String]]] =
@@ -44,16 +48,16 @@ class ImagePullSpec extends RegistrySuite:
       _ <- repository.push(first, "PR-7")
       _ <- cacheOf(repository)((cache, _) => filesOf(cache, first.pin) >> filesOf(cache, first.pin).void)
       downloads <- repository.downloads
-    yield assertEquals(downloads.sorted, first.layers.map(Digest.of(_).written).sorted)
+    yield assertEquals(downloads.sorted, first.layers.map(Digest.of(_).text).sorted)
 
   test("moving a tag after it was resolved does not change what its pin pulls"):
     for
       repository <- repository
       _ <- repository.push(first, "PR-7")
       images <- Images(repository.read())
-      resolved <- images.image(PullRequest(7)).map(_.toOption.get.pin)
+      resolved <- images.image(Tag(pullRequest(7))).map(_.toOption.get.pin)
       _ <- repository.push(second, "PR-7")
-      moved <- images.image(PullRequest(7)).map(_.toOption.get.pin)
+      moved <- images.image(Tag(pullRequest(7))).map(_.toOption.get.pin)
       _ <- cacheOf(repository): (cache, _) =>
         filesOf(cache, resolved).assertEquals(Right(first.files)) >>
           filesOf(cache, moved).assertEquals(Right(second.files))

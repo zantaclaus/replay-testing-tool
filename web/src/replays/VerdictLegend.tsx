@@ -1,4 +1,4 @@
-import { VerdictDot } from '../design/VerdictBar';
+import { VerdictDot } from './VerdictDot';
 import { VERDICTS, verdictLabel } from './verdicts';
 import styles from './VerdictLegend.module.css';
 

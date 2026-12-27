@@ -1,7 +1,7 @@
 package replay.tool.supervisor
 
 import replay.domain.{NonMatchRun, RuleHits, VerdictCounts}
-import replay.protocol.{HourFailure, HourGroup, HourTimings, StartFailure}
+import replay.protocol.{DescribeFailure, HourFailure, HourGroup, HourTimings, StartFailure}
 
 /** How an attempt ended. */
 sealed trait HourOutcome
@@ -24,18 +24,31 @@ object HourOutcome:
       timings: HourTimings
   ) extends HourOutcome
 
-  final case class Failed(failure: HourFailure) extends HourOutcome
+  /** The JVM could not replay the hour.
+    *
+    * @param exception
+    *   the class of what was thrown, when an exception is why
+    */
+  final case class Failed(failure: HourFailure, exception: Option[String]) extends HourOutcome
 
   /** The tool cancelled the attempt. */
   case object Cancelled extends HourOutcome
 
-  /** The JVM replays nothing more: every attempt it held ends this way, and so does every attempt started later. */
+  /** The JVM had been lost before it was asked for the hour, so the hour had no part in that. */
+  final case class NotStarted(cause: JvmLoss) extends HourOutcome
+
+  /** The JVM replays nothing more: every attempt it held ends this way. So does every attempt started later, but on a
+    * lost JVM that one is [[NotStarted]].
+    */
   sealed trait JvmEnded extends HourOutcome
 
   /** The only one of the three that another JVM may get right. */
   final case class JvmLost(cause: JvmLoss) extends JvmEnded
 
-  final case class StartFailed(failure: StartFailure) extends JvmEnded
+  /** @param fault
+    *   what is wrong with the image or its adapter, when the engine said so
+    */
+  final case class StartFailed(failure: StartFailure, fault: Option[DescribeFailure]) extends JvmEnded
 
   /** @param engine
     *   the version the JVM said it speaks; none when its first frame was not `Ready`

@@ -3,8 +3,9 @@ package replay.imagebuild
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
 import munit.FunSuite
 import replay.imagebuild.Fixtures.*
+import replay.testing.ClosedPort
 
-import java.net.{InetSocketAddress, ServerSocket, URI}
+import java.net.{InetSocketAddress, URI}
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import scala.jdk.CollectionConverters.*
@@ -46,42 +47,42 @@ class PushFailureSpec extends FunSuite:
 
   test("a registry that answers with an error fails the push at that step, with the status"):
     Using.resource(new FakeRegistry(status(500))): fake =>
-      assertEquals(fake.registry().push(image, List(Commit)), Left(PushFailure.Refused("a blob check", 500)))
+      assertEquals(fake.registry().push(image, List(commit.text)), Left(PushFailure.Refused("a blob check", 500)))
 
   test("a registry that refuses an upload gets no manifest, so no tag names a missing blob"):
     val refusingUploads =
       (exchange: HttpExchange) => status(if exchange.getRequestMethod == "HEAD" then 404 else 403)(exchange)
 
     Using.resource(new FakeRegistry(refusingUploads)): fake =>
-      val pushed = fake.registry().push(image, List(Commit))
+      val pushed = fake.registry().push(image, List(commit.text))
 
       assertEquals(pushed, Left(PushFailure.Refused("the start of a blob upload", 403)))
       assertEquals(fake.asked.filter(_.contains("/manifests/")), Nil)
 
-  test("a registry that holds every blob is sent only the manifest, once per tag"):
-    val holdingBlobs =
-      (exchange: HttpExchange) => status(if exchange.getRequestMethod == "HEAD" then 200 else 201)(exchange)
+  for held <- List(200, 302, 307) do
+    test(s"a registry that answers $held to a blob check holds the blob, and is sent only the manifest, once per tag"):
+      val holdingBlobs =
+        (exchange: HttpExchange) => status(if exchange.getRequestMethod == "HEAD" then held else 201)(exchange)
 
-    Using.resource(new FakeRegistry(holdingBlobs)): fake =>
-      val pushed = fake.registry().push(image, List(Commit, "PR-7"))
+      Using.resource(new FakeRegistry(holdingBlobs)): fake =>
+        val pushed = fake.registry().push(image, List(commit.text, "PR-7"))
 
-      assertEquals(pushed, Right(()))
-      assertEquals(
-        fake.asked.filterNot(_.startsWith("HEAD ")),
-        List(s"PUT /v2/replay/orders/manifests/$Commit", "PUT /v2/replay/orders/manifests/PR-7")
-      )
+        assertEquals(pushed, Right(()))
+        assertEquals(
+          fake.asked.filterNot(_.startsWith("HEAD ")),
+          List(s"PUT /v2/replay/orders/manifests/${commit.text}", "PUT /v2/replay/orders/manifests/PR-7")
+        )
 
   test("a registry that does not answer in time fails the push; nothing waits for it for ever"):
     Using.resource(new FakeRegistry(_ => ())): silent =>
-      val pushed = silent.registry(requestTimeout = Duration.ofMillis(300)).push(image, List(Commit))
+      val pushed = silent.registry(requestTimeout = Duration.ofMillis(300)).push(image, List(commit.text))
 
       assertEquals(pushed, Left(PushFailure.Unreachable("a blob check", "java.net.http.HttpTimeoutException")))
 
   test("a registry that is not there fails the push"):
-    val unusedPort = Using.resource(new ServerSocket(0))(_.getLocalPort)
     val registry =
       new Registry(
-        URI.create(s"http://localhost:$unusedPort"),
+        ClosedPort.address(),
         "replay/orders",
         credentials = None,
         Duration.ofSeconds(5),
@@ -89,13 +90,13 @@ class PushFailureSpec extends FunSuite:
       )
 
     assertEquals(
-      registry.push(image, List(Commit)),
+      registry.push(image, List(commit.text)),
       Left(PushFailure.Unreachable("a blob check", "java.net.ConnectException"))
     )
 
   test("a registry that asks who is pushing fails the push when no credentials were given, naming the variables"):
     Using.resource(new FakeRegistry(status(401))): fake =>
-      val pushed = fake.registry().push(image, List(Commit))
+      val pushed = fake.registry().push(image, List(commit.text))
 
       assertEquals(pushed, Left(PushFailure.CredentialsNeeded("a blob check")))
       assertEquals(

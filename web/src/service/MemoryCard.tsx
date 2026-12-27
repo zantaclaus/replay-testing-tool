@@ -1,9 +1,10 @@
 import type { ServiceReadiness } from '../api/service';
 import { Card, CardTitle } from '../design/Card';
-import { CountUp, formatCount } from '../design/motion';
+import { CountUp } from '../design/motion';
 import { ProgressBar } from '../design/ProgressBar';
 import { Skeleton } from '../design/Skeleton';
 import text from '../design/text.module.css';
+import { formatCount } from '../words';
 import styles from './MemoryCard.module.css';
 
 type Props = {

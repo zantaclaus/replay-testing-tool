@@ -17,14 +17,17 @@ final class Recorded private[kit] (calls: RecordedCalls, context: ExecutionConte
   /** This run's client of a fake the adapter declared. */
   def apply[T](fake: Fake[T]): T = fake.answeredFrom(calls)
 
-  /** One recorded call made by hand, for a client method no fake can be derived for: write that client yourself and let
-    * it ask here. `service` and `operation` must be constants.
+  /** One recorded call made by hand, for a client that is no trait: write that client yourself and let it ask here. For
+    * a trait with a method no fake can derive, [[HandWritten]] keeps the other methods derived. `service` and
+    * `operation` must be constants.
     *
     * @param request
     *   the request as a JSON document, in the shape production recorded it
     * @param decode
     *   reads the recorded response
+    * @throws AnswerNotDecoded
+    *   when `decode` fails
     */
   def call[A](service: String, operation: String, request: String)(decode: String => A): A =
-    decode(calls.answer(service, operation, request))
+    Answer.decoded(calls.answer(service, operation, request))(decode)
 }

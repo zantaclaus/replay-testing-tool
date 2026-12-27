@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 object Fixtures:
 
+  export replay.domain.Fixtures.hour
+
   val seed = 42L
 
   /** Small enough that an afternoon hour is a few hundred runs. */
@@ -20,8 +22,6 @@ object Fixtures:
 
   val night: Hour = hour("2026120103")
   val afternoon: Hour = hour("2026120113")
-
-  def hour(text: String): Hour = Hour.parse(text).get
 
   def runsOf(hour: Hour, seed: Long = seed, peak: Int = peak, mix: Mix = everyKindOften): Vector[GeneratedRun] =
     HourRuns.of(seed, hour, peak, mix).toVector

@@ -1,7 +1,6 @@
 package replay.tool.queue
 
 import cats.effect.IO
-import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import replay.tool.settings.QueueSettings
@@ -12,12 +11,14 @@ import replay.tool.settings.QueueSettings
 final class Reaper(transactor: Transactor[IO], settings: QueueSettings):
 
   def reap: IO[Reaped] =
-    (Reaper.expireLeases(settings).unique <* Reaper.forgetInstances(settings).run).transact(transactor)
+    val pass =
+      for
+        reaped <- Reaper.expireLeases(settings).unique
+        _ <- Reaper.forgetInstances.run
+      yield reaped
+    pass.transact(transactor)
 
 object Reaper:
-
-  private def leaseAgo(settings: QueueSettings): Fragment =
-    fr"now() - make_interval(secs => ${settings.lease.toMillis / 1000.0})"
 
   /** An hour whose lease expired returns to the queue or fails, and its attempt ends as `lease lost`. It may be claimed
     * at once: the lease it waited out was its pause. An hour locked right now is being saved by its holder and is left
@@ -29,8 +30,8 @@ object Reaper:
       fr"""WHERE (replay_id, hour) IN (
               SELECT replay_id, hour
               FROM replay_hour
-              WHERE status = ${HourStatus.Running.inStatement} AND heartbeat_at <""" ++ leaseAgo(settings) ++
-      fr"""FOR UPDATE SKIP LOCKED)
+              WHERE status = ${HourStatus.Running.inStatement} AND lease_until < now()
+              FOR UPDATE SKIP LOCKED)
               AND status = ${HourStatus.Running}
             RETURNING replay_id, hour, attempt, status
           ), ended AS (
@@ -44,5 +45,4 @@ object Reaper:
           FROM expired""").query[Reaped]
 
   /** An instance that died without removing itself. One that was only slow registers again at its next heartbeat. */
-  private[queue] def forgetInstances(settings: QueueSettings): Update0 =
-    (fr"DELETE FROM instance WHERE heartbeat_at <" ++ leaseAgo(settings)).update
+  private[queue] val forgetInstances: Update0 = sql"DELETE FROM instance WHERE lease_until < now()".update

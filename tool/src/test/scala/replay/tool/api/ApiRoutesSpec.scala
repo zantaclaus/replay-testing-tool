@@ -5,8 +5,9 @@ import io.circe.Json
 import io.circe.syntax.*
 import munit.CatsEffectSuite
 import org.http4s.Method.{DELETE, GET, POST}
+import org.http4s.headers.`Content-Type`
 import org.http4s.implicits.*
-import org.http4s.{Method, Request, Status, Uri}
+import org.http4s.{Headers, MediaType, Method, Request, Status, Uri}
 import replay.tool.CapturedLogs
 import replay.tool.api.Fixtures.*
 import replay.tool.coverage.SourceText
@@ -14,6 +15,7 @@ import replay.tool.health.ServiceReadiness
 import replay.tool.images.{Image, ImageList}
 import replay.tool.replays.*
 import replay.tool.speedtest.*
+import replay.tool.vocabulary.ReplayStatus
 
 import java.util.UUID
 
@@ -21,8 +23,9 @@ class ApiRoutesSpec extends CatsEffectSuite:
 
   private val id = UUID.fromString("7f3c2a10-5b1e-4c1d-9a55-0d2f6f1f3b01")
 
-  private def asked(api: Api, method: Method, uri: Uri, body: String = ""): IO[Answer] =
-    ask(HttpApi.app(api, noPages), Request[IO](method, uri).withEntity(body))
+  private def asked(api: Api, method: Method, uri: Uri, body: String = "", headers: Headers = Headers.empty) =
+    val asJson = `Content-Type`(MediaType.application.json)
+    ask(HttpApi.app(api, noPages), Request[IO](method, uri).withEntity(body).putHeaders(asJson).putHeaders(headers))
 
   private def error(word: String, field: Option[String] = None): Option[Json] =
     Some(Json.obj("error" -> word.asJson, "field" -> field.asJson).dropNullValues)
@@ -52,6 +55,7 @@ class ApiRoutesSpec extends CatsEffectSuite:
     StartRefusal.AdapterApiUnsupported -> (Status.BadRequest, "adapter-api unsupported", "image"),
     StartRefusal.NoImage(ImageProblem.InvalidReference) -> (Status.BadRequest, "invalid image reference", "image"),
     StartRefusal.NoImage(ImageProblem.AmbiguousCommit) -> (Status.BadRequest, "ambiguous commit", "image"),
+    StartRefusal.NoImage(ImageProblem.NotAReplayImage) -> (Status.BadRequest, "not a replay image", "image"),
     StartRefusal.NoImage(ImageProblem.UnknownImage) -> (Status.NotFound, "unknown image", "image"),
     StartRefusal.NoImage(ImageProblem.RegistryFailed) -> (Status.BadGateway, "registry failed", "image")
   )
@@ -78,6 +82,44 @@ class ApiRoutesSpec extends CatsEffectSuite:
   test("a body that is not JSON answers 400 invalid request"):
     asked(unused, POST, uri"/replays", "{ not json").map: answer =>
       assertEquals((answer.status, answer.body), (Status.BadRequest, error("invalid request")))
+
+  test("a body that is not sent as JSON answers 400 invalid request, whatever it holds"):
+    val asText = Headers(`Content-Type`(MediaType.text.plain))
+
+    asked(unused, POST, uri"/replays", sampleText("replays.start.request.json"), asText).map: answer =>
+      assertEquals((answer.status, answer.body), (Status.BadRequest, error("invalid request")))
+
+  private val toTheTool = "Host" -> "replay.example.com:8080"
+  private val fromOtherSites = List(
+    Headers("Sec-Fetch-Site" -> "cross-site"),
+    Headers("Sec-Fetch-Site" -> "same-site"),
+    Headers(toTheTool, "Origin" -> "http://elsewhere.example.com"),
+    Headers(toTheTool, "Origin" -> "http://replay.example.com:9090"),
+    Headers(toTheTool, "Origin" -> "null")
+  )
+  private val fromTheTool = List(
+    Headers("Sec-Fetch-Site" -> "same-origin", "Origin" -> "https://replay.example.com"),
+    Headers(toTheTool, "Origin" -> "http://replay.example.com:8080"),
+    Headers(toTheTool)
+  )
+
+  for headers <- fromOtherSites do
+    test(s"a POST that a page of another site makes a browser send answers 403: ${headers.headers.mkString(", ")}"):
+      asked(unused, POST, uri"/replays" / id.toString / "stop", headers = headers).map: answer =>
+        assertEquals((answer.status, answer.body), (Status.Forbidden, error("cross-site request")))
+
+  for headers <- fromTheTool do
+    test(s"a POST of the tool's own pages, or of no browser, is let through: ${headers.headers.mkString(", ")}"):
+      val api = unused.copy(stopReplay = _ => IO.pure(Right(())))
+
+      asked(api, POST, uri"/replays" / id.toString / "stop", headers = headers).map: answer =>
+        assertEquals(answer.status, Status.NoContent)
+
+  test("a GET that comes from another site is answered, as a link to the tool is"):
+    val api = unused.copy(alive = IO.pure(true))
+
+    asked(api, GET, uri"/liveness", headers = Headers("Sec-Fetch-Site" -> "cross-site")).map: answer =>
+      assertEquals(answer.status, Status.NoContent)
 
   test("a body over the size limit answers 400 invalid request"):
     val padded = sample("replays.start.request.json").mapObject(_.add("padding", ("x" * Answers.MaxBodyBytes).asJson))
@@ -109,7 +151,7 @@ class ApiRoutesSpec extends CatsEffectSuite:
   test("GET /replays takes a filter that is sent empty as a filter left out"):
     for
       filters <- IO.ref(List.empty[ReplayFilter])
-      api = unused.copy(replays = filter => filters.update(_ :+ filter).as(ReplayList(Nil)))
+      api = unused.copy(replays = filter => filters.update(_ :+ filter).as(ReplayList(Nil, more = false)))
       _ <- asked(api, GET, uri"/replays?status=&handler=&q=")
       filters <- filters.get
     yield assertEquals(filters, List(ReplayFilter()))
@@ -117,6 +159,11 @@ class ApiRoutesSpec extends CatsEffectSuite:
   test("GET /replays with a status that is none of the statuses answers 400 and names the parameter"):
     asked(unused, GET, uri"/replays?status=sleeping").map: answer =>
       assertEquals((answer.status, answer.body), (Status.BadRequest, error("invalid request", Some("status"))))
+
+  for parameter <- List("handler", "q") do
+    test(s"GET /replays with a control character in $parameter answers 400 and names the parameter"):
+      asked(unused, GET, uri"/replays".withQueryParam(parameter, "a\u0000b")).map: answer =>
+        assertEquals((answer.status, answer.body), (Status.BadRequest, error("invalid request", Some(parameter))))
 
   private val replaySamples = List(
     "replay.queued.json",
@@ -202,15 +249,16 @@ class ApiRoutesSpec extends CatsEffectSuite:
   test("GET /images/{reference} answers the image the reference names, a pin with its @ and : included"):
     val image = sampleAs[Image]("image.json")
     val api = unused.copy(image =
-      reference => IO.pure(Either.cond(reference == image.pin.written, image, ImageProblem.UnknownImage))
+      reference => IO.pure(Either.cond(reference == image.pin.text, image, ImageProblem.UnknownImage))
     )
 
-    asked(api, GET, uri"/images" / image.pin.written).map: answer =>
+    asked(api, GET, uri"/images" / image.pin.text).map: answer =>
       assertEquals((answer.status, answer.body), (Status.Ok, Some(sample("image.json"))))
 
   private val imageProblems = List(
     ImageProblem.InvalidReference -> (Status.BadRequest, "invalid image reference"),
     ImageProblem.AmbiguousCommit -> (Status.BadRequest, "ambiguous commit"),
+    ImageProblem.NotAReplayImage -> (Status.BadRequest, "not a replay image"),
     ImageProblem.UnknownImage -> (Status.NotFound, "unknown image"),
     ImageProblem.RegistryFailed -> (Status.BadGateway, "registry failed")
   )
@@ -241,7 +289,7 @@ class ApiRoutesSpec extends CatsEffectSuite:
       assertEquals((answer.status, answer.body), (Status.Accepted, Some(sample("pull-tests.start.response.json"))))
 
   test("POST /pull-tests while the instance runs a speed test answers 409 speed test already running"):
-    val api = unused.copy(startSpeedTest = _ => IO.pure(Left(SpeedTests.AlreadyRunning)))
+    val api = unused.copy(startSpeedTest = _ => IO.pure(Left(SpeedTestRefusal.AlreadyRunning)))
 
     asked(api, POST, uri"/pull-tests", sampleText("pull-tests.start.request.json")).map: answer =>
       assertEquals((answer.status, answer.body), (Status.Conflict, error("speed test already running")))
@@ -294,10 +342,13 @@ class ApiRoutesSpec extends CatsEffectSuite:
     asked(unused.copy(started = IO.pure(false)), GET, uri"/readiness").map: answer =>
       assertEquals(answer.status, Status.ServiceUnavailable)
 
-  test("GET /liveness answers 204 whatever else is the matter"):
-    asked(unused, GET, uri"/liveness").map(answer =>
-      assertEquals((answer.status, answer.body), (Status.NoContent, None))
-    )
+  test("GET /liveness answers 204 while the instance works, before it has started too, and 503 when it is stuck"):
+    for
+      working <- asked(unused.copy(alive = IO.pure(true)), GET, uri"/liveness")
+      stuck <- asked(unused.copy(alive = IO.pure(false)), GET, uri"/liveness")
+    yield
+      assertEquals((working.status, working.body), (Status.NoContent, None))
+      assertEquals(stuck.status, Status.ServiceUnavailable)
 
   for (method, uri) <- List(GET -> uri"/nowhere", DELETE -> uri"/replays", GET -> uri"/replays/not-an-id") do
     test(s"$method $uri is no endpoint and answers 404 not found"):

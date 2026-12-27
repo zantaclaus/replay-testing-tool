@@ -10,8 +10,8 @@ import replay.tool.CapturedLogs
 import replay.tool.Eventually.eventuallySeen
 import replay.tool.database.{Database, EmptyDatabase}
 import replay.tool.queue.HourStatus
-import replay.tool.replays.{ReplayStatus, Totals}
 import replay.tool.report.Fixtures.*
+import replay.tool.vocabulary.{ReplayStatus, ReportWarning, Totals}
 
 import java.util.UUID
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
@@ -25,7 +25,14 @@ class FinalizeSpec extends EmptyDatabase:
 
   /** A finalizer of a new instance that builds real reports. */
   private def finalizer(coverage: IO[CoverageOutcome] = IO.pure(CoverageOutcome(noGaps, Nil))): Finalize =
-    Finalize(transactor, UUID.randomUUID, queue, examplesPerGroup = 3, (_, _) => IO.none, _ => coverage)
+    Finalize(
+      transactor,
+      UUID.randomUUID,
+      queue,
+      examplesPerGroup = 3,
+      (_, _) => IO.pure(Some(description())),
+      _ => coverage
+    )
 
   /** A finalizer of a new instance whose report is whatever `build` says. */
   private def finalizerThat(build: FinalizeClaim => IO[Report], heartbeat: FiniteDuration = queue.heartbeat): Finalize =
@@ -37,16 +44,16 @@ class FinalizeSpec extends EmptyDatabase:
     run(insertReplay(status, coverage).flatTap(insertFinishedHour(_, midnight, matched = 9, statusChanged -> 1)))
 
   private def leaseRunsOut(replay: UUID): IO[Unit] =
-    run(sql"UPDATE replay SET finalize_heartbeat_at = now() - interval '31 seconds' WHERE id = $replay".update.run).void
+    run(sql"UPDATE replay SET finalize_lease_until = now() - interval '1 second' WHERE id = $replay".update.run).void
 
   private def anotherInstanceTakes(replay: UUID): IO[Unit] =
     run(sql"""UPDATE replay
-              SET finalize_holder = ${UUID.randomUUID}, finalize_heartbeat_at = now(),
+              SET finalize_holder = ${UUID.randomUUID}, finalize_lease_until = now() + interval '30 seconds',
                   finalize_attempts = finalize_attempts + 1
               WHERE id = $replay""".update.run).void
 
-  private def heartbeatOf(replay: UUID): IO[Option[java.time.Instant]] =
-    run(sql"SELECT finalize_heartbeat_at FROM replay WHERE id = $replay".query[Option[java.time.Instant]].unique)
+  private def leaseOf(replay: UUID): IO[Option[java.time.Instant]] =
+    run(sql"SELECT finalize_lease_until FROM replay WHERE id = $replay".query[Option[java.time.Instant]].unique)
 
   test("a replay whose hours have all ended is finalized: done, with its report, and ended"):
     for
@@ -170,7 +177,7 @@ class FinalizeSpec extends EmptyDatabase:
 
   test("the lease is renewed while the report is built"):
     def renewed(replay: UUID): IO[Unit] =
-      heartbeatOf(replay).flatMap(claimedAt => eventuallySeen(heartbeatOf(replay))(_ != claimedAt)).void
+      leaseOf(replay).flatMap(claimedUntil => eventuallySeen(leaseOf(replay))(_ != claimedUntil)).void
 
     for
       replay <- allHoursEnded()
@@ -221,6 +228,21 @@ class FinalizeSpec extends EmptyDatabase:
       assertEquals((first, second), (true, false))
       assertEquals((ended.status, ended.finished, ended.attempts), ("finalizing", false, 1))
 
+  test("a build that has not ended by its deadline is a failed attempt, and its lease is renewed no more"):
+    val hangs = (_: FinalizeClaim) => IO.never[Report].uncancelable
+    val finalize =
+      new Finalize(transactor, UUID.randomUUID, queue.copy(heartbeat = 50.millis), hangs, buildDeadline = 200.millis)
+
+    for
+      replay <- allHoursEnded()
+      logs <- CapturedLogs.during(finalize.finalizeOne).map(_.logs)
+      _ <- leaseRunsOut(replay)
+      _ <- finalizer().finalizeOne
+      ended <- run(ended(replay))
+    yield
+      assert(logs.exists(_.contains("finalize attempt 1 of 3 failed: java.util.concurrent.TimeoutException")), logs)
+      assertEquals((ended.status, ended.attempts), ("done", 2))
+
   test("after three failed attempts the replay ends failed with finalize failed, and its hours keep their counts"):
     val failing = finalizerThat(_ => IO.raiseError(IllegalStateException()))
     val matchedOfHours = (replay: UUID) =>
@@ -248,7 +270,7 @@ class FinalizeSpec extends EmptyDatabase:
       replay <- allHoursEnded()
       _ <- run(
         sql"""UPDATE replay SET status = 'finalizing', finalize_attempts = 3, finalize_holder = ${UUID.randomUUID},
-                                       finalize_heartbeat_at = now() WHERE id = $replay""".update.run
+                                       finalize_lease_until = now() + interval '30 seconds' WHERE id = $replay""".update.run
       )
       didSomething <- finalizer().finalizeOne
       ended <- run(ended(replay))

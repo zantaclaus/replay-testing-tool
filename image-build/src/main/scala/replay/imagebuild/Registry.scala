@@ -39,13 +39,18 @@ final class Registry(
         _ <- each(tags)(tag(registry, image, _))
       yield ()
 
+  /** What a registry answers to a check for a blob it holds. One that keeps its blobs in another store says where, and
+    * says so only of a blob it has.
+    */
+  private val held = Set(200, 302, 307)
+
   private def upload(registry: RegistryClient, blob: Blob): Either[PushFailure, Unit] =
-    val check = HttpRequest.newBuilder(URI.create(s"$base/blobs/${blob.digest}")).HEAD()
+    val check = HttpRequest.newBuilder(URI.create(s"$base/blobs/${blob.digest.text}")).HEAD()
     val start = HttpRequest.newBuilder(URI.create(s"$base/blobs/uploads/")).POST(BodyPublishers.noBody())
     registry
-      .send("a blob check", check, 200, 404)
+      .send("a blob check", check, (held + 404).toSeq*)
       .flatMap: checked =>
-        if checked.statusCode == 200 then Right(())
+        if held(checked.statusCode) then Right(())
         else
           for
             started <- registry.send("the start of a blob upload", start, 202)
@@ -67,7 +72,7 @@ final class Registry(
   private def completing(location: String, blob: Blob): URI =
     val upload = url.resolve(location).toString
     val separator = if upload.contains('?') then '&' else '?'
-    URI.create(s"$upload${separator}digest=${URLEncoder.encode(blob.digest, UTF_8)}")
+    URI.create(s"$upload${separator}digest=${URLEncoder.encode(blob.digest.text, UTF_8)}")
 
   private def put(target: URI, contentType: String, body: BodyPublisher): HttpRequest.Builder =
     HttpRequest.newBuilder(target).PUT(body).header("Content-Type", contentType)

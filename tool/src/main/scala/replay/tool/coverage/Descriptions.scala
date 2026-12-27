@@ -6,10 +6,10 @@ import doobie.*
 import doobie.implicits.*
 import io.circe.parser.decode
 import io.circe.syntax.*
-import replay.domain.Description
-import replay.tool.images.{Digest, ImagePin}
-import replay.tool.report.ReportWarning
+import replay.domain.{Description, Digest}
+import replay.tool.images.ImagePin
 import replay.tool.settings.ReplaySettings
+import replay.tool.vocabulary.ReportWarning
 
 import java.nio.file.Path
 

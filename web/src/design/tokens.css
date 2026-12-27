@@ -8,7 +8,8 @@
   --color-surface: #ffffff;
   --color-text: #1c252e;
   --color-text-muted: #637381;
-  --color-text-faint: #919eab;
+  /* The design has #919eab here, which is 2.7:1 on a card; this grey reaches 4.5:1. */
+  --color-text-faint: #677684;
   --color-line: rgba(145, 158, 171, 0.3);
   --color-line-soft: rgba(145, 158, 171, 0.12);
   --color-line-strong: rgba(145, 158, 171, 0.4);
@@ -39,6 +40,8 @@
   --tone-info-tint: rgba(0, 184, 217, 0.16);
   --tone-info-text: #005f5a;
   --tone-info-fill: #009689;
+  /* Under white text, which is 3.7:1 on the fill the design has there. */
+  --tone-info-mark: #008278;
   --tone-info-surface: #e6f8fc;
   --tone-info-on-surface: #022f2e;
   --tone-warn-tint: rgba(255, 171, 0, 0.16);

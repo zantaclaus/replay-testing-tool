@@ -11,7 +11,8 @@ import replay.domain.CoverageScope
 import replay.tool.images.{ImageFolder, ImagePin}
 import replay.tool.queue.HourStatus
 import replay.tool.replays.ReplaySubject
-import replay.tool.report.{Coverage, CoverageOutcome, LineCounts, ReportWarning, SkippedSources, SourceSkip}
+import replay.tool.report.{Coverage, CoverageOutcome, LineCounts, SkippedSources, SourceSkip}
+import replay.tool.vocabulary.ReportWarning
 
 import java.util.UUID
 
@@ -45,8 +46,7 @@ final class ReplayCoverage(
       description <- EitherT(descriptions.of(subject.image, subject.handler))
       // Asked before the hours: without a usable scope there was no agent, and that is the reason to give.
       _ <- EitherT.cond[IO](description.coverage.isUsable, (), ReportWarning.CoverageScopeUnusable)
-      hours <- EitherT.liftF(hours(replay).transact(transactor))
-      _ <- EitherT.fromEither[IO](hours.traverse_(_.recorded))
+      _ <- EitherT(hourWithoutData(replay).transact(transactor).map(_.toLeft(())))
       analysed <- EitherT(image(subject.image).use(analysed(replay, subject, description.coverage, _)))
     yield analysed
 
@@ -56,9 +56,8 @@ final class ReplayCoverage(
       scope: CoverageScope,
       image: ImageFolder
   ): IO[Either[ReportWarning, Coverage]] =
-    val manifest = image.manifest
     for
-      adapter <- IO.fromOption(manifest.handlers.find(_.name == subject.handler))(
+      adapter <- IO.fromOption(image.manifest.handlers.find(_.name == subject.handler))(
         java.util.NoSuchElementException("handler")
       )
       coverage <- MeasuredClasses
@@ -66,8 +65,8 @@ final class ReplayCoverage(
         .traverse: classes =>
           for
             executed <- ExecutionMerge.union(executionData(replay))
-            code <- Analysis.analyse(image.path, manifest, classes, executed)
-            skipped <- sources.keep(subject.image.digest, image.path, manifest.sourceRoots, code.files.map(_.path))
+            code <- Analysis.analyse(image, classes, executed)
+            skipped <- sources.keep(subject.image.digest, image, code.files.map(_.path))
           yield coverageOf(code, skipped)
     yield coverage
 
@@ -82,11 +81,14 @@ final class ReplayCoverage(
         Some(skipped.values.count(_ == reason)).filter(_ > 0).map(SkippedSources(reason, _))
     )
 
-  private def hours(replay: UUID): ConnectionIO[List[HourCoverage]] =
-    sql"""SELECT status = ${HourStatus.Finished} AND coverage IS NOT NULL, coverage_failure
-          FROM replay_hour WHERE replay_id = $replay ORDER BY hour"""
-      .query[HourCoverage]
-      .to[List]
+  /** Why the first hour that ended without execution data has none, when there is such an hour. */
+  private def hourWithoutData(replay: UUID): ConnectionIO[Option[ReportWarning]] =
+    sql"""SELECT coverage_failure FROM replay_hour
+          WHERE replay_id = $replay AND NOT (status = ${HourStatus.Finished} AND coverage IS NOT NULL)
+          ORDER BY hour LIMIT 1"""
+      .query[Option[ReportWarning]]
+      .map(_.getOrElse(ReportWarning.HourWithoutCoverage))
+      .option
 
   /** One hour in memory at a time. */
   private def executionData(replay: UUID): Stream[IO, Array[Byte]] =

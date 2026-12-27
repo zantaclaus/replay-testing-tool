@@ -2,6 +2,7 @@ package replay.imagebuild
 
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import replay.adapter.AdapterApi
+import replay.domain.Commit
 import replay.engine.fixture.FixtureJar
 
 import java.nio.charset.StandardCharsets.UTF_8
@@ -13,7 +14,7 @@ import scala.util.Using
 
 object Fixtures:
 
-  val Commit = "4f1c2d3e4f1c2d3e4f1c2d3e4f1c2d3e4f1c2d3e"
+  val commit: Commit = replay.domain.Fixtures.commit("4f1c2d3e")
   val BuiltAt: Instant = Instant.parse("2026-12-01T02:00:00Z")
 
   def newFolder(): Path = Files.createTempDirectory("image-build-spec")
@@ -75,11 +76,15 @@ object Fixtures:
       Files.writeString(file, text)
     SourceRoot(folder, name)
 
+  /** @param contract
+    *   what follows on the class path: the adapter-api jar, unless a test is about that
+    */
   def build(
       classPath: List[Path],
       testJars: List[Path] = Nil,
-      sourceRoots: List[SourceRoot] = Nil
-  ): HandlerBuild = HandlerBuild(Commit, classPath, testJars, sourceRoots)
+      sourceRoots: List[SourceRoot] = Nil,
+      contract: List[Path] = List(contractJar(version = 1))
+  ): HandlerBuild = HandlerBuild(commit, classPath ++ contract, testJars, sourceRoots)
 
   /** A command line of options, each with its value. */
   def arguments(options: (String, String)*): List[String] = options.toList.flatMap((name, value) => List(name, value))

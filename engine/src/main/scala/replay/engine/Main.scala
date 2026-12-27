@@ -11,8 +11,6 @@ import java.nio.file.{Files, Path}
   */
 object Main:
 
-  val NoFault = 0
-  val Faults = 1
   val UsageError = 64
 
   def main(arguments: Array[String]): Unit =
@@ -32,4 +30,4 @@ object Main:
 
   private def write(described: Described, output: String): Unit =
     val _ = Files.writeString(Path.of(output), described.asJson.noSpaces)
-    sys.exit(if described.failures.isEmpty then NoFault else Faults)
+    sys.exit(if described.failures.isEmpty then EngineCommand.NoFault else EngineCommand.Faults)

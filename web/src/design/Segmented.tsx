@@ -1,4 +1,5 @@
 import { Link, type To } from 'react-router';
+import { formatCount } from '../words';
 import { classNames } from './classNames';
 import styles from './Segmented.module.css';
 
@@ -23,7 +24,7 @@ export function Segmented({ label, segments }: Props) {
           className={classNames(styles.segment, segment.current && styles.current)}
         >
           {segment.label}
-          <span className={styles.count}>{segment.count.toLocaleString('en-US')}</span>
+          <span className={styles.count}>{formatCount(segment.count)}</span>
         </Link>
       ))}
     </nav>

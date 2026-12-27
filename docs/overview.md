@@ -66,11 +66,11 @@ Notice: only a tool instance writes to Postgres, and the replay JVM, where handl
 |---|---|---|
 | Pages | New replay form, list of replays, a replay's report, Service page. Served by every instance | `web/` |
 | Tool instance | One process of the service: HTTP API, queue worker, supervisor of its replay JVM, finalize. Several run side by side | `tool/` |
-| Replay JVM | Child process of an instance, bound to one replay. Runs the engine, which loads the image and replays runs in lanes | `engine/` |
+| Replay JVM | Child process of an instance, bound to one replay. Runs the engine, which loads the image and replays runs in lanes | `engine/`, `image-adapters/` |
 | Lane | A thread in the replay JVM with an adapter instance of its own. Replays one run at a time | `engine/` (`lanes`) |
 | Postgres | The only queue and the only store: replays, hours, attempts, groups, non-Match runs, the report | `tool/` (`db/migration`) |
 | Bucket | The **export**: one folder of Parquet files per hour, one row per run. Read-only for the tool | read by `recording/` |
-| Image registry | Holds handler images: a manifest, the sources and the jars. CI pushes with `image-build` | `image-build/`, `tool/` (`images`) |
+| Image registry | Holds handler images: a manifest, the sources and the jars. CI pushes with `image-build` | `image-build/`, `image-adapters/`, `tool/` (`images`) |
 | Adapter | A class in the image that connects one handler to the tool. Written with the **kit** in Scala | `adapter-api/`, `kit/`, `sample-handler-*/` |
 | Warehouse | A second copy of the recorded runs. Only the **speed test** reads it | `tool/` (`speedtest`) |
 
@@ -106,7 +106,7 @@ flowchart TD
   bind --> replayHour
   claim -- "replay JVM already bound" --> replayHour
   replayHour -- "HourDone" --> save
-  replayHour -- "HourFailed, JVM lost or lease lost" --> retry
+  replayHour -- "not replayed, HourFailed, JVM lost or lease lost" --> retry
   save --> ended
   retry --> ended
   ended -- "no" --> claim
@@ -121,16 +121,19 @@ none has to stay alive.
   replay stores the image as a **pin** and the `REPLAY_LANES` of the instance that answered.
 - **Claim.** An instance holds a replay's hours under a **lease** that its **heartbeat** renews. It keeps up to
   `REPLAY_HOURS_IN_FLIGHT` hours in its replay JVM, and several instances share one replay's hours.
-- **Attempt.** Each claim is an **attempt**. An hour that fails in a way that may pass goes back to the queue after a
-  pause, up to `REPLAY_HOUR_ATTEMPTS` failed attempts. Then the hour is `failed`.
+- **Attempt.** Each claim is an **attempt**. An attempt that got nothing replayed through no fault of the hour (the
+  bucket or the registry did not answer) ends `not replayed`: the hour goes back to the queue at once and no attempt
+  is spent. An hour that fails in a way that may pass goes back after a pause, up to `REPLAY_HOUR_ATTEMPTS` failed
+  attempts. Then the hour is `failed`.
 - **Save.** Counts, groups, non-Match runs, rule hits and coverage data of an hour are written once, by the instance
   that still holds the hour.
 - **Finalize.** The report sums the hours that finished. The replay ends `done` when at least one hour finished and
-  `failed` when none did.
+  `failed` when none did. What only finalize reads, the stored non-Match runs and the coverage data of the hours, is
+  deleted once the replay has ended.
 - **Stop.** `POST /replays/{id}/stop` ends the queued and running hours. The replay stays `stopped` and still gets a
   report of the hours that finished.
-- **Pages.** The replay's page polls `GET /replays/{id}` every 3 seconds while the replay is live, then shows the
-  report in five tabs: Overview, Not a Match, Coverage, Rules, Hours.
+- **Pages.** The replay's page polls `GET /replays/{id}` every 3 seconds until the replay has its `finishedAt`, and
+  shows the report in five tabs: Overview, Not a Match, Coverage, Rules, Hours.
 
 Depth: [architecture.md](architecture.md), "Queue, leases, finalize" and "Images"; bodies in [api.md](api.md).
 
@@ -159,7 +162,7 @@ sequenceDiagram
 Notice: the new code never reaches a real service. A call the recording cannot answer ends the run as a Mismatch.
 
 - A request is matched to a recorded call of the same service and operation: the first equal one, else the nearest,
-  whose request **differences** are reported.
+  whose request **differences** are reported. Order does not matter while every request equals a recorded one.
 - A recorded call that was never asked for is a `missing` difference.
 - A run that exceeds `REPLAY_RUN_TIME_LIMIT` is a `timeout`. The lane goes on with a new thread and a new adapter
   instance.

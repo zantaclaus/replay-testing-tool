@@ -8,8 +8,8 @@ import doobie.postgres.implicits.*
 import replay.domain.*
 import replay.tool.database.PostgresSuite
 import replay.tool.queue.{AttemptCause, HourFailureCause, HourStatus}
-import replay.tool.replays.Totals
 import replay.tool.report.Fixtures.*
+import replay.tool.vocabulary.{ReportWarning, Totals}
 
 import java.util.UUID
 
@@ -20,7 +20,7 @@ class ReportBuilderSpec extends PostgresSuite:
   private def reportOf(
       replay: UUID,
       examplesPerGroup: Int = 3,
-      description: Option[Description] = None,
+      description: Option[Description] = Some(description()),
       coverage: Option[IO[CoverageOutcome]] = None
   ): IO[Report] =
     ReportBuilder(
@@ -175,10 +175,22 @@ class ReportBuilderSpec extends PostgresSuite:
       List(RuleRuns(ignoreTraceId, 7), RuleRuns(expectTotal, 0))
     )
 
-  test("a report of an image that was never described has no rules"):
+  test("a report of an image that was never described warns that its rules are unknown, with coverage off too"):
     val replay = stored(insertHour(_, midnight, ruleHits = Some(hits(ignoreTraceId -> 4))))
 
-    assertIO(replay.flatMap(reportOf(_)).map(_.rules), Nil)
+    assertIO(
+      replay.flatMap(reportOf(_, description = None)).map(report => (report.rules, report.warnings)),
+      (Nil, List(ReportWarning.RulesUnknown))
+    )
+
+  test("the rules are in the report when only measuring the coverage got the adapter described"):
+    for
+      replay <- stored(insertHour(_, midnight, ruleHits = Some(hits(ignoreTraceId -> 4))))
+      kept <- IO.ref(Option.empty[Description])
+      coverage = kept.set(Some(description(ignoreTraceId))).as(CoverageOutcome(noGaps, Nil))
+      report <- ReportBuilder(transactor, examplesPerGroup = 3, (_, _) => kept.get, _ => coverage)
+        .build(claimOf(replay, coverage = true))
+    yield assertEquals((report.rules, report.warnings), (List(RuleRuns(ignoreTraceId, 4)), Nil))
 
   test(
     "an hour is shown with its status, counts, attempts, failure, first claim and the time its saved attempt replayed"

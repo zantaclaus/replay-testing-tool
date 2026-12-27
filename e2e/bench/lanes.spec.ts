@@ -12,12 +12,18 @@ interface Configuration {
   coverage: boolean;
 }
 
-const configurations: Configuration[] = [
-  { lanes: 1, coverage: true },
-  { lanes: 2, coverage: true },
-  { lanes: 4, coverage: true },
-  { lanes: 8, coverage: true },
-  { lanes: 8, coverage: false },
+interface Measured extends Configuration {
+  /** Median replay times of the busiest hour, in milliseconds. */
+  fresh: number;
+  warm: number;
+}
+
+/** The lane counts measured, each with coverage on, and with coverage off as well where that is compared. */
+const laneCounts = [
+  { lanes: 1, coverages: [true] },
+  { lanes: 2, coverages: [true] },
+  { lanes: 4, coverages: [true] },
+  { lanes: 8, coverages: [true, false] },
 ];
 const rounds = 3;
 
@@ -45,25 +51,41 @@ async function replayMillisOfBusiestHour(hours: HourRange, { lanes, coverage }: 
   return saved.replayMillis;
 }
 
-async function medianOf(times: number, measure: () => Promise<number>): Promise<number> {
-  const measured: number[] = [];
-  for (let time = 0; time < times; time++) measured.push(await measure());
-  return measured.toSorted((one, other) => one - other)[Math.floor(times / 2)] ?? 0;
+const median = (values: number[]) =>
+  values.toSorted((one, other) => one - other)[Math.floor(values.length / 2)] ?? 0;
+
+/**
+ * Measures replays with coverage on and off in turn, round by round, so that a machine that gets slower or a cache that
+ * gets warmer is the same for both.
+ */
+async function measuredAt(lanes: number, coverages: boolean[]): Promise<Measured[]> {
+  await startTool1WithLanes(lanes);
+  const sides = coverages.map((coverage) => ({
+    configuration: { lanes, coverage },
+    fresh: [] as number[],
+    warm: [] as number[],
+  }));
+  for (let round = 0; round < rounds; round++) {
+    for (const { configuration, fresh, warm } of sides) {
+      fresh.push(await replayMillisOfBusiestHour(alone, configuration));
+      warm.push(await replayMillisOfBusiestHour(afterFourHours, configuration));
+    }
+  }
+  return sides.map(({ configuration, fresh, warm }) => ({
+    ...configuration,
+    fresh: median(fresh),
+    warm: median(warm),
+  }));
 }
 
 const seconds = (millis: number) => (millis / 1000).toFixed(2);
 const runsPerSecond = (millis: number) =>
   (Math.round(runs / (millis / 1000) / 1000) * 1000).toLocaleString('en-US');
 
-test('the busiest hour replays within the target, and its time per lane count is written to docs/measurements.md', async () => {
-  const measured = [];
-  for (const configuration of configurations) {
-    await startTool1WithLanes(configuration.lanes);
-    measured.push({
-      ...configuration,
-      fresh: await medianOf(rounds, () => replayMillisOfBusiestHour(alone, configuration)),
-      warm: await medianOf(rounds, () => replayMillisOfBusiestHour(afterFourHours, configuration)),
-    });
+test('the busiest hour replays within the target and faster without coverage, and its times are written to docs/measurements.md', async () => {
+  const measured: Measured[] = [];
+  for (const { lanes, coverages } of laneCounts) {
+    measured.push(...(await measuredAt(lanes, coverages)));
   }
 
   const oneLane = measured[0]?.warm ?? 0;
@@ -81,7 +103,10 @@ test('the busiest hour replays within the target, and its time per lane count is
       ),
     ].join('\n'),
   );
+  const [withCoverage, withoutCoverage] = measured.filter(({ lanes }) => lanes === 8);
   // The target of the requirement: an hour of 50,000 runs in under two minutes with coverage on, on eight cores.
-  const eightLanes = measured.find(({ lanes, coverage }) => lanes === 8 && coverage);
-  expect(eightLanes?.fresh).toBeLessThan(120_000);
+  expect(withCoverage?.fresh).toBeLessThan(120_000);
+  // It also asks that a replay without coverage spends less time replaying. The coverage agent only slows the handler's
+  // own classes, and the sample handler is small next to the decoding and comparing around it, so no ratio is asserted.
+  expect(withoutCoverage?.warm).toBeLessThan(withCoverage?.warm ?? 0);
 });

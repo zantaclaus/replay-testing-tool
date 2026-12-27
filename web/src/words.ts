@@ -1,9 +1,12 @@
 /** `no hour finished` becomes `No hour finished`: the API's fixed words, ready to start a line. */
 export const sentenceCase = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
+/** `41,627`: every count the pages show, whatever the language of the browser. */
+export const formatCount = (count: number) => count.toLocaleString('en-US');
+
 /** `1 hour`, `24 hours`, `1,352 runs`. */
 export const counted = (count: number, noun: string) =>
-  `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
+  `${formatCount(count)} ${noun}${count === 1 ? '' : 's'}`;
 
 /** `1st`, `2nd`, `3rd`, `11th`. */
 export function ordinal(position: number): string {

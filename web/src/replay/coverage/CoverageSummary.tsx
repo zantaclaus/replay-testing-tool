@@ -3,7 +3,7 @@ import { classNames } from '../../design/classNames';
 import { Donut } from '../../design/Donut';
 import text from '../../design/text.module.css';
 import tones from '../../design/tone.module.css';
-import { counted, shareLabel } from '../../words';
+import { counted, formatCount, shareLabel } from '../../words';
 import {
   coveredShare,
   gapSentence,
@@ -46,7 +46,7 @@ export function CoverageSummary({ coverage }: { coverage: MeasuredCoverage }) {
               <span className={classNames(styles.dot, tones[tone])} />
               {label}
             </dt>
-            <dd>{lines[key].toLocaleString('en-US')}</dd>
+            <dd>{formatCount(lines[key])}</dd>
           </div>
         ))}
         <div className={styles.stat}>

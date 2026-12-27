@@ -61,8 +61,10 @@ test: docker
 	@echo "  make test-volume-finalize   the report of a 7-day replay with 1.68 million stored non-Match runs"
 	@echo "  make test-volume-replay     a 3-day replay at 50,000 runs in a busy hour"
 
-# The kit as a handler repository gets it: two published jars, and builds that know nothing else of this one.
+# The kit as a handler repository gets it: two published jars, and builds that know nothing else of this one. Each is
+# complete, to be copied, so both hold the sources; the first line fails when the two copies differ.
 test-kit-consumers:
+	diff -r kit-consumers/sbt/src kit-consumers/gradle/src
 	sbt -batch publishKit
 	cd kit-consumers/sbt && sbt -batch test
 	cd kit-consumers/gradle && ./gradlew --no-daemon test
@@ -74,10 +76,12 @@ test-volume-finalize: docker
 	  'tool/testOnly replay.tool.report.FinalizeVolumeSpec'
 
 test-volume-replay: docker
+	npm --prefix web ci
 	npm --prefix e2e ci
 	npm --prefix e2e run test:volume
 
 bench: docker
+	npm --prefix web ci
 	npm --prefix e2e ci
 	npm --prefix e2e run bench
 

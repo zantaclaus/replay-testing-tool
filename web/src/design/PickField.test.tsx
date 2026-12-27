@@ -106,6 +106,8 @@ it('says so when the search matches nothing, and Enter then picks nothing', asyn
 
   expect(screen.getByText('Nothing matches the search.')).toBeVisible();
   expect(screen.queryByRole('option')).not.toBeInTheDocument();
+  await user.keyboard('{Escape}');
+  expect(field()).toHaveAccessibleName('Handler price-order');
 });
 
 it('closes on Escape without a change and gives the focus back to the field', async () => {

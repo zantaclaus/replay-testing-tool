@@ -44,6 +44,16 @@ describe('Not a Match', () => {
     expect((await card('Groups')).getByRole('status')).toHaveTextContent('6 groups');
   });
 
+  it('typing a search narrows the list where it stands, without bringing it in again', async () => {
+    const { user } = open(PARTIAL, 'not-a-match');
+    const list = (await card('Groups')).getByRole('list');
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search groups' }), 'fraud');
+
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(list).toBeInTheDocument();
+  });
+
   it('opens the group named in the address, with its counts and example runs', async () => {
     open(PARTIAL, `not-a-match?group=${encodeURIComponent('unrecorded call:fraud.screen')}`);
 
@@ -259,9 +269,7 @@ describe('Coverage', () => {
         'The source text of this file was not kept: not under sources. The gaps are listed without the code.',
       ),
     ).toBeVisible();
-    expect(api.sent.map((request) => request.path)).not.toContain(
-      expect.stringContaining('/source/'),
-    );
+    expect(api.sent.filter(({ path }) => path.includes('/source/'))).toEqual([]);
   });
 
   it('says so when the source text cannot be fetched', async () => {
@@ -354,7 +362,7 @@ describe('Hours', () => {
 
     const attempts = await card('Attempts at 8 Dec 02:00');
     const [first, second, third] = await attempts.findAllByRole('listitem');
-    expect(first).toHaveTextContent('Attempt 1Hour failed: bucket unreachable');
+    expect(first).toHaveTextContent('Attempt 1Not replayed: bucket unreachable');
     expect(second).toHaveTextContent('Attempt 2JVM lost');
     expect(third).toHaveTextContent('Attempt 3Lease lost');
     expect(first).toHaveTextContent('on instance 5b0c7e1a');
@@ -400,6 +408,24 @@ describe('Hours', () => {
 
     expect(await screen.findByText(/^Could not load the timings\./)).toBeVisible();
     expect((await card('Every hour')).getAllByRole('row')).toHaveLength(5);
+    expect(screen.queryByText('No instance claimed this hour.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Where the time went' })).not.toBeInTheDocument();
+  });
+
+  it('asks for the timings again on "Try again" after they could not be loaded', async () => {
+    const { id, routes } = replayRoutes(PARTIAL);
+    const { [`GET /replays/${id}/timings`]: timings } = routes;
+    routes[`GET /replays/${id}/timings`] = answer(500, { error: 'internal error' });
+    fakeApi(routes);
+    const { user } = renderApp(`/replays/${id}/hours`);
+    const tryAgain = await screen.findByRole('button', { name: 'Try again' });
+
+    routes[`GET /replays/${id}/timings`] = timings;
+    await user.click(tryAgain);
+
+    const time = await card('Where the time went');
+    expect(await time.findByText('Added up over the 5 attempts of every hour.')).toBeVisible();
+    expect(screen.queryByText(/^Could not load the timings\./)).not.toBeInTheDocument();
   });
 
   it('an attempt still going is in flight', async () => {

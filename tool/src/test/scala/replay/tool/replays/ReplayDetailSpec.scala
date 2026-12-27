@@ -11,6 +11,7 @@ import replay.tool.database.PostgresSuite
 import replay.tool.queue.{AttemptCause, HourFailureCause, HourStatus}
 import replay.tool.replays.Fixtures.*
 import replay.tool.report.Report
+import replay.tool.vocabulary.{ReplayStatus, Totals}
 
 import java.nio.file.{Files, Path}
 import java.time.Instant

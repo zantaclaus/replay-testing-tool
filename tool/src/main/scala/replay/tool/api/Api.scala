@@ -5,7 +5,7 @@ import replay.tool.coverage.SourceText
 import replay.tool.health.ServiceReadiness
 import replay.tool.images.{Image, ImageList}
 import replay.tool.replays.*
-import replay.tool.speedtest.{SpeedTest, SpeedTestList, SpeedTestStarted, SpeedTests, StartSpeedTest}
+import replay.tool.speedtest.{SpeedTest, SpeedTestList, SpeedTestRefusal, SpeedTestStarted, StartSpeedTest}
 
 import java.util.UUID
 
@@ -19,6 +19,8 @@ import java.util.UUID
   *   whether this instance has applied its migrations
   * @param ready
   *   whether this instance's database answers
+  * @param alive
+  *   whether this instance still works, as far as it can tell; one that does not has to be started again
   */
 final case class Api(
     startReplay: StartReplay => IO[Either[StartRefusal, ReplayStarted]],
@@ -31,10 +33,11 @@ final case class Api(
     images: IO[Either[ImageProblem, ImageList]],
     latestImage: IO[Either[ImageProblem, Image]],
     image: String => IO[Either[ImageProblem, Image]],
-    startSpeedTest: StartSpeedTest => IO[Either[SpeedTests.AlreadyRunning.type, SpeedTestStarted]],
+    startSpeedTest: StartSpeedTest => IO[Either[SpeedTestRefusal, SpeedTestStarted]],
     speedTests: IO[SpeedTestList],
     speedTest: UUID => IO[Option[SpeedTest]],
     serviceReadiness: IO[ServiceReadiness],
     started: IO[Boolean],
-    ready: IO[Boolean]
+    ready: IO[Boolean],
+    alive: IO[Boolean]
 )

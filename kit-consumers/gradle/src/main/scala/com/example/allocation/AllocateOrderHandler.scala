@@ -5,9 +5,13 @@ import scala.concurrent.{ExecutionContext, Future}
 final class AllocateOrderHandler(inventory: InventoryClient)(implicit executionContext: ExecutionContext) {
 
   def handle(order: Order): Future[OrderAllocation] =
-    inventory.lookup(StockQuery(order.sku)).map { stock =>
-      val quantity = order.quantity.min(stock.available)
-      val state = if (quantity == order.quantity) "ALLOCATED" else "BACKORDERED"
-      OrderAllocation(order.orderId, state, stock.warehouse, quantity, backordered = order.quantity - quantity)
+    for {
+      stock <- inventory.lookup(StockQuery(order.sku))
+      quantity = order.quantity.min(stock.fold(0)(_.available))
+      missing = order.quantity - quantity
+      incoming <- if (missing > 0) inventory.incoming(order.sku) else Future.successful(0)
+    } yield {
+      val state = if (missing == 0) "ALLOCATED" else if (missing <= incoming) "BACKORDERED" else "REJECTED"
+      OrderAllocation(order.orderId, state, stock.map(_.warehouse), quantity, missing)
     }
 }

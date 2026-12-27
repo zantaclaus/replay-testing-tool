@@ -37,7 +37,8 @@ object Fixtures:
     speedTest = _ => notAsked,
     serviceReadiness = notAsked,
     started = notAsked,
-    ready = notAsked
+    ready = notAsked,
+    alive = notAsked
   )
 
   /** A folder that holds no pages. */

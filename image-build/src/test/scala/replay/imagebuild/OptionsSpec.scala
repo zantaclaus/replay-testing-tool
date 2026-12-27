@@ -1,7 +1,7 @@
 package replay.imagebuild
 
 import munit.FunSuite
-import replay.imagebuild.Fixtures.{Commit, arguments}
+import replay.imagebuild.Fixtures.{arguments, commit}
 import replay.registryauth.Credentials
 
 import java.io.File
@@ -12,7 +12,7 @@ import java.time.Instant
 class OptionsSpec extends FunSuite:
 
   private val required = Map(
-    "--commit" -> Commit,
+    "--commit" -> commit.text,
     "--class-path" -> List("lib/orders.jar", "lib/json.jar").mkString(File.pathSeparator),
     "--registry" -> "http://localhost:5000",
     "--repository" -> "replay/allocate-order"
@@ -35,10 +35,10 @@ class OptionsSpec extends FunSuite:
   test("the required options alone give an image of the class path in its order, pushed under the commit"):
     val options = parsed()
 
-    assertEquals(options.build, HandlerBuild(Commit, List(here("lib/orders.jar"), here("lib/json.jar")), Nil, Nil))
+    assertEquals(options.build, HandlerBuild(commit, List(here("lib/orders.jar"), here("lib/json.jar")), Nil, Nil))
     assertEquals(options.registry, URI.create("http://localhost:5000"))
     assertEquals(options.repository, "replay/allocate-order")
-    assertEquals(options.tags, List(Commit))
+    assertEquals(options.tags, List(commit.text))
     assertEquals(options.builtAt, None)
     assertEquals(options.credentials, None)
 
@@ -61,7 +61,7 @@ class OptionsSpec extends FunSuite:
     assert(!Credentials("ci", "ci-secret").toString.contains("ci-secret"))
 
   test("a pull request number adds the tag PR-<number> to the commit"):
-    assertEquals(parsed("--pull-request" -> "128").tags, List(Commit, "PR-128"))
+    assertEquals(parsed("--pull-request" -> "128").tags, List(commit.text, "PR-128"))
 
   test("test jars and source roots may be given several times and keep their order"):
     val options = parsed(
@@ -103,10 +103,11 @@ class OptionsSpec extends FunSuite:
 
   for (name, value, said) <- List(
       ("--commit", "4f1c2d3e", "--commit is not 40 hex characters in lower case"),
-      ("--commit", Commit.toUpperCase, "--commit is not 40 hex characters in lower case"),
+      ("--commit", commit.text.toUpperCase, "--commit is not 40 hex characters in lower case"),
       ("--registry", "localhost:5000", "--registry is not an http or https URL"),
       ("--repository", "Replay/Orders", "--repository is not a repository name"),
       ("--pull-request", "0", "--pull-request is not a pull request number"),
+      ("--pull-request", "1234567890", "--pull-request is not a pull request number"),
       ("--pull-request", "PR-7", "--pull-request is not a pull request number"),
       ("--built-at", "yesterday", "--built-at is not an instant such as 2026-12-01T09:30:00+07:00")
     )
@@ -121,4 +122,4 @@ class OptionsSpec extends FunSuite:
     assertEquals(problem(arguments(required.toList*) :+ "--pull-request"), "--pull-request needs a value")
 
   test("an option that takes one value is refused when given twice"):
-    assertEquals(problemWith("--commit" -> Commit), "--commit is given twice")
+    assertEquals(problemWith("--commit" -> commit.text), "--commit is given twice")

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { sample } from '../test/contract';
 import { answer, fakeApi, sampleRoutes } from '../test/fakeApi';
 import { renderApp } from '../test/renderApp';
@@ -47,9 +47,7 @@ it('lists the pull request images with their commit and when each was built, to 
 
   await user.click(imageField());
 
-  expect(await pr128()).toHaveTextContent(
-    /^PR-1287d3c0e5a · built 1[12] Dec 2026 \d\d:02, your time$/,
-  );
+  expect((await pr128()).textContent).toBe('PR-1287d3c0e5a · built 11 Dec 2026 21:32, your time');
   expect(imageSearch()).toHaveAttribute('placeholder', 'Search 2 images or type a commit');
 });
 
@@ -179,7 +177,38 @@ it('says so when the registry has no image for a typed commit', async () => {
     'The registry has no image for this reference.',
   );
   expect(startButton()).toBeDisabled();
-  expect(summary().getByText('Waiting for the image.')).toBeVisible();
+  expect(summary().getByText('The image could not be found.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
+it('says so when a typed commit is an image that image-build did not make', async () => {
+  fakeApi({
+    ...sampleRoutes(),
+    'GET /images/0123abcd': answer(400, { error: 'not a replay image' }),
+  });
+  const { user } = renderApp('/replays/new');
+
+  await typeImage(user, '0123abcd');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('image-build did not make it');
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
+it('asks for the image again on "Try again" after the registry did not answer', async () => {
+  const routes = {
+    ...sampleRoutes(),
+    'GET /images/PR-128': answer(502, { error: 'registry failed' }),
+  };
+  fakeApi(routes);
+  const { user } = renderApp(`${ONE_DAY}&image=PR-128&handler=allocate-order`);
+  const tryAgain = await screen.findByRole('button', { name: 'Try again' });
+  expect(summary().getByText('The image could not be found.')).toBeVisible();
+
+  Object.assign(routes, { 'GET /images/PR-128': sample('images.latest') });
+  await user.click(tryAgain);
+
+  expect(await screen.findByText('Image of 7d3c0e5a found, 2 handlers.')).toBeVisible();
+  expect(startButton()).toBeEnabled();
 });
 
 it('lets a commit be typed when the pull request images cannot be listed', async () => {
@@ -253,4 +282,72 @@ it('says why when the tool refuses to start the replay, and can be tried again',
   );
   expect(startButton()).toBeEnabled();
   expect(address()).toContain('/replays/new');
+});
+
+describe('while the tool has not said whether the replay started', () => {
+  /** Fills the form in, then has the tool answer the start with `toStart`. */
+  async function start(toStart: () => Promise<Response>) {
+    const { sent } = fakeApi();
+    const { user, address } = renderApp(`${ONE_DAY}&image=PR-128&handler=allocate-order`);
+    await screen.findByText('Image of 7d3c0e5a found, 2 handlers.');
+    const answerOthers = fetch;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      const answered = answerOthers(path, init);
+      return init?.method === 'POST' ? toStart() : answered;
+    });
+    await user.click(startButton());
+    return { user, address, starts: () => sent.filter(({ method }) => method === 'POST') };
+  }
+
+  it('Start is off, so a second click does not start a second replay', async () => {
+    const { user, starts } = await start(() => new Promise(() => undefined));
+
+    const starting = screen.getByRole('button', { name: 'Starting…' });
+    expect(starting).toBeDisabled();
+    await user.click(starting);
+
+    expect(starts()).toHaveLength(1);
+  });
+
+  it('a reader who went to another page is left there when the replay has started', async () => {
+    let answerStart: (response: Response) => void = () => undefined;
+    const started = new Promise<Response>((resolve) => {
+      answerStart = resolve;
+    });
+    const { user, address } = await start(() => started);
+    await user.click(screen.getByRole('link', { name: /^Service/ }));
+    await screen.findByRole('heading', { name: 'Service' });
+
+    await act(async () => {
+      answerStart(Response.json(sample('replays.start.response'), { status: 202 }));
+      await started;
+    });
+
+    expect(address()).toBe('/service');
+  });
+
+  it('says that the replay may have started when no answer comes, and leads to the list', async () => {
+    await start(() => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')));
+
+    const alert = within(await summary().findByRole('alert'));
+    expect(alert.getByText(/^The tool did not say whether the replay started\./)).toBeVisible();
+    expect(alert.getByRole('link', { name: 'the list of replays' })).toHaveAttribute(
+      'href',
+      '/replays',
+    );
+  });
+});
+
+it('is empty again when "New replay" is opened from a form filled from a replay', async () => {
+  fakeApi();
+  const { user } = renderApp(
+    '/replays/new?image=PR-128&handler=allocate-order&again=d4e8f1a3-2b5c-4d6e-8f70-1a2b3c4d5e6f',
+  );
+  await screen.findByText('Image of 7d3c0e5a found, 2 handlers.');
+
+  const navigation = within(screen.getByRole('complementary', { name: 'Navigation' }));
+  await user.click(navigation.getByRole('link', { name: 'New replay' }));
+
+  expect(screen.getByRole('heading', { name: 'New replay' })).toBeVisible();
+  expect(imageField()).toHaveAccessibleName('Image Pick an image or type a commit');
 });

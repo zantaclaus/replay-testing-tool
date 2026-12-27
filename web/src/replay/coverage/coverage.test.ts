@@ -47,7 +47,7 @@ it('files are listed with the most gap lines first, then by path', () => {
 });
 
 it('a file is shown by its name, with its folder beside it', () => {
-  expect(fileRows(measured().files)[0]).toEqual({
+  expect(fileRows(measured().files)[0]).toMatchObject({
     path: 'com/example/allocation/LineAllocator.scala',
     name: 'LineAllocator.scala',
     folder: 'com/example/allocation',
@@ -73,7 +73,12 @@ it('files can be narrowed by a search and to those with a gap', () => {
 
 it('every gap is listed with its lines, its kind and the line a link lands on', () => {
   expect(
-    gapRows(measured().files).map(({ label, kind, line, name }) => [label, kind, line, name]),
+    gapRows(fileRows(measured().files)).map(({ label, kind, line, name }) => [
+      label,
+      kind,
+      line,
+      name,
+    ]),
   ).toEqual([
     ['Line 27', 'partly covered', 27, 'LineAllocator.scala'],
     ['Lines 28-30', 'missed', 28, 'LineAllocator.scala'],
@@ -83,7 +88,7 @@ it('every gap is listed with its lines, its kind and the line a link lands on', 
 });
 
 it('a search of the gaps keeps the gaps of the files whose path has the text', () => {
-  const gaps = gapRows(measured().files);
+  const gaps = gapRows(fileRows(measured().files));
 
   expect(filterGaps(gaps, 'lineALLOCATOR')).toEqual(gaps);
   expect(filterGaps(gaps, 'Codecs')).toEqual([]);

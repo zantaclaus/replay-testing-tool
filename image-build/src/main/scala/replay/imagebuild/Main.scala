@@ -36,7 +36,7 @@ object Main:
               toFix.foreach(Console.err.println)
               Failed
             case Right(image) =>
-              println(s"pushed ${options.repository} as ${options.tags.mkString(" and ")}, digest ${image.digest}")
+              println(s"pushed ${options.repository} as ${options.tags.mkString(" and ")}, digest ${image.digest.text}")
               Pushed
         finally delete(folder)
 

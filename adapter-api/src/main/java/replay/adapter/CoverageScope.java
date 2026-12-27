@@ -28,21 +28,21 @@ public record CoverageScope(List<String> includes, List<String> excludes) {
   /**
    * Checks the scope.
    *
-   * @throws IllegalArgumentException when there is no include, or a pattern holds a character other
+   * @throws InvalidCoverageScope when there is no include, or a pattern holds a character other
    *     than letters, digits, {@code _}, {@code .}, {@code $}, {@code *} and {@code ?}
    */
   public CoverageScope {
     includes = List.copyOf(includes);
     excludes = List.copyOf(excludes);
     if (includes.isEmpty()) {
-      throw new IllegalArgumentException("a coverage scope includes at least one pattern");
+      throw new InvalidCoverageScope("a coverage scope includes at least one pattern");
     }
     Stream.concat(includes.stream(), excludes.stream())
         .filter(entry -> !ENTRY.matcher(entry).matches())
         .findFirst()
         .ifPresent(
             entry -> {
-              throw new IllegalArgumentException("not a class-name pattern: " + entry);
+              throw new InvalidCoverageScope("not a class-name pattern: " + entry);
             });
   }
 

@@ -4,7 +4,10 @@ import io.circe.parser.{decode, parse}
 import io.circe.{Decoder, Json}
 import replay.adapter.{RecordedCalls, ReplayAdapter, Rule}
 
+import java.util.Objects
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.util.Try
 
 /** A handler that does what its input says: it makes the calls listed there and returns their answers with `result`,
@@ -37,21 +40,31 @@ final class ScriptedAdapter(replays: AtomicInteger, ignoringInterrupts: Thread =
     val answers =
       if script.ending == "swallow" then script.ask.map(ask => Try(answer(ask)).getOrElse(Json.Null))
       else script.ask.map(answer)
+    def returned = Json.obj("answers" -> Json.fromValues(answers), "result" -> script.result).noSpaces
     script.ending match
       case "throw" => throw new IllegalStateException(s"no quota for ${ScriptedAdapter.Canary}")
       case "garbage" => s"${ScriptedAdapter.Canary} is not JSON"
       case "null" => null
       case "hang" =>
-        Thread.sleep(ScriptedAdapter.HangMillis)
+        // Until it is interrupted.
+        new CountDownLatch(1).await()
         "{}"
       case "ignore interrupts" =>
         ignoringInterrupts(Thread.currentThread)
-        val until = System.nanoTime() + ScriptedAdapter.HangMillis * 1_000_000
+        val until = System.nanoTime() + ScriptedAdapter.StubbornFor.toNanos
         while System.nanoTime() < until do
-          try Thread.sleep(ScriptedAdapter.HangMillis)
+          try Thread.sleep(ScriptedAdapter.StubbornFor.toMillis)
           catch case _: InterruptedException => ()
         "{}"
-      case _ => Json.obj("answers" -> Json.fromValues(answers), "result" -> script.result).noSpaces
+      case "leave the thread changed" =>
+        Thread.currentThread.setContextClassLoader(null)
+        Thread.currentThread.interrupt()
+        returned
+      case "need the thread unchanged" =>
+        if Thread.interrupted() then throw new InterruptedException
+        Objects.requireNonNull(Thread.currentThread.getContextClassLoader)
+        returned
+      case _ => returned
 
   override def rules: java.util.List[Rule] = java.util.List.of(
     Rule.ignore("call:*.*:request/traceId").approved("a trace id is generated per run"),
@@ -65,7 +78,8 @@ object ScriptedAdapter:
   /** What a recorded value looks like in these tests. It must never leave the engine. */
   val Canary = "ada@example.com"
 
-  val HangMillis = 4000L
+  /** How long a run that ignores interrupts goes on. */
+  val StubbornFor: FiniteDuration = 8.seconds
 
   final case class Ask(service: String, operation: String, request: Json) derives Decoder
 

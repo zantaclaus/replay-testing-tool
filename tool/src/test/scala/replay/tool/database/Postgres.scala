@@ -4,7 +4,8 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all.*
 import doobie.Transactor
 import org.testcontainers.postgresql.PostgreSQLContainer
-import replay.tool.settings.{DatabaseSettings, Secret}
+import replay.domain.Secret
+import replay.tool.settings.DatabaseSettings
 
 import scala.concurrent.duration.DurationInt
 

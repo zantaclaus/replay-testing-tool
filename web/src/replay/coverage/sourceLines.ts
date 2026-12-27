@@ -14,12 +14,18 @@ const within = (line: number, { first, last }: LineRange) => line >= first && li
 export function sourceLines(text: string, file: CoverageFile): SourceLine[] {
   const lines = text.split('\n');
   if (lines.at(-1) === '') lines.pop();
-  return lines.map((line, index) => {
-    const number = index + 1;
-    const gap = file.gaps.find((candidate) => within(number, candidate.lines));
-    const covered = file.coveredLines.some((range) => within(number, range));
-    return { number, text: line, mark: gap?.kind ?? (covered ? 'covered' : undefined) };
-  });
+  const marks = new Map<number, LineMark>();
+  const mark = ({ first, last }: LineRange, as: LineMark) => {
+    for (let number = first; number <= Math.min(last, lines.length); number++)
+      marks.set(number, as);
+  };
+  for (const range of file.coveredLines) mark(range, 'covered');
+  for (const gap of file.gaps) mark(gap.lines, gap.kind);
+  return lines.map((line, index) => ({
+    number: index + 1,
+    text: line,
+    mark: marks.get(index + 1),
+  }));
 }
 
 export type GapPlace = {

@@ -52,7 +52,7 @@
 }
 
 .current .number {
-  background: var(--tone-info-fill);
+  background: var(--tone-info-mark);
   color: var(--color-on-fill);
   box-shadow: 0 0 0 5px var(--tone-info-tint);
 }

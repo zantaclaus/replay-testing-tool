@@ -10,15 +10,15 @@ import replay.domain.*
 import replay.tool.TestSettings
 import replay.tool.database.ReplayRows
 import replay.tool.queue.{AttemptCause, HourStatus}
-import replay.tool.replays.ReplayStatus
 import replay.tool.settings.QueueSettings
+import replay.tool.vocabulary.ReplayStatus
 
 import java.util.UUID
 
 /** Replays as the queue leaves them for finalize: hours that have ended, with their groups and stored runs. */
 private[report] object Fixtures:
 
-  export ReplayRows.hour
+  export replay.domain.Fixtures.hour
 
   val midnight: Hour = hour("2026120800")
 

@@ -195,8 +195,8 @@ When all hours have ended, one instance builds the report and stores it with the
 - The report shows covered and missed lines per file, and the gaps (missed line ranges).
 - **Source text.** The tool keeps the source of the files that were measured (from the image) so the Coverage tab can
   show each file with its covered and missed lines. A file is skipped, and counted by a fixed reason, if it is not under
-  the image's sources, is not UTF-8 text, is over 512 KB, has a line over 4,096 characters, or looks like it holds a
-  credential. No log or error ever prints a line of it.
+  the image's sources, is under several of its source roots with different content, is not UTF-8 text, is over 512 KB,
+  has a line over 4,096 characters, or looks like it holds a credential. No log or error ever prints a line of it.
 - **Coverage off.** A replay can be started without coverage, for runs that only need verdicts: the agent costs replay
   time. Such a replay shows "Coverage off". "Replay again" starts with coverage on.
 - A failure in coverage never fails a replay: the report then says coverage was not measured, and one warning says why.
@@ -210,7 +210,8 @@ When all hours have ended, one instance builds the report and stores it with the
 - Listing the handlers of an image reads only the first layer.
 - Pulling checks every layer against its digest while reading, refuses tar entries that leave the target folder or are
   links, unpacks into a temporary folder and moves it into place, so a folder that exists is complete.
-- A disk cache keeps the newest images that fit in a size limit. An image in use is never removed.
+- A disk cache keeps pulled images up to a size limit and removes the image used longest ago when it is over it. An
+  image in use is never removed.
 
 ## 12. The speed test
 
@@ -226,7 +227,7 @@ One test runs at a time per instance.
 
 | | |
 |---|---|
-| `POST /replays` | image, handler, from and to hour, optional coverage. `202` with the id. `400` for a bad request, `404` for an unknown image, `502` when the registry fails |
+| `POST /replays` | image, handler, from and to hour, optional coverage. `202` with the id. `400` for a bad request and for an image that is not a replay image, `404` for an unknown image, `502` when the registry fails |
 | `GET /replays`, `GET /replays/{id}` | the latest replays (without reports), and one replay with live progress while it runs and its report when done |
 | `GET /replays/{id}/timings` | per hour and per attempt: where the time went (claim, image, JVM start, wait, replay, save) |
 | `GET /replays/{id}/source/{path}` | the kept source text of one measured file |
@@ -290,14 +291,7 @@ On a laptop with 8 cores, for the sample handler (measured in `docs/measurements
 
 ## 16. Documents
 
-| Document | Holds |
-|---|---|
-| `README.md` | run it, test it, add a handler |
-| `docs/README.md` | the index of the documents, and the order to read them in |
-| `docs/overview.md` | the system in ten minutes, with diagrams |
-| `docs/glossary.md` | every fixed term, where it is defined and how it is spelled |
-| `docs/architecture.md` | the parts, how a replay flows through them, and the decisions with their reasons |
-| `docs/adapter.md` | the guide for an adapter author: the kit, then the Java contract |
-| `docs/api.md`, `docs/settings.md` | every endpoint and every environment variable |
-| `docs/conventions.md` | how code is written in this repository |
-| `docs/measurements.md` | the measurements of section 15, and anything in this document that was not done, and why |
+The documents are listed once, in `docs/README.md`, with what each answers and who it is for: `README.md`, and in
+`docs/` the overview, the glossary, this requirement, the architecture, the adapter guide, the API, the settings,
+the conventions and the measurements. `docs/measurements.md` holds the measurements of section 15, and anything in
+this document that was not done or was done differently, and why.

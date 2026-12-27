@@ -62,8 +62,9 @@ private[engine] final class HourInFlight(
   def reportProgress(): Unit = synchronized:
     if !over then send(FromEngine.Progress(attempt, result.counts.runs, runsTotal))
 
-  def fail(failure: HourFailure): Unit = synchronized:
-    if !over then end(FromEngine.HourFailed(attempt, failure))
+  /** @param exception the class of what was thrown, when an exception is why */
+  def fail(failure: HourFailure, exception: Option[String]): Unit = synchronized:
+    if !over then end(FromEngine.HourFailed(attempt, failure, exception))
 
   /** Always acknowledged, also when the hour is already over: the tool waits for it. */
   def cancel(): Unit = synchronized(end(FromEngine.HourCancelled(attempt)))

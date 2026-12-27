@@ -58,7 +58,8 @@ dd {
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Not 0.01ms: any duration starts a transition of every property, also where a rule names none. */
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }

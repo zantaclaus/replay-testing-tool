@@ -5,32 +5,27 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import replay.tool.TestSettings
+import replay.testing.ClosedPort
 import replay.tool.database.{EmptyDatabase, ReplayRows}
 import replay.tool.health.DependencyState.{Down, Ok, Slow}
 
-import java.net.ServerSocket
 import java.util.UUID
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
-import scala.util.Using
 
 class HealthSpec extends EmptyDatabase:
 
-  private val lease = 30.seconds
-  private val queue = TestSettings.queue.copy(lease = lease)
   private val failing = IO.raiseError[Unit](new IllegalStateException)
 
   private def health(
       database: Transactor[IO] = transactor,
       registry: IO[Unit] = IO.unit,
       bucket: IO[Unit] = IO.unit
-  ): Health = Health(database, queue, registry, bucket, probeTimeout = 500.millis)
+  ): Health = Health(database, registry, bucket, probeTimeout = 500.millis)
 
   private def unreachableDatabase: Transactor[IO] =
-    val closedPort = Using.resource(new ServerSocket(0))(_.getLocalPort)
     Transactor.fromDriverManager[IO](
       driver = "org.postgresql.Driver",
-      url = s"jdbc:postgresql://127.0.0.1:$closedPort/replay",
+      url = s"jdbc:postgresql://127.0.0.1:${ClosedPort.number()}/replay",
       user = "any-user",
       password = "any-password",
       logHandler = None
@@ -43,20 +38,20 @@ class HealthSpec extends EmptyDatabase:
       .use: lift =>
         (sql"LOCK TABLE instance IN ACCESS EXCLUSIVE MODE".update.run *> lift.liftIO(test)).transact(transactor)
 
-  private def instance(hoursInFlight: Int, heartbeatAge: FiniteDuration): ConnectionIO[Int] =
-    sql"""INSERT INTO instance (id, hours_in_flight, heartbeat_at)
-          VALUES (${UUID.randomUUID}, $hoursInFlight, now() - ${heartbeatAge.toSeconds} * interval '1 second')""".update.run
+  private def instance(hoursInFlight: Int, leaseLeft: FiniteDuration): ConnectionIO[Int] =
+    sql"""INSERT INTO instance (id, hours_in_flight, lease_until)
+          VALUES (${UUID.randomUUID}, $hoursInFlight, now() + ${leaseLeft.toSeconds} * interval '1 second')""".update.run
 
-  /** One replay with one hour per given status; running hours carry a heartbeat of the given age. */
+  /** One replay with one hour per given status; running hours have the given time left of their lease. */
   private def hours(statuses: (String, FiniteDuration)*): ConnectionIO[Unit] =
     ReplayRows
       .insertReplay()
       .flatMap: replay =>
-        statuses.toList.zipWithIndex.traverse_ { case ((status, heartbeatAge), index) =>
+        statuses.toList.zipWithIndex.traverse_ { case ((status, leaseLeft), index) =>
           val hour = f"20261208$index%02d"
-          sql"""INSERT INTO replay_hour (replay_id, hour, status, holder, heartbeat_at)
+          sql"""INSERT INTO replay_hour (replay_id, hour, status, holder, lease_until)
               VALUES ($replay, $hour, $status, ${UUID.randomUUID},
-                      now() - ${heartbeatAge.toSeconds} * interval '1 second')""".update.run
+                      now() + ${leaseLeft.toSeconds} * interval '1 second')""".update.run
         }
 
   private def queueAfter(rows: ConnectionIO[?]): IO[QueueState] =
@@ -101,15 +96,15 @@ class HealthSpec extends EmptyDatabase:
   test("an instance is ready whatever the registry and the bucket do"):
     assertIO(health(registry = failing, bucket = IO.never).ready, true)
 
-  test("workers are the hours in flight of every instance whose heartbeat is younger than the lease"):
-    val instances = instance(hoursInFlight = 2, heartbeatAge = 1.second) *>
-      instance(hoursInFlight = 3, heartbeatAge = lease - 10.seconds) *>
-      instance(hoursInFlight = 4, heartbeatAge = lease + 10.seconds)
+  test("workers are the hours in flight of every instance whose lease has not run out"):
+    val instances = instance(hoursInFlight = 2, leaseLeft = 30.seconds) *>
+      instance(hoursInFlight = 3, leaseLeft = 10.seconds) *>
+      instance(hoursInFlight = 4, leaseLeft = -(10.seconds))
 
     assertIO(queueAfter(instances).map(_.workers), 5)
 
   test("busy are the running hours whose lease is live"):
-    val running = hours("running" -> 1.second, "running" -> 5.seconds, "running" -> (lease + 10.seconds))
+    val running = hours("running" -> 30.seconds, "running" -> 10.seconds, "running" -> -(10.seconds))
 
     assertIO(queueAfter(running).map(_.busy), 2)
 
@@ -118,10 +113,10 @@ class HealthSpec extends EmptyDatabase:
       "queued" -> 0.seconds,
       "queued" -> 0.seconds,
       "queued" -> 0.seconds,
-      "running" -> 1.second,
-      "finished" -> 1.second,
-      "failed" -> 1.second,
-      "stopped" -> 1.second
+      "running" -> 30.seconds,
+      "finished" -> 30.seconds,
+      "failed" -> 30.seconds,
+      "stopped" -> 30.seconds
     )
 
     assertIO(queueAfter(waiting).map(_.waiting), 3)

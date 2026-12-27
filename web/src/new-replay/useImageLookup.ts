@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Image } from '../api/images';
+import type { ErrorWord } from '../api/errors';
+import { ApiError } from '../api/http';
 import { imageQuery } from '../api/queries';
 import { isImageReference } from './imageReference';
 import { useDebounced } from './useDebounced';
@@ -11,7 +13,20 @@ export type ImageLookup = {
   image?: Image;
   isLooking: boolean;
   error: unknown;
+  /** Asks the tool again; nothing when the answer would be the same. */
+  retry?: () => void;
 };
+
+/** What the tool says of the reference itself. Any other failure may be gone the next time. */
+const ABOUT_THE_REFERENCE: ErrorWord[] = [
+  'unknown image',
+  'ambiguous commit',
+  'invalid image reference',
+  'not a replay image',
+];
+
+const isFinal = (error: unknown) =>
+  error instanceof ApiError && ABOUT_THE_REFERENCE.includes(error.word);
 
 /** Asks the tool which image a typed reference names, once the typing pauses on a well-formed one. */
 export function useImageLookup(typed: string): ImageLookup {
@@ -21,5 +36,10 @@ export function useImageLookup(typed: string): ImageLookup {
   const lookup = useQuery({ ...imageQuery(settled), enabled: wellFormed && settled === reference });
   if (!wellFormed) return { isLooking: false, error: null };
   if (settled !== reference) return { isLooking: true, error: null };
-  return { image: lookup.data, isLooking: lookup.isPending, error: lookup.error };
+  return {
+    image: lookup.data,
+    isLooking: lookup.isPending,
+    error: lookup.error,
+    retry: isFinal(lookup.error) ? undefined : () => void lookup.refetch(),
+  };
 }

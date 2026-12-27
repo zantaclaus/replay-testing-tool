@@ -13,5 +13,5 @@ final case class Description(
 
 object Description:
 
-  /** Whether an adapter may give this as its handler's name: whatever a rule pattern may name. */
+  /** Whether an adapter may give this as its handler's name, which may look like an id. */
   def isHandlerName(text: String): Boolean = Name.hasShape(text)

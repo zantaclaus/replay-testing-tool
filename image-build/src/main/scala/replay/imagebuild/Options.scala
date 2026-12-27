@@ -1,5 +1,6 @@
 package replay.imagebuild
 
+import replay.domain.{Commit, PullRequest}
 import replay.registryauth.Credentials
 
 import java.io.File
@@ -22,11 +23,11 @@ private[imagebuild] final case class Options(
     registry: URI,
     repository: String,
     credentials: Option[Credentials],
-    pullRequest: Option[Int]
+    pullRequest: Option[PullRequest]
 ):
 
   /** The commit is always a tag, so an image can be asked for by the commit it was built from. */
-  def tags: List[String] = build.commit :: pullRequest.map(number => s"PR-$number").toList
+  def tags: List[String] = build.commit.text :: pullRequest.map(_.tag).toList
 
 private[imagebuild] object Options:
 
@@ -36,7 +37,8 @@ private[imagebuild] object Options:
   val usage: String =
     s"""Options:
        |  --commit <40 hex>          the commit the jars were built from; the image is pushed under it
-       |  --class-path <jars>        the handler's class path in loading order, separated by '${File.pathSeparator}'
+       |  --class-path <jars>        the handler's class path in loading order, separated by '${File.pathSeparator}',
+       |                             and the replay-adapter-api jar it was compiled against
        |  --test-jar <jar>           a jar the image holds but no replay loads; may be repeated
        |  --source-root <folder>     a folder of sources, relative to the working directory; may be repeated
        |  --registry <url>           the OCI registry, such as http://localhost:5000
@@ -50,7 +52,6 @@ private[imagebuild] object Options:
   private val known =
     repeatable ++ Set("--commit", "--class-path", "--registry", "--repository", "--pull-request", "--built-at")
 
-  private val commit = "[0-9a-f]{40}".r
   private val repositoryPart = "[a-z0-9]+(?:[._-][a-z0-9]+)*"
   private val repository = s"$repositoryPart(?:/$repositoryPart)*".r
 
@@ -60,7 +61,7 @@ private[imagebuild] object Options:
       values <- valuesOf(arguments)
       one = (name: String) => values.getOrElse(name, Nil).lastOption
       required = (name: String) => one(name).toRight(s"$name is required")
-      commit <- required("--commit").filterOrElse(commit.matches, "--commit is not 40 hex characters in lower case")
+      commit <- required("--commit").flatMap(commit)
       classPath <- required("--class-path").map(_.split(File.pathSeparator).toList.filter(_.nonEmpty).map(file))
       sourceRoots <- sequence(values.getOrElse("--source-root", Nil).distinct.map(sourceRoot))
       registry <- required("--registry").flatMap(registry)
@@ -87,6 +88,9 @@ private[imagebuild] object Options:
     case name :: Nil if known(name) => Left(s"$name needs a value")
     case unknown :: _ => Left(s"unknown option $unknown")
 
+  private def commit(text: String): Either[String, Commit] =
+    Commit.parse(text).toRight("--commit is not 40 hex characters in lower case")
+
   private def file(text: String): Path = Path.of(text).toAbsolutePath.normalize
 
   /** A source root keeps its path in the image, so it has to be a path that means the same on every machine. */
@@ -112,8 +116,8 @@ private[imagebuild] object Options:
       case (None, None) => Right(None)
       case _ => Left(s"$RegistryUser and $RegistryPassword are given together or not at all")
 
-  private def pullRequest(text: String): Either[String, Int] =
-    text.toIntOption.filter(_ >= 1).toRight("--pull-request is not a pull request number")
+  private def pullRequest(text: String): Either[String, PullRequest] =
+    PullRequest.parse(text).toRight("--pull-request is not a pull request number")
 
   private def instant(text: String): Either[String, Instant] =
     Try(Instant.parse(text)).toOption.toRight("--built-at is not an instant such as 2026-12-01T09:30:00+07:00")

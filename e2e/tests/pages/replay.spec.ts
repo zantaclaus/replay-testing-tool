@@ -2,13 +2,15 @@ import type { Page } from '@playwright/test';
 import { cleanHours } from '../../src/data';
 import { counted, expect, test } from '../../src/pages';
 import { tags } from '../../src/planted';
-import { ended, replayed, type EndedReplay } from '../../src/replays';
+import { replayed, type EndedReplay } from '../../src/replays';
 import { tool1 } from '../../src/tools';
 
-// The tests below read the report of the replay the first one starts from the form.
-test.describe.configure({ mode: 'serial' });
-
+/** Every test but the last reads the pages of this one. */
 let replay: EndedReplay;
+
+test.beforeAll(async () => {
+  replay = await replayed(tool1, { image: tags.v2, handler: 'allocate-order', ...cleanHours });
+});
 
 /** `--tone-green-tint` of the pages' design tokens, the same in both themes. */
 const greenTint = 'rgba(0, 167, 111, 0.16)';
@@ -16,31 +18,6 @@ const greenTint = 'rgba(0, 167, 111, 0.16)';
 const main = (page: Page) => page.getByRole('main');
 const tab = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Report' }).getByRole('link', { name });
-
-test('New replay starts a replay of the picked image, handler and hours, and the page follows it to its report', async ({
-  page,
-}) => {
-  await page.goto('/replays/new');
-  const settings = page.getByRole('region', { name: 'Replay settings' });
-  await settings.getByRole('button', { name: /^Image/ }).click();
-  await settings.getByRole('option', { name: /^PR-2 / }).click();
-  await settings.getByRole('button', { name: /^Handler/ }).click();
-  await settings.getByRole('option', { name: 'allocate-order' }).click();
-  await settings.getByLabel('Start date').fill('2026-12-01');
-  await settings.getByLabel('Start hour').selectOption('00:00');
-  await settings.getByLabel('End date').fill('2026-12-01');
-  await settings.getByLabel('End hour').selectOption('03:00');
-  await expect(settings.getByRole('checkbox', { name: /^Measure coverage/ })).toBeChecked();
-
-  await page.getByRole('button', { name: 'Start replay' }).click();
-
-  await expect(tab(page, 'Overview')).toBeVisible({ timeout: 60_000 });
-  const id = /\/replays\/([0-9a-f-]{36})\//.exec(page.url())?.[1] ?? '';
-  replay = await ended(tool1, id);
-  expect(replay.replay).toMatchObject({ ...cleanHours, coverage: true, status: 'done' });
-  expect(replay.replay.image).toEqual((await tool1.image(tags.v2)).pin);
-  await expect(main(page).getByRole('heading', { level: 1 })).toContainText('allocate-order on');
-});
 
 test('Overview shows the totals and the coverage of the report', async ({ page }) => {
   const { totals, coverage } = replay.report;
@@ -196,55 +173,4 @@ test('Replay again fills the form from a replay without coverage and turns cover
   await expect(settings.getByLabel('End hour')).toHaveValue('3');
   await expect(settings.getByRole('checkbox', { name: /^Measure coverage/ })).toBeChecked();
   await expect(page.getByRole('button', { name: 'Start replay' })).toBeEnabled();
-});
-
-test('Replays lists the replay with its status and verdict totals, and the search narrows the list to it', async ({
-  page,
-}) => {
-  const { id, totals } = replay.replay;
-  await page.goto('/replays');
-
-  await page.getByRole('searchbox', { name: 'Search replays' }).fill(id.slice(0, 8));
-
-  const rows = page
-    .getByRole('table', { name: 'The latest replays, newest first' })
-    .getByRole('row');
-  await expect(rows).toHaveCount(2);
-  await expect(rows.last()).toContainText('Done');
-  await expect(
-    rows.last().getByRole('img', {
-      name: `${counted(totals.matched)} Match, ${counted(totals.expectedMismatch)} Expected mismatch, ${counted(totals.mismatch)} Mismatch`,
-    }),
-  ).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`q=${id.slice(0, 8)}`));
-});
-
-test('the Handler list of Replays is not cut off by its card when no replay matches the search', async ({
-  page,
-}) => {
-  await page.goto('/replays?q=no-such-replay');
-  await expect(main(page).getByText('No replay matches these filters.')).toBeVisible();
-
-  await main(page)
-    .getByRole('button', { name: /^Handler/ })
-    .click();
-
-  // The list ends a few pixels under its last option, which is where a short card would cut it.
-  const endOfListIsOnTop = await page
-    .getByRole('listbox', { name: 'Handler' })
-    .evaluate(({ parentElement: list }) => {
-      if (!list) return false;
-      const { left, bottom, width } = list.getBoundingClientRect();
-      return document.elementFromPoint(left + width / 2, bottom - 2) === list;
-    });
-  expect(endOfListIsOnTop).toBe(true);
-});
-
-test('Service shows each dependency as OK and the queue of two instances', async ({ page }) => {
-  await page.goto('/service');
-
-  await expect(page.getByRole('region', { name: 'Readiness' })).toContainText(
-    /Database.*OK.*Registry.*OK.*Bucket.*OK/,
-  );
-  await expect(page.getByRole('region', { name: 'Queue' })).toContainText('of 4 workers busy');
 });

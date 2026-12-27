@@ -42,14 +42,18 @@ class FrameJsonSpec extends FunSuite:
   test("the first frame of an engine states the protocol and adapter-api versions as plain numbers"):
     assertEquals(Right(ready.asJson), parse("""{"type": "Ready", "protocol": 1, "adapterApi": 1}"""))
 
-  test("a failed hour carries a fixed word and nothing else"):
+  private val hourFailed: FromEngine =
+    FromEngine.HourFailed(attempt, HourFailure.UnreadableExport, exception = Some("java.io.IOException"))
+
+  test("a failed hour carries a fixed word and the class of what was thrown, and nothing else"):
     val expected = """{
       "type": "HourFailed",
       "attempt": {"replay": "7f3c2a10-5b1e-4c1d-9a55-0d2f6f1f3b01", "hour": "2026120109", "number": 2},
-      "failure": "no export"
+      "failure": "unreadable export",
+      "exception": "java.io.IOException"
     }"""
 
-    assertEquals(Right((FromEngine.HourFailed(attempt, HourFailure.NoExport): FromEngine).asJson), parse(expected))
+    assertEquals(Right(hourFailed.asJson), parse(expected))
 
   test("an hour's timings are written in milliseconds"):
     assertEquals(
@@ -58,8 +62,7 @@ class FrameJsonSpec extends FunSuite:
     )
 
   test("a failure word outside the fixed words is not a frame"):
-    val freeText = (FromEngine.HourFailed(attempt, HourFailure.NoExport): FromEngine).asJson
-      .mapObject(_.add("failure", "ada@example.com".asJson))
+    val freeText = hourFailed.asJson.mapObject(_.add("failure", "ada@example.com".asJson))
 
     assert(freeText.as[FromEngine].isLeft)
 
@@ -77,12 +80,10 @@ class FrameJsonSpec extends FunSuite:
 
     assert(broken.as[FromEngine].isLeft)
 
-  test("a missing export and an unreadable one are not retried; an unreachable bucket and exhausted lanes are"):
-    val retryable = HourFailure.values.toList.map(failure => failure.word -> failure.retryable)
-
+  test("the engine names a failed hour with fixed words"):
     assertEquals(
-      retryable,
-      List("no export" -> false, "unreadable export" -> false, "bucket unreachable" -> true, "lanes exhausted" -> true)
+      HourFailure.values.toList.map(_.word),
+      List("no export", "unreadable export", "bucket unreachable", "lanes exhausted")
     )
 
   test("the engine names a failed start with fixed words"):

@@ -4,10 +4,10 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all.*
 import com.comcast.ip4s.{Port, ipv4}
 import org.http4s.ember.server.EmberServerBuilder
-import org.http4s.headers.`Accept-Encoding`
+import org.http4s.headers.{`Accept-Encoding`, `Cache-Control`}
 import org.http4s.server.Server
 import org.http4s.server.middleware.GZip
-import org.http4s.{EmptyBody, HttpApp, Method}
+import org.http4s.{CacheDirective, EmptyBody, HttpApp, Method, Response}
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 
 import java.nio.file.Path
@@ -28,7 +28,7 @@ object HttpApi:
         .handleErrorWith: error =>
           logger.error(s"${request.method.name} ${request.pathInfo} failed: ${error.getClass.getName}") *>
             Answers.failed(ErrorWord.InternalError)
-    headAsGet(GZip(answered))
+    CrossSite.refused(headAsGet(GZip(answered))).map(withStandingHeaders)
 
   /** A HEAD is answered as the GET of the same path: its status and its headers, without its body. The GET is asked for
     * uncompressed, so that the answer keeps the length of what a GET would send.
@@ -36,6 +36,19 @@ object HttpApi:
   private def headAsGet(app: HttpApp[IO]): HttpApp[IO] = HttpApp: request =>
     if request.method != Method.HEAD then app.run(request)
     else app.run(request.withMethod(Method.GET).removeHeader[`Accept-Encoding`]).map(_.withBodyStream(EmptyBody))
+
+  /** The headers of every answer. A page and the API share paths, so an answer is good only for the `Accept` it was
+    * given for, and what the API says of a replay is out of date at once. No site may show the pages in a frame of its
+    * own, where a click meant for that site could stop a replay.
+    */
+  private def withStandingHeaders(answer: Response[IO]): Response[IO] =
+    val caching = answer.headers.get[`Cache-Control`].getOrElse(`Cache-Control`(CacheDirective.`no-store`))
+    answer.putHeaders(
+      caching,
+      "Vary" -> "Accept, Accept-Encoding",
+      "Content-Security-Policy" -> "frame-ancestors 'none'",
+      "X-Content-Type-Options" -> "nosniff"
+    )
 
   def server(port: Int, app: HttpApp[IO]): Resource[IO, Server] =
     Resource

@@ -3,7 +3,7 @@ package replay.tool.coverage
 import cats.effect.IO
 import org.jacoco.core.analysis.{Analyzer, CoverageBuilder, ICounter, ISourceFileCoverage}
 import org.jacoco.core.data.ExecutionDataStore
-import replay.domain.ImageManifest
+import replay.tool.images.ImageFolder
 import replay.tool.report.{CoverageFile, Gap, GapKind, LineCounts, LineRange}
 
 import java.nio.file.Path
@@ -13,24 +13,30 @@ import scala.util.Using
 
 private[coverage] object Analysis:
 
-  /** Holds the measured classes of the image's jars against what the replay ran. A test jar is never read. */
+  /** Holds the measured classes of the image's jars against what the replay ran. A test jar is never read. Of a class
+    * that several jars hold the first in class-path order counts, because that is the one the class loader takes.
+    */
   def analyse(
-      imageFolder: Path,
-      manifest: ImageManifest,
+      image: ImageFolder,
       classes: MeasuredClasses,
       executed: ExecutionDataStore
   ): IO[AnalysedCode] = IO.blocking:
     val builder = CoverageBuilder()
     val analyzer = Analyzer(executed, builder)
-    val jars = imageFolder.resolve(ImageManifest.jarsFolder)
-    manifest.classPath.diff(manifest.testJars).foreach(jar => analyseJar(jars.resolve(jar), classes, analyzer))
+    val _ = image.manifest.classPath
+      .filterNot(image.manifest.testJars.contains)
+      .foldLeft(Set.empty[String]): (analysed, jar) =>
+        analysed ++ analyseJar(image.jars.resolve(jar), name => classes.holds(name) && !analysed(name), analyzer)
     AnalysedCode(builder.getClasses.size, builder.getSourceFiles.asScala.toList.map(file).sortBy(_.path))
 
-  private def analyseJar(jar: Path, classes: MeasuredClasses, analyzer: Analyzer): Unit =
+  /** @return the classes it analysed */
+  private def analyseJar(jar: Path, wanted: String => Boolean, analyzer: Analyzer): Set[String] =
     Using.resource(ZipFile(jar.toFile)): zip =>
-      zip.entries.asScala
-        .filter(entry => entry.getName.endsWith(".class") && classes.holds(entry.getName.stripSuffix(".class")))
-        .foreach(entry => Using.resource(zip.getInputStream(entry))(analyzer.analyzeClass(_, entry.getName)))
+      val entries = zip.entries.asScala
+        .filter(entry => entry.getName.endsWith(".class") && wanted(entry.getName.stripSuffix(".class")))
+        .toList
+      entries.foreach(entry => Using.resource(zip.getInputStream(entry))(analyzer.analyzeClass(_, entry.getName)))
+      entries.map(_.getName.stripSuffix(".class")).toSet
 
   private def file(source: ISourceFileCoverage): CoverageFile =
     val code = (source.getFirstLine to source.getLastLine).toList.flatMap: line =>

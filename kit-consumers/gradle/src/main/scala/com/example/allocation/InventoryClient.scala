@@ -6,7 +6,12 @@ import io.circe.generic.semiauto.deriveCodec
 import scala.concurrent.Future
 
 trait InventoryClient {
-  def lookup(query: StockQuery): Future[StockLevel]
+
+  /** None for a SKU the inventory does not know. */
+  def lookup(query: StockQuery): Future[Option[StockLevel]]
+
+  /** The units of a SKU that are on their way from its supplier. */
+  def incoming(sku: String): Future[Int]
 }
 
 final case class StockQuery(sku: String)

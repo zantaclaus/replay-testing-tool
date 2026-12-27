@@ -7,8 +7,8 @@ import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.domain.Reason
 import replay.tool.database.PostgresSuite
-import replay.tool.replays.ReplayStatus
 import replay.tool.report.Fixtures.*
+import replay.tool.vocabulary.ReplayStatus
 
 import java.util.UUID
 import scala.concurrent.duration.{Duration, DurationInt}

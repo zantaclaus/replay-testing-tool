@@ -7,7 +7,7 @@ import org.apache.parquet.hadoop.metadata.CompressionCodecName
 import org.apache.parquet.io.LocalOutputFile
 import org.apache.parquet.io.api.Binary
 import org.apache.parquet.schema.MessageType
-import replay.domain.{Hour, Position}
+import replay.domain.Position
 import replay.recording.ExportSchema.*
 
 import java.nio.charset.StandardCharsets.UTF_8
@@ -19,8 +19,6 @@ object Fixtures:
 
   /** What every personal and free-text field of a fixture file carries. */
   val Canary = "CANARY-7f3a"
-
-  def hour(text: String): Hour = Hour.parse(text).get
 
   def json(text: String): Option[Array[Byte]] = Some(text.getBytes(UTF_8))
 
@@ -57,22 +55,35 @@ object Fixtures:
       rowsPerRowGroup: Int,
       codec: CompressionCodecName = CompressionCodecName.ZSTD
   ): Array[Byte] =
-    parquetFile(ExportSchema.file, rowsPerRowGroup, codec): row =>
-      runs.map: run =>
-        val written = row()
-          .append(RunId, run.runId)
-          .append(TaskType, run.taskType)
-          .append(State, run.state)
-          .append(RecordedAt, run.recordedAt.toEpochMilli)
-          .append(MemberId, s"$Canary-id-${run.runId}")
-          .append(MemberName, s"$Canary name of ${run.runId}")
-          .append(MemberEmail, s"${run.runId}@$Canary.example")
-          .append(Note, s"$Canary a note about ${run.runId} that is as long as free text tends to be")
+    parquetFile(ExportSchema.file, rowsPerRowGroup, codec)(rowsOf(runs))
+
+  /** The runs as rows of a file, each made by `row`.
+    *
+    * @param leftOut
+    *   a column that is null in every one of them
+    */
+  def rowsOf(runs: Seq[RecordedRun], leftOut: Option[String] = None)(row: () => Group): Seq[Group] =
+    runs.map: run =>
+      val strings = List(
+        RunId -> run.runId,
+        TaskType -> run.taskType,
+        State -> run.state,
+        MemberId -> s"$Canary-id-${run.runId}",
+        MemberName -> s"$Canary name of ${run.runId}",
+        MemberEmail -> s"${run.runId}@$Canary.example",
+        Note -> s"$Canary a note about ${run.runId} that is as long as free text tends to be"
+      )
+      val binaries =
         for
           (column, recorded) <- List(Input -> run.input, Calls -> run.calls, Output -> run.output)
           bytes <- recorded
-        do written.append(column, Binary.fromConstantByteArray(bytes))
-        written
+        yield column -> Binary.fromConstantByteArray(bytes)
+      val written = row()
+      for (column, text) <- strings if !leftOut.contains(column) do written.append(column, text)
+      if !leftOut.contains(RecordedAt) then
+        val _ = written.append(RecordedAt, run.recordedAt.toEpochMilli)
+      for (column, bytes) <- binaries if !leftOut.contains(column) do written.append(column, bytes)
+      written
 
   def parquetFile(schema: MessageType, rowsPerRowGroup: Int, codec: CompressionCodecName = CompressionCodecName.ZSTD)(
       rows: (() => Group) => Seq[Group]

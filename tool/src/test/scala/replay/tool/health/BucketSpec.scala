@@ -1,10 +1,10 @@
 package replay.tool.health
 
 import munit.CatsEffectSuite
+import replay.recording.BucketTimeouts
+import replay.testing.ClosedPort
 
-import java.net.{ServerSocket, URI}
 import scala.concurrent.duration.{Duration, DurationInt}
-import scala.util.Using
 
 class BucketSpec extends CatsEffectSuite:
 
@@ -14,10 +14,8 @@ class BucketSpec extends CatsEffectSuite:
 
   override def munitFixtures = List(minio)
 
-  private def closedPort: Int = Using.resource(new ServerSocket(0))(_.getLocalPort)
-
   test("the probe succeeds on a bucket that is there, even an empty one"):
-    Bucket.client(minio()).use(Bucket.probe(_, minio().bucket))
+    Bucket.client(minio()).use(Bucket.probe(_, minio().name))
 
   test("the probe fails on a bucket that is not there"):
     val probed = Bucket.client(minio()).use(Bucket.probe(_, "another-bucket").attempt)
@@ -25,12 +23,11 @@ class BucketSpec extends CatsEffectSuite:
     assertIOBoolean(probed.map(_.isLeft))
 
   test("the probe fails when nothing answers at the bucket's address"):
-    val nowhere = minio().copy(
-      endpoint = URI.create(s"http://127.0.0.1:$closedPort"),
-      connectTimeout = 1.second,
-      readTimeout = 1.second,
-      callTimeout = 5.seconds
+    val access = minio().access.copy(
+      endpoint = ClosedPort.address(),
+      timeouts = BucketTimeouts(connect = 1.second, read = 1.second, total = 5.seconds)
     )
-    val probed = Bucket.client(nowhere).use(Bucket.probe(_, nowhere.bucket).attempt)
+    val nowhere = minio().copy(access = access)
+    val probed = Bucket.client(nowhere).use(Bucket.probe(_, nowhere.name).attempt)
 
     assertIOBoolean(probed.map(_.isLeft))

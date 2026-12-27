@@ -1,5 +1,6 @@
 package replay.tool.speedtest
 
+import cats.effect.testkit.TestControl
 import cats.effect.{Deferred, IO, Ref}
 import cats.syntax.all.*
 import munit.CatsEffectSuite
@@ -17,14 +18,15 @@ class MemoryBudgetSpec extends CatsEffectSuite:
     SpeedTestSettings(ByteSize.megabytes(budgetMegabytes), filesAtOnce)
 
   private def files(megabytes: Int*): List[DataFile] =
-    megabytes.toList.zipWithIndex.map((size, index) => new DataFile(index, s"part-$index.parquet", size * megabyte))
+    megabytes.toList.zipWithIndex
+      .map((size, index) => new DataFile(index, s"part-$index.parquet", size * megabyte, eTag = "any"))
 
   /** What was being read at one moment. */
   private final case class AtOnce(files: Int, bytes: Long):
     def and(file: DataFile): AtOnce = AtOnce(files + 1, bytes + file.size)
     def without(file: DataFile): AtOnce = AtOnce(files - 1, bytes - file.size)
 
-  /** A read that takes a moment, and remembers the most that was ever being read at once. */
+  /** A read that takes a moment of the test's own clock, and remembers the most that was ever being read at once. */
   private final class WatchedRead(now: Ref[IO, AtOnce], most: Ref[IO, AtOnce]):
     def read(file: DataFile): IO[Either[SpeedTestFailure, RunCount]] =
       val entered = now
@@ -37,21 +39,17 @@ class MemoryBudgetSpec extends CatsEffectSuite:
   private val watchedRead: IO[WatchedRead] =
     (Ref.of[IO, AtOnce](AtOnce(0, 0)), Ref.of[IO, AtOnce](AtOnce(0, 0))).mapN(new WatchedRead(_, _))
 
+  private def mostReadAtOnce(files: List[DataFile], settings: SpeedTestSettings): IO[AtOnce] =
+    TestControl.executeEmbed:
+      watchedRead.flatMap(watched => MemoryBudget.readAll(files, settings)(watched.read) *> watched.mostAtOnce)
+
   test("the files being read at once are never larger together than the budget"):
-    for
-      watched <- watchedRead
-      _ <- MemoryBudget.readAll(files(60, 30, 50, 40, 10, 70, 20), settings(100, filesAtOnce = 4))(watched.read)
-      most <- watched.mostAtOnce
-    yield
+    mostReadAtOnce(files(60, 30, 50, 40, 10, 70, 20), settings(100, filesAtOnce = 4)).map: most =>
       assert(most.bytes <= 100 * megabyte, s"${most.bytes} bytes were being read at once")
       assert(most.files > 1, "the files were read one by one, so the budget was never tried")
 
   test("no more files are read at once than the setting allows, however much of the budget is free"):
-    for
-      watched <- watchedRead
-      _ <- MemoryBudget.readAll(files(1, 1, 1, 1, 1, 1, 1, 1), settings(100, filesAtOnce = 3))(watched.read)
-      most <- watched.mostAtOnce
-    yield assertEquals(most.files, 3)
+    assertIO(mostReadAtOnce(files(1, 1, 1, 1, 1, 1, 1, 1), settings(100, filesAtOnce = 3)).map(_.files), 3)
 
   test("two files that fit the budget together are being read at the same time"):
     def readOnceBothStarted(started: Ref[IO, Int], both: Deferred[IO, Unit])(file: DataFile) =

@@ -1,6 +1,6 @@
 package replay.tool.report
 
-import replay.tool.images.Digest
+import replay.domain.Digest
 
 import java.util.UUID
 

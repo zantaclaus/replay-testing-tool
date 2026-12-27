@@ -1,4 +1,4 @@
-import type { RuleRuns } from '../../api/report';
+import type { Report } from '../../api/report';
 import { Card, CardTitle } from '../../design/Card';
 import { FilterChips } from '../../design/FilterChips';
 import { CheckIcon, InfoIcon } from '../../design/icons';
@@ -7,13 +7,15 @@ import { StaggerRow, StaggerRows } from '../../design/motion';
 import { Table } from '../../design/Table';
 import text from '../../design/text.module.css';
 import { useUrlState } from '../../url/useUrlState';
-import { filterRules, isRuleFilter, ruleChips } from './rules';
+import { filterRules, isRuleFilter, ruleChips, whyNoRules } from './rules';
 import styles from './RulesTab.module.css';
+import { formatCount } from '../../words';
 
 const DEFAULTS = { show: '' };
 
 /** Every rule of the adapter with the runs it applied to. The filter lives in the URL. */
-export function RulesTab({ rules }: { rules: RuleRuns[] }) {
+export function RulesTab({ report }: { report: Report }) {
+  const { rules } = report;
   const [state, change] = useUrlState(DEFAULTS);
   const show = isRuleFilter(state.show) ? state.show : '';
   const shown = filterRules(rules, show);
@@ -79,9 +81,9 @@ export function RulesTab({ rules }: { rules: RuleRuns[] }) {
                 {runs === 0 ? (
                   <Label tone="warn">Never used</Label>
                 ) : rule.approved ? (
-                  <b>{runs.toLocaleString('en-US')}</b>
+                  <b>{formatCount(runs)}</b>
                 ) : (
-                  <Label tone="info">Would cover {runs.toLocaleString('en-US')}</Label>
+                  <Label tone="info">Would cover {formatCount(runs)}</Label>
                 )}
               </td>
             </StaggerRow>
@@ -89,7 +91,7 @@ export function RulesTab({ rules }: { rules: RuleRuns[] }) {
           {shown.length === 0 && (
             <tr>
               <td colSpan={5} className={styles.empty}>
-                {rules.length === 0 ? 'The adapter has no rules.' : 'No rule matches this filter.'}
+                {rules.length === 0 ? whyNoRules(report) : 'No rule matches this filter.'}
               </td>
             </tr>
           )}

@@ -31,6 +31,15 @@ class HourSpec extends FunSuite:
     test(s"'$text' is not an hour"):
       assertEquals(Hour.parse(text), None)
 
+  for text <- List("0026120800", "1999123123", "3000010100", "9999123123") do
+    test(s"$text is not an hour: its year is not from 2000 to 2999"):
+      assertEquals(Hour.parse(text), None)
+
+  test("the first hour of 2000 and the last of 2999 are hours"):
+    val ends = List("2000010100", "2999123123")
+
+    assertEquals(ends.flatMap(Hour.parse).map(_.text), ends)
+
   test("the 29th of February is an hour only in a leap year"):
     assert(Hour.parse("2028022900").isDefined)
     assertEquals(Hour.parse("2026022900"), None)
@@ -52,6 +61,9 @@ class HourSpec extends FunSuite:
 
   test("a range from an hour to itself is that one hour"):
     assertEquals(hour("2026120109").to(hour("2026120109")), List(hour("2026120109")))
+
+  test("a range that ends with the last hour there is ends there"):
+    assertEquals(hour("2999123122").to(hour("2999123123")).map(_.text), List("2999123122", "2999123123"))
 
   test("a range that ends before it starts is empty"):
     assertEquals(hour("2026120109").to(hour("2026120108")), Nil)

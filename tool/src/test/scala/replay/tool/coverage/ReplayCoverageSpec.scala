@@ -10,6 +10,7 @@ import replay.tool.images.ImageFolder
 import replay.tool.queue.HourStatus
 import replay.tool.replays.{ImageProblem, Replays}
 import replay.tool.report.*
+import replay.tool.vocabulary.ReportWarning
 import replay.tool.{CapturedLogs, TestSettings}
 
 import java.io.IOException

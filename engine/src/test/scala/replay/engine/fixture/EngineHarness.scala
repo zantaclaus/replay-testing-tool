@@ -1,10 +1,11 @@
 package replay.engine.fixture
 
 import replay.adapter.ReplayAdapter
+import replay.domain.Fixtures.hour
 import replay.domain.{Hour, NonMatchRun}
 import replay.engine.hour.HourRuns
-import replay.engine.image.Adapters
-import replay.engine.{Engine, EngineThreads}
+import replay.engine.image.{Adapters, LoadedAdapter}
+import replay.engine.{Engine, EngineThreads, ExitStatus}
 import replay.protocol.{AttemptId, FromEngine, ToEngine}
 import replay.recording.{ExportFailure, PositionedRun, RecordedRun, RunReader}
 
@@ -15,20 +16,23 @@ import java.util.concurrent.{CopyOnWriteArrayList, CountDownLatch, LinkedBlockin
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.jdk.CollectionConverters.*
 
-/** An engine on the scripted handler, in this JVM: its hours come from memory, its frames go to a queue, and a halt is
-  * only noted.
+/** An engine in this JVM, on the scripted handler unless a test says otherwise: its hours come from memory, its frames
+  * go to a queue, and a halt is only noted.
   *
   * @param source
   *   opens an hour, as the export would
   * @param make
   *   runs for each adapter instance a lane asks for, with the counter of replays; the scripted adapter unless a test
   *   says otherwise
+  * @param described
+  *   what the engine knows of that adapter
   */
 final class EngineHarness(
     lanes: Int,
     source: Hour => Either[ExportFailure, HourRuns],
     coverage: () => Option[Array[Byte]],
-    make: AtomicInteger => ReplayAdapter[?] = new ScriptedAdapter(_)
+    make: AtomicInteger => ReplayAdapter[?] = new ScriptedAdapter(_),
+    described: LoadedAdapter = EngineHarness.scripted
 ):
 
   val adaptersMade = new AtomicInteger
@@ -37,12 +41,9 @@ final class EngineHarness(
   private val halts = new CopyOnWriteArrayList[Int]
   private val firstHalt = new CountDownLatch(1)
 
-  private val adapter = Adapters
-    .load(getClass.getClassLoader, classOf[ScriptedAdapter].getName)
-    .fold(fault => throw new AssertionError(fault), identity)
-    .copy(make = () =>
-      adaptersMade.incrementAndGet()
-      make(replays))
+  private val adapter = described.copy(make = () =>
+    adaptersMade.incrementAndGet()
+    make(replays))
 
   private val engine =
     Engine.start(
@@ -51,7 +52,7 @@ final class EngineHarness(
       source,
       frames.put,
       coverage,
-      new EngineThreads(halt),
+      new EngineThreads((_, _) => halt(ExitStatus.Failed)),
       halt
     )
 
@@ -95,6 +96,10 @@ final class EngineHarness(
 
 object EngineHarness:
 
+  private def scripted: LoadedAdapter = Adapters
+    .load(getClass.getClassLoader, classOf[ScriptedAdapter].getName)
+    .fold(fault => throw new AssertionError(fault), identity)
+
   def apply(lanes: Int, hours: Map[Hour, Vector[Vector[RecordedRun]]]): EngineHarness =
     new EngineHarness(lanes, hour => hours.get(hour).map(inMemory).toRight(ExportFailure.NoExport), () => None)
 
@@ -108,8 +113,6 @@ object EngineHarness:
       () => ()
     )
 
-  def hour(text: String): Hour = Hour.parse(text).get
-
   def attempt(hourText: String, number: Int = 1): AttemptId =
     AttemptId(UUID.fromString("7f3c2a10-5b1e-4c1d-9a55-0d2f6f1f3b01"), hour(hourText), number)
 
@@ -118,14 +121,14 @@ object EngineHarness:
     case FromEngine.NonMatchRuns(attempt, _) => Some(attempt)
     case FromEngine.Coverage(attempt, _) => Some(attempt)
     case done: FromEngine.HourDone => Some(done.attempt)
-    case FromEngine.HourFailed(attempt, _) => Some(attempt)
+    case FromEngine.HourFailed(attempt, _, _) => Some(attempt)
     case FromEngine.HourCancelled(attempt) => Some(attempt)
-    case FromEngine.Ready(_, _) | FromEngine.StartFailed(_) => None
+    case FromEngine.Ready(_, _) | FromEngine.StartFailed(_, _) | FromEngine.EngineFailed(_, _) => None
 
   /** Accepts the frame that ends the attempt. */
   def ends(attempt: AttemptId): PartialFunction[FromEngine, Boolean] =
     case done: FromEngine.HourDone => done.attempt == attempt
-    case FromEngine.HourFailed(`attempt`, _) => true
+    case FromEngine.HourFailed(`attempt`, _, _) => true
     case FromEngine.HourCancelled(`attempt`) => true
 
   /** The frames of one attempt, in the order they were sent. */

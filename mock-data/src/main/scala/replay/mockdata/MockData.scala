@@ -1,10 +1,9 @@
 package replay.mockdata
 
 import io.circe.syntax.*
-import replay.recording.{BucketClient, BucketTimeouts}
+import replay.recording.BucketClient
 
 import java.nio.file.Files
-import java.time.Duration
 import scala.util.Using
 
 /** Loads mock recorded runs into the playground: the export into the bucket and the same rows into the warehouse. */
@@ -15,22 +14,10 @@ import scala.util.Using
       sys.exit(2)
     case Right(options) => load(options)
 
-private val bucketTimeouts =
-  BucketTimeouts(connect = Duration.ofSeconds(5), read = Duration.ofSeconds(30), total = Duration.ofMinutes(2))
-
 private[mockdata] def load(options: Options): Unit =
   val loaded = Using.Manager: use =>
     val bucket = options.bucket
-    val client = use(
-      BucketClient(
-        Some(bucket.endpoint),
-        bucket.region,
-        bucket.accessKey,
-        bucket.secretKey,
-        pathStyle = true,
-        bucketTimeouts
-      )
-    )
+    val client = use(BucketClient(bucket.access))
     val warehouse = options.warehouse.map: settings =>
       new Warehouse(use(Warehouse.connect(settings.url, settings.user, settings.password)))
     warehouse.foreach(_.createTable())

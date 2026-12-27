@@ -8,8 +8,11 @@ const sentenceOf: Record<ErrorWord, string> = {
   'invalid image reference':
     'An image is a commit of 8 to 40 hex characters, a PR-<n> tag or a pin.',
   'ambiguous commit': 'Several images start with this commit. Type more of it.',
+  'not a replay image': 'The registry has this image, but image-build did not make it.',
   'handler not in image': 'This image does not have that handler.',
   'adapter-api unsupported': 'This image was built against a newer adapter-api than the tool has.',
+  'cross-site request':
+    'The tool refused the request because it seems to come from another site. A proxy before the tool may have changed its Host.',
   'unknown image': 'The registry has no image for this reference.',
   'unknown replay': 'There is no such replay.',
   'unknown source file': 'The source text of this file was not kept.',

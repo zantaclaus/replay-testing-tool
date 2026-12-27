@@ -2,7 +2,7 @@ package replay.tool.images
 
 import cats.effect.{IO, Resource}
 import org.apache.commons.compress.archivers.tar.{TarArchiveEntry, TarArchiveOutputStream, TarConstants}
-import replay.domain.{ImageHandler, ImageManifest}
+import replay.domain.{Commit, ImageHandler, ImageManifest}
 
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets.UTF_8
@@ -14,12 +14,9 @@ import scala.util.Using
 
 object Fixtures:
 
-  /** A full commit made of one hex character and a tail, so two commits can share a start. */
-  def commit(start: String): String = start + "0" * (40 - start.length)
+  export replay.domain.Fixtures.{commit, digest, pullRequest}
 
-  def digest(character: Char): Digest = Digest.parse("sha256:" + character.toString * 64).get
-
-  def manifest(commit: String, builtAt: String = "2026-12-01T00:00:00Z"): ImageManifest =
+  def manifest(commit: Commit, builtAt: String = "2026-12-01T00:00:00Z"): ImageManifest =
     ImageManifest(
       commit = commit,
       builtAt = Instant.parse(builtAt),
@@ -33,11 +30,12 @@ object Fixtures:
       sourceRoots = List("src/main/scala")
     )
 
-  def image(commit: String, builtAt: String = "2026-12-01T00:00:00Z"): FixtureImage =
+  def image(commit: Commit, builtAt: String = "2026-12-01T00:00:00Z"): FixtureImage =
     FixtureImage(
       manifest(commit, builtAt),
-      sources = Map("src/main/scala/com/example/Allocate.scala" -> s"// the source of $commit"),
-      jars = Map("handler.jar" -> s"the classes of $commit", "handler-tests.jar" -> s"the tests of $commit")
+      sources = Map("src/main/scala/com/example/Allocate.scala" -> s"// the source of ${commit.text}"),
+      jars =
+        Map("handler.jar" -> s"the classes of ${commit.text}", "handler-tests.jar" -> s"the tests of ${commit.text}")
     )
 
   /** A gzip tar of what `write` puts into it. */

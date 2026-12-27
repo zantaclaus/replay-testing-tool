@@ -1,6 +1,6 @@
 package replay.imagebuild
 
-import replay.domain.ImageManifest
+import replay.domain.{Digest, ImageManifest}
 
 /** An image on disk, ready to push.
   *
@@ -19,4 +19,4 @@ final case class BuiltImage private[imagebuild] (
 ):
 
   /** What a pin names the image by. */
-  def digest: String = Blob.digestOf(ociManifest)
+  def digest: Digest = Digest.of(ociManifest)

@@ -1,17 +1,26 @@
 package replay.mockdata
 
 import munit.FunSuite
-import replay.mockdata.Fixtures.hour
-
-import java.net.{ServerSocket, URI}
-import scala.util.Using
+import replay.domain.Fixtures.hour
+import replay.domain.Secret
+import replay.recording.{BucketAccess, BucketCredentials}
+import replay.testing.ClosedPort
+import software.amazon.awssdk.core.exception.SdkClientException
 
 class MockDataSpec extends FunSuite:
 
   test("a load that cannot reach the bucket fails, also when no planted file was asked for"):
-    val unusedPort = Using.resource(new ServerSocket(0))(_.getLocalPort)
-    val nowhere =
-      Options.Bucket(URI.create(s"http://localhost:$unusedPort"), "us-east-1", "recordings", "runs", "writer", "secret")
+    val nowhere = Options.Bucket(
+      BucketAccess(
+        ClosedPort.address(),
+        "us-east-1",
+        BucketCredentials(Secret("writer"), Secret("secret")),
+        pathStyle = true,
+        Options.bucketTimeouts
+      ),
+      "recordings",
+      "runs"
+    )
     val options = Options(
       seed = 1,
       from = hour("2026120100"),
@@ -23,4 +32,4 @@ class MockDataSpec extends FunSuite:
       planted = None
     )
 
-    intercept[Exception](load(options))
+    intercept[SdkClientException](load(options))

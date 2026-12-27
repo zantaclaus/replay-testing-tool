@@ -29,7 +29,7 @@ class CoverageScopeSpec extends FunSuite:
     assertEquals(scope.excludes, JavaList.of("com.example.allocation.generated.*", "com.example.allocation.Legacy$*"))
 
   test("a scope that includes nothing is refused"):
-    val refused = intercept[IllegalArgumentException](CoverageScope.packages())
+    val refused = intercept[InvalidCoverageScope](CoverageScope.packages())
 
     assertEquals(refused.getMessage, "a coverage scope includes at least one pattern")
 
@@ -42,8 +42,8 @@ class CoverageScopeSpec extends FunSuite:
 
   for entry <- CoverageEntries.invalid do
     test(s"the pattern '$entry' is refused, because the agent would read it as something else"):
-      val included = intercept[IllegalArgumentException](CoverageScope.packages("com.example").withClasses(entry))
-      val excluded = intercept[IllegalArgumentException](CoverageScope.packages("com.example").excluding(entry))
+      val included = intercept[InvalidCoverageScope](CoverageScope.packages("com.example").withClasses(entry))
+      val excluded = intercept[InvalidCoverageScope](CoverageScope.packages("com.example").excluding(entry))
 
       assertEquals(included.getMessage, s"not a class-name pattern: $entry")
       assertEquals(excluded.getMessage, s"not a class-name pattern: $entry")

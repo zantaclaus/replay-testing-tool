@@ -43,8 +43,25 @@ warehouse table `task_runs` with the same columns):
 | `state` | the final states this handler knows: `SELECT state, COUNT(*) FROM task_runs WHERE task_type = '<task type>' GROUP BY state` |
 | `calls` | a JSON array of `{service, operation, request, response}` in the order production made them. `service` and `operation` are the names a fake must use; `request` and `response` are the JSON it sends and gets |
 
+**First compare the recording with the client traits**, before any adapter is written. Take the `calls` of a few runs
+and, for each client trait of the handler, check three things:
+
+| In the recording | Must be | If it is not |
+|---|---|---|
+| `service` | one name for the whole trait | [write the client by hand](#writing-a-call-by-hand) |
+| `operation` | the name of the method | give the recorded name: `fake[T](service, operations = Map("lookup" -> "stock-lookup"))` |
+| `request`, `response` | what the handler's JSON library writes for the method's arguments, and reads as what it returns | write that method by hand |
+
+A service or operation that is not a [name](#paths) cannot be replayed at all. The sample handler does not show this
+step failing: its recording is made by running its v1 through its own adapter, so the names agree by construction.
+
 The kit serves a handler that takes its clients as traits in its constructor and returns its output or a `Future` of
 it. [Known limits](#known-limits) lists what it does not serve.
+
+**The JDK.** The contract and the kit are Java 17 class files, so the module that holds the adapter compiles and runs
+its tests on JDK 17 or later. A handler that is built on an older JDK gets its adapter in a module of its own. A
+replay runs the handler on the tool's JDK, which is 21, with none of the handler's own JVM options:
+[Known limits](#known-limits).
 
 ## Step 1. Add the kit to the build
 
@@ -61,9 +78,13 @@ The tool's repository publishes both jars with `sbt publishKit`, in Maven layout
 handler's build at that folder, or upload its contents to the artifact store the handler repository uses. A shared
 repository is named in the tool's `build.sbt`, by `publishTo` in `publishedForHandlers`.
 
-sbt, with `scalaVersion := "2.13.18"` (`kit-consumers/sbt/build.sbt`):
+sbt (`kit-consumers/sbt/build.sbt`):
 
 ```scala
+scalaVersion := "2.13.18"
+// The kit and the contract are Java 17 class files, so this build needs a JDK 17 or later, and says so.
+scalacOptions ++= Seq("-release", "17")
+
 // In a handler repository this is the address of its artifact store.
 resolvers += "kit-repo" at (baseDirectory.value / ".." / ".." / "target" / "kit-repo").toURI.toString
 
@@ -103,13 +124,18 @@ dependencies {
     testImplementation("org.scalameta:munit_2.13:1.3.7")
 }
 
+// The kit and the contract are Java 17 class files, so this build needs a JDK 17 or later, and says so.
+tasks.withType<ScalaCompile>().configureEach {
+    scalaCompileOptions.additionalParameters = listOf("-release", "17")
+}
+
 tasks.test {
     useJUnit()
 }
 ```
 
 - `kit-consumers/sbt` and `kit-consumers/gradle` are complete builds to copy: a handler with one client trait, its
-  adapter, the registration and one unit test. Neither is part of the tool's sbt build.
+  adapter with one method written by hand, the registration and the unit tests. Neither is part of the tool's sbt build.
 - `make test-kit-consumers`, a step of `make test`, publishes the two jars and builds and tests both.
 - In Gradle, `compileOnly` does not reach the tests, so the contract is named a second time as `testImplementation`.
   A test task needs `useJUnit()` to run munit suites.
@@ -168,7 +194,7 @@ object AllocateOrderReplay {
 
 | Part | Is |
 |---|---|
-| `HandlerReplay[I, O]` | the adapter. `I` is the handler's input and `O` its output, each a class without type parameters |
+| `HandlerReplay[I, O]` | the adapter. `I` is the handler's input and `O` its output |
 | `Description` | `handler` and `states` are required. `rules` defaults to none, `taskTypes` to the handler's name, `coverage` to the adapter's package |
 | `JsonCodec` | how the input is read, the output written, and every request and response of a fake written and read |
 | `fake[T](service)` | a fake of the client trait `T`, under the service name production recorded ([Step 3](#step-3-declare-the-fakes)) |
@@ -199,22 +225,20 @@ import io.circe.syntax._
 import io.circe.{Decoder, Encoder}
 import replay.kit.JsonCodec
 
-import scala.reflect.ClassTag
-
-/** How a replay adapter writes and reads a class that has a circe codec: the bytes production records. */
+/** How a replay adapter writes and reads a type that has a circe codec: the bytes production records. */
 object Circe {
 
-  def entry[A: Encoder: Decoder: ClassTag]: JsonCodec.Entry[A] =
+  def entry[A: Encoder: Decoder: Manifest]: JsonCodec.Entry[A] =
     JsonCodec.entry[A](_.asJson.noSpaces, decode[A](_).fold(throw _, identity))
 }
 ```
 
-- `JsonCodec.of(entries)` supports exactly the listed classes: the input, the output, and every request and response
-  type. `Int` and `java.lang.Integer` are one class. A type with type arguments, such as `List[Order]`, is not
-  supported by it.
+- `JsonCodec.of(entries)` supports exactly the listed types: the input, the output, and every request and response
+  type. `Int` and `java.lang.Integer` are one class.
+- A type with type arguments has an entry of its own: a method that returns `Future[Option[StockLevel]]` needs
+  `Circe.entry[Option[StockLevel]]`. `Manifest` is what carries the type arguments; the Scala library provides it.
 - For a JSON library that finds its codecs by reflection, implement the trait `JsonCodec` directly (`supports`,
-  `write`, `read`, each by `java.lang.reflect.Type`), with `supports` always true. Generic types then work wherever
-  the class file still names them.
+  `write`, `read`, each by `java.lang.reflect.Type`), with `supports` always true.
 - A value class reaches the codec as the type it wraps.
 
 **The rules**, in a file of their own (`AllocateOrderRules.scala`). Start with none; [Rules](#rules) says what each
@@ -264,14 +288,17 @@ codec writes it for a request and the recorded response read as a `StockLevel`.
 
 - The service name is the constant passed to `fake`. The operation is the method's name. Both must be the names
   production recorded, or every run is an `unrecorded call`.
+- `operations` gives the recorded name of a method that has another: `operations = Map("lookup" -> "stock-lookup")`.
+- `leftOut` names the classes whose arguments are no part of a request, such as a context the client takes
+  implicitly: `leftOut = Set(classOf[RequestContext])`. An `ExecutionContext` is always left out.
 - The trait is read by reflection, once. Nothing is generated at compile time.
 - [What the kit derives and what it refuses](#what-the-kit-derives-and-what-it-refuses) has the full table.
 
 ## Step 4. Unit-test the adapter
 
 The engine is not needed. `RecordedCallList` is the recording of one run: list the calls production made, replay, and
-assert on the output and on what was asked. The smallest such test, of a handler with one client, is
-`kit-consumers/sbt/src/test/scala/com/example/allocation/AllocateOrderReplaySpec.scala`. This one is from
+assert on the output and on what was asked. The smallest such tests, of a handler with one client, are in
+`kit-consumers/sbt/src/test/scala/com/example/allocation/AllocateOrderReplaySpec.scala`. These are from
 `sample-handler-v2/src/test/scala/com/example/allocation/AllocateOrderReplaySpec.scala` (the file has more tests, and
 three more imports for them):
 
@@ -292,7 +319,7 @@ class AllocateOrderReplaySpec extends FunSuite {
   private val granted = Call("quota", "reserve", """{"decision":"GRANTED","units":3}""")
   private val priced = Call("pricing", "quote", """{"prices":[{"sku":"TEA","unitPrice":12.50}]}""")
 
-  private val recordedOutput =
+  private val expectedOutput =
     """{"orderId":"order-1","state":"ALLOCATED","lines":[{"sku":"TEA","status":"ALLOCATED","warehouseId":"BKK-1",""" +
       """"quantity":3,"backordered":0,"unitPrice":12.50,"discount":0.05,"total":35.62}],""" +
       """"summary":{"unitsAsked":3,"unitsAllocated":3,"unitsBackordered":0}}"""
@@ -304,7 +331,7 @@ class AllocateOrderReplaySpec extends FunSuite {
 
     val output = adapter.replay(adapter.input(recordedInput), calls)
 
-    assertEquals((output, calls.neverAsked), (recordedOutput, Nil))
+    assertEquals((output, calls.neverAsked), (expectedOutput, Nil))
   }
 
   test("each request reaches the recording as JSON, under the names production recorded") {
@@ -327,6 +354,9 @@ class AllocateOrderReplaySpec extends FunSuite {
 }
 ```
 
+- The unit test asserts what the new code writes. That is not always what production recorded: here v2 writes
+  `warehouseId` and a total of 35.62 where v1 recorded `warehouse` and 35.63, the differences its rules are about. The
+  comparison with the recorded output is the replay's.
 - **Write the second test.** The request of a fake is the argument as the handler's codec writes it. A test that
   asserts the literal requests guards those bytes against the recording. The handler generates a trace id per call, so
   the test replaces it before it compares.
@@ -334,13 +364,17 @@ class AllocateOrderReplaySpec extends FunSuite {
 - `calls.asked` is every call that was asked, answered or not, in order. `calls.neverAsked` is the listed calls
   nothing asked for. Requests are kept and not compared.
 - A call with none left throws `RecordedCallList.Unrecorded`, which names the service and the operation.
+- A service or an operation that is not a [name](#paths) throws `NotACallName`. In a replay it makes the run
+  `unit failed`.
+- Test the registration line too, with `ServiceLoader`, as both consumer builds do: a typo in it otherwise shows only
+  in the image build.
 - `adapter.input(bad)` throws the JSON library's own exception.
 - `new AllocateOrderReplay` in a test throws the same refusals the image build would report. A test that touches the
   rules catches a bad pattern.
 - One fake alone is tested with `Fake.of[T](service, codec).answeredFrom(calls)`.
 - **Where the recorded JSON comes from.** The tool never shows a recorded value; a report names a run by its hour and
-  run id. Someone allowed to read the production recording selects `input`, `calls` and `output` by `run_id` from
-  `task_runs` and pastes them into the test.
+  run id. Someone allowed to read the production recording selects `input` and `calls` by `run_id` from
+  `task_runs` and pastes them into the test; the recorded `output` is the start of the expected one.
 
 ## Step 5. Build the image
 
@@ -373,11 +407,11 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
 | Option | |
 |---|---|
 | `--commit` | the 40 hex characters of the commit, in lower case; always pushed as a tag |
-| `--class-path` | the handler's own jar and the jars it needs at run time, in loading order, separated by the platform's path separator (`:` in the container). Jar files only, each with a file name of its own: no folders, no wildcards |
+| `--class-path` | the handler's own jar and the jars it needs at run time, in loading order, and the `replay-adapter-api` jar it was compiled against, separated by the platform's path separator (`:` in the container). Jar files only: no folders, no wildcards |
 | `--test-jar` | a jar the image holds but no replay loads or measures; may be repeated |
-| `--source-root` | a folder of sources, relative to the working directory; may be repeated. The Coverage tab shows a file from the first root that has it |
+| `--source-root` | a folder of sources, relative to the working directory; may be repeated. A file that lies under several roots with different content is not shown on the Coverage tab |
 | `--registry`, `--repository` | where to push. They must be the tool's `REGISTRY_URL` and `REGISTRY_REPOSITORY`. A push anywhere else succeeds and the tool never lists it |
-| `--pull-request` | optional; also pushes `PR-<n>`, which the New replay page lists |
+| `--pull-request` | optional; also pushes `PR-<n>`, which the New replay page lists. A number of 1 to 9 digits, without a sign or a leading 0 |
 | `--built-at` | optional; the time the image says it was built at. Default: now |
 | `REGISTRY_USER`, `REGISTRY_PASSWORD` | environment, optional, both or neither: the user to push as. Never read from the command line and never printed |
 
@@ -388,19 +422,21 @@ libraries under the checkout in the same order:
 sbt Test/package                                           # the jar for --test-jar
 mkdir -p target/replay-jars
 RUNTIME_CLASS_PATH=""
-for jar in $(sbt -batch -error 'export Runtime/fullClasspathAsJars' | tr ':' ' '); do
+RUNTIME_JARS=$(sbt -batch -error 'export Runtime/fullClasspathAsJars' | tr ':' ' ')
+CONTRACT_JAR=$(sbt -batch -error 'export Compile/externalDependencyClasspath' | tr ':' '\n' | grep replay-adapter-api)
+for jar in $RUNTIME_JARS $CONTRACT_JAR; do
   cp "$jar" target/replay-jars/
   RUNTIME_CLASS_PATH="$RUNTIME_CLASS_PATH:target/replay-jars/$(basename "$jar")"
 done
 ```
 
-- The recipe is for sbt. A Gradle build lists the jars of its `runtimeClasspath` and its own jar the same way: jar
-  files, copied under the checkout, in loading order. The builds under `kit-consumers/` stop at the unit test and
-  build no image.
+- The recipe is for sbt. A Gradle build lists its own jar, the jars of its `runtimeClasspath` and the
+  `replay-adapter-api` jar of its `compileClasspath` the same way: jar files, copied under the checkout, in loading
+  order. The builds under `kit-consumers/` stop at the unit test and build no image.
 - The kit's jar and the Scala library must be on `--class-path`: the replay JVM supplies the contract and nothing
   else. `Runtime/fullClasspathAsJars` lists both.
-- Put `replay-adapter-api` on `--class-path` too if the build has it at hand: the image then records the contract
-  version the handler was compiled against. The jar itself is left out of the image.
+- The contract is `provided`, so it is not among the run-time jars and is added by name. The image records the version
+  that jar states, which is how a tool that is too old refuses the image. The jar itself is left out of the image.
 - Pass the commit's time as `--built-at`, as above, and a re-run of the same commit pushes the same image digest.
 
 **Exit status.** `0` pushed; the tags and the image digest are printed. `64` the command line is wrong. `1` not
@@ -410,12 +446,13 @@ words and the class:
 | Line | Means |
 |---|---|
 | `no adapter` | nothing is registered |
+| `no replay-adapter-api jar on the class path` | the contract's jar is missing from `--class-path` |
 | `adapter class not found: <class>` | the registered name is not a class on `--class-path`; often a typo in the services file |
 | `not a ReplayAdapter: <class>` | the class does not implement the contract |
 | `no public no-argument constructor: <class>` | also a class that is not public; a Scala `object` has none |
 | `adapter threw: <class> (<exception class>)` | the class threw while it was loaded, made or asked about itself. With the kit the exception class is the refusal, such as `replay.kit.NoCodec` |
 | `adapter threw: <class> (java.lang.NoClassDefFoundError: <missing class>)` | a jar is missing from `--class-path` |
-| `adapter threw: <class> (java.lang.ExceptionInInitializerError)` | the companion threw, usually a bad `Rule` pattern |
+| `adapter threw: <class> (java.lang.ExceptionInInitializerError: <exception class>)` | the companion, or an object it reads, threw that class. `replay.adapter.InvalidRule` is a `Rule` that cannot be one; make the adapter in a unit test to read which |
 | `invalid handler name: <class>` | `handler` is not a letter or underscore, then up to 63 letters, digits, underscores or hyphens |
 | `duplicate handler name: <class>` | two adapters share a handler name |
 | `invalid rule pattern: <class> (<exception class>)` | `rules()` threw or holds a bad pattern |
@@ -432,19 +469,26 @@ What a fake makes of the client trait:
 
 | Of the trait | Becomes |
 |---|---|
-| every public abstract method, its parents' included, that no parent implements | the recorded call `<service>.<method name>` |
+| every public abstract method, its parents' included, that no parent implements | the recorded call `<service>.<method name>`, or the operation that `operations` gives for it |
 | one argument | the request: that argument as the codec writes it |
 | several arguments | the request: one JSON object keyed by the argument names, in order |
 | no argument | the request `{}` |
-| an argument that is an `ExecutionContext` | left out of the request |
+| an argument that is an `ExecutionContext` or of a class in `leftOut` | left out of the request |
+| any other argument, an implicit one too | part of the request |
 | the return type, or the `A` of `Future[A]` | what the recorded response is read as |
+| a type parameter of a generic parent (`trait Orders extends Repository[Order]`) or of the trait itself (`fake[Repository[Order]]`) | the type it stands for |
 | `Unit` or `Future[Unit]` | the call is asked and its response dropped |
 | a concrete method | runs its own code over the faked ones |
 
 - Every abstract member is a call: also `def name: String`, an abstract `val` and the `close()` of `AutoCloseable`.
 - A client asks the recording at once, on the calling thread. A method that returns a `Future` gets one that is
   already complete, failed when the call failed. Any other method throws the failure.
-- A fake is derived for the whole trait or not at all.
+- A checked exception that a concrete method throws, one that extends `Exception` and not `RuntimeException`, reaches
+  the handler wrapped in `java.lang.reflect.UndeclaredThrowableException`, so a `catch` of its own class does not
+  match. Declare it on the trait's method, `@throws[StockUnavailable]`, and it arrives as itself. The failure of a
+  `Future` is never wrapped.
+- A fake is derived for the whole trait or not at all. For a trait with a method that cannot be derived,
+  [write that method by hand](#writing-a-call-by-hand) and the others stay derived.
 
 What the kit refuses. A declaration that cannot work throws when it is made, which for an adapter is its constructor
 and so the image build. Each refusal is a class in `replay.kit`, a subclass of `Refused`. The image build reports only
@@ -454,19 +498,20 @@ the class; the message names classes and methods and never a value, so read it i
 |---|---|---|
 | `NotATrait` | a fake is asked of a class that is not a trait | make the handler take a trait, or [write the client by hand](#writing-a-call-by-hand) |
 | `TraitHasFields` | the trait has a field with a value (`val retries = 3`) | make it a `def` |
-| `ErasedType` | a type is not known when the code runs: a method's type parameter, the `Int` of `Future[Int]`, an argument of type `Any`; also an input, an output or a codec entry whose class has type parameters | write that client by hand; wrap the input or output in a class of its own |
+| `ErasedType` | a type is not known when the code runs: a method's type parameter, the `Int` of `Future[Int]` or of `Option[Int]`, an argument of type `Any`; also a codec entry with `Any` in its type | write that method by hand |
 | `UnnamedArguments` | a method takes several arguments and its class file does not name them | compile the Java interface with `-parameters` |
-| `FunctionArgument` | a method takes a Scala function (`A => B`) or a by-name argument | write that client by hand |
-| `OverloadedMethod` | two methods of the trait share a name and take different arguments | write that client by hand |
-| `NotACallName` | the service, or a method's name, has not the shape of a call name ([Paths](#paths)) | use the name production recorded |
-| `NoCodec` | the codec does not support a type a fake or the adapter needs: an argument, a return type, the input or the output. With `JsonCodec.of` that includes `Option[X]`, `Seq[X]` and every other type with type arguments | add the entry; for a type with type arguments, write that client by hand |
-| `DuplicateCodec` | a codec has two entries for one class | remove one |
+| `FunctionArgument` | a method takes a Scala function (`A => B`) or a by-name argument | write that method by hand |
+| `OverloadedMethod` | two methods of the trait share a name and take different arguments | write all but one of them by hand |
+| `UnknownMethod` | `operations` names a method that is no recorded call of the trait | correct the method's name |
+| `NotACallName` | the service, or an operation, is not a name ([Paths](#paths)) | use the name production recorded, for a method through `operations` |
+| `NoCodec` | the codec does not support a type a fake or the adapter needs: an argument, a return type, the input or the output. An entry for `X` is none for `Option[X]` | add the entry for that very type; put the class of an argument that is not sent into `leftOut` |
+| `DuplicateCodec` | a codec has two entries for one type | remove one |
 
 - `JsonCodec.of` itself never throws: a list that cannot work is refused at the codec's first use, which is the
   adapter's constructor.
 - The methods of a trait are checked in name order, so a build names the same refusal every time.
 - Not refused, and wrong: a method whose recorded request has another shape than the first table gives. Every run
-  then shows request differences. Write that client by hand.
+  then shows request differences. Write that method by hand.
 
 Two more exceptions come from a run, not from a declaration. Each has a fixed message and the codec's own exception as
 its cause, and makes the run a `new-path error` named by its class unless the handler recovers:
@@ -478,24 +523,43 @@ its cause, and makes the run a `new-path error` named by its class unless the ha
 
 ## Writing a call by hand
 
-When one method of a trait cannot be derived, write that client yourself inside `handle`, as a plain implementation of
-the trait, and let each of its methods ask `recorded.call`:
+When a method of a client trait cannot be derived, extend the trait and `replay.kit.HandWritten` in a trait of your
+own, write that method there, and declare the fake of your trait. Every other method stays derived and checked. From
+`kit-consumers/sbt`, whose `InventoryClient` has a method that returns `Future[Int]`:
+
+```scala
+trait InventoryClient {
+
+  /** None for a SKU the inventory does not know. */
+  def lookup(query: StockQuery): Future[Option[StockLevel]]
+
+  /** The units of a SKU that are on their way from its supplier. */
+  def incoming(sku: String): Future[Int]
+}
+
+trait ReplayedInventoryClient extends InventoryClient with HandWritten {
+
+  def incoming(sku: String): Future[Int] =
+    Future.fromTry(Try(recordedCall("incoming", sku.asJson.noSpaces)(decode[Int](_).fold(throw _, identity))))
+}
+```
+
+The adapter declares `fake[ReplayedInventoryClient]("inventory")`, and `recorded(inventory)` is the handler's
+`InventoryClient`. `recordedCall(operation, request)(decode)` is one call to the fake's service:
+
+- `operation` is the recorded operation, a constant. Nothing checks it when the adapter is made: a unit test of the
+  adapter does.
+- `request` is the request as a JSON document, in the shape production recorded it.
+- `decode` reads the recorded response. What it throws becomes the cause of an `AnswerNotDecoded`.
+- `Future.fromTry(Try(...))` gives the handler a failed `Future`, as a derived method does, where
+  `Future.successful(...)` would throw.
+
+A client that is no trait, or whose methods are recorded under several services, is written whole, as a plain
+implementation made inside `handle`. Its methods ask `recorded.call`, which takes the service too:
 
 ```scala
 def call[A](service: String, operation: String, request: String)(decode: String => A): A
 ```
-
-- `request` is the request as a JSON document, in the shape production recorded it.
-- `decode` reads the recorded response.
-- `service` and `operation` must be constants.
-
-From the kit's `RecordedSpec`, where `run` is a `Recorded` and the response of `svc.count` is read as an `Int`:
-
-```scala
-val count = run.call("svc", "count", "[\"a\",\"b\"]")(_.toInt)
-```
-
-A method that returns `Future[Int]` wraps the same line in `Future.successful`.
 
 ## How a run executes
 
@@ -503,6 +567,8 @@ A method that returns `Future[Int]` wraps the same line in `Future.successful`.
 
 - Every task runs on the lane's thread, one after the other, in the order given. The loop has no thread and no timer
   of its own. The same run does the same things in the same order, whatever the number of lanes.
+- The first run a lane replays is replayed twice: once with its result dropped, to load the classes, and once to be
+  counted. A handler that is kept from one run to the next therefore already fails in the first run counted.
 - `replay` returns when the handler's `Future` is complete and no task is left.
 - A failed `Future` makes `replay` throw that failure, so the run is a `new-path error` named by its class.
 - The failure of a callback nobody waits for is dropped: it does not change what the handler returns.
@@ -516,10 +582,15 @@ and reasons": the first row that applies decides the verdict and the reason.
   yet.
 - The first whose request equals the new request, after approved `ignore` and `mask` rules, answers.
 - If none is equal, the one whose request differs in the fewest places answers (the earliest recorded on a tie), and
-  those differences are reported. A service called several times in a run is matched by what was asked, not by the
-  order of asking.
+  those differences are reported.
+- As long as every request equals a recorded one, a service called several times in a run is therefore matched by
+  what was asked, not by the order of asking. Once a request differs, the order matters: it may take the answer of a
+  recorded call that a later request equals, and that later request then differs too. Read the first request
+  difference of a run first.
 - If no candidate is left the run is an `unrecorded call`. The tool records that first, then throws from this call and
-  from every later call of the run, so a handler that catches the exception cannot produce a Match.
+  from every later call of the run, so a handler that catches the exception cannot produce a Match. Only the run time
+  limit goes before it: a handler that catches the exception and tries again until the limit is a `timeout`, so let
+  the exception pass.
 - A recorded call the new code never asked for is a `missing` difference at `call:<service>.<operation>`.
 
 ### Paths
@@ -555,11 +626,12 @@ A rule is a kind on a path pattern, `approved` or `proposed`, with a reason: `Ru
 
 - A pattern has the three forms of a path. A segment is a name, `*` (exactly one segment) or `**` (any number, also
   none). A service or operation is a name or `*`.
-- Paths are generalised, so a pattern cannot name a list index: write `state:/lines/*/total`.
+- Paths are generalised, so a pattern that names a list index or anything else that looks like an id would never match,
+  and is refused: write `state:/lines/*/total`, and `state:/member/*` for the field `address-line-1`.
 - A proposed rule changes no verdict. The report counts the runs it would apply to.
 - The report lists every rule with the number of runs it applied in, including rules no run hit.
-- A `Rule` checks itself when it is made: a bad pattern, a missing kind or a blank reason is an
-  `IllegalArgumentException` that says what to write.
+- A `Rule` checks itself when it is made: a bad pattern, a missing kind or a blank reason is a
+  `replay.adapter.InvalidRule`, whose message says what to write. A scope is refused as `InvalidCoverageScope`.
 
 ### Coverage
 
@@ -577,7 +649,9 @@ The kit:
 
 - It is for Scala 2.13 only. A handler in another language or Scala version implements the contract.
 - A handler with no constructor seam for its clients cannot be adapted without changing it.
-- A fake is for a whole trait, and its request is what the codec writes for the method's arguments.
+- A fake has one service for the whole trait, and its request is what the codec writes for the method's arguments.
+- The `Int` of an `Option[Int]` or a `Map[String, Int]` is not in the class file, nor is any other primitive type
+  argument of a client's method, so such a method is written by hand.
 - The run loop has no timer. A handler that schedules work for later needs a scheduler of its own, and what that
   scheduler runs is in no fixed order.
 - Code that takes another `ExecutionContext`, such as `ExecutionContext.global`, runs outside the loop and in no
@@ -589,12 +663,21 @@ The kit:
 - A wait that does not go through `Await` or `blocking` (a latch, a `java.util.concurrent.Future`) for work of the
   same loop never ends. The run is a `timeout`.
 - A handler or a client kept from one run to the next (in a companion, a `lazy val`, a cache) holds the loop of the
-  run it was made in. A task given to it is refused with `IllegalStateException`, a `new-path error`.
+  run it was made in. A task given to it is refused with `replay.kit.RunHasEnded`, so every
+  run is a `new-path error` of that class.
 
 Every adapter:
 
 - A rule change needs a new image, because rules are code.
+- The handler runs on the tool's JDK 21, with a cleared environment and fixed options: no JVM option, system property,
+  environment variable, time zone or locale of the handler's own deployment reaches it. The time zone and the locale
+  are the defaults of the tool's container. A handler whose output depends on them, or a library that needs
+  `--add-opens`, differs or fails in every run, whatever the change under test.
 - Clocks, random values and generated ids are handled only by `ignore` or `mask` rules.
+- Call matching follows the order of asking once a request differs from every recorded one ("Call matching"): one
+  changed request can show as differences in the calls after it.
+- A handler that catches the exception of an unrecorded call and tries again without end is a `timeout`, not an
+  `unrecorded call`.
 - A typo in a service name, or a method named otherwise than the recorded operation, makes every run an
   `unrecorded call`.
 - `bad input` does not name the field that was malformed.
@@ -604,10 +687,16 @@ Every adapter:
     `user42`, `WH-A12`. Only a hyphen splits a name. A handler whose output or requests are keyed by such values
     shows them in its paths.
   - A real name with a part that looks like an id is taken for one: `address-line-1`, `utf-8`, `charge-3ds`,
-    `deadbeef`. As a field it is shown as `*`, and a rule that names it never matches. As a service or an operation
+    `deadbeef`. As a field it is shown as `*`, and a rule has to write `*` for it. As a service or an operation
     it makes every run that calls it `unit failed`. Underscores are never split: `address_line_1` is a name.
+- Coverage names a source file by its package and file name. Two files that share both, in two modules of one
+  repository, are counted as one file, and its text is not kept (`in several source roots`).
 - The adapter and the handler see raw recorded JSON. The replay JVM discards what they print, but an adapter that
   writes to a file or a socket of its own is not stopped.
+- The code of an image, its libraries included, runs in the process that reads the recording, and can read that
+  process's bucket credentials. They open the whole export: every hour, every handler's runs, and the personal columns
+  the tool itself never reads. A library that sends its environment somewhere, as an error reporter may, sends them
+  along. What a deployment does about it: `docs/architecture.md`, "What the tool leaves to its deployment".
 - JSON crosses the boundary as text, so a run pays one parse and one print per input, call and output.
 - One tool deployment reads one registry repository (`REGISTRY_REPOSITORY`), and `PR-<n>` tags are per repository:
   two handler repositories pushing into one would overwrite each other's `PR-7`.
@@ -643,6 +732,10 @@ public record Rule(Kind kind, String pattern, boolean approved, String why) {
     public Rule approved(String why);
     public Rule proposed(String why);
   }
+}
+
+public final class Name {
+  public static boolean isName(String text);           // what a service, an operation or a field may be called
 }
 
 public record CoverageScope(List<String> includes, List<String> excludes) {
@@ -687,6 +780,7 @@ image build are those of steps 2 and 5. Its build needs only `replay-adapter-api
 | Rule of the contract | |
 |---|---|
 | One instance per lane | The engine makes one adapter instance per lane with the no-argument constructor, and a new one after a timeout. An instance replays one run at a time, so its fields need no synchronisation |
+| A run may be replayed twice | The first run of a lane always is, once to load the classes and once to be counted |
 | Static is shared | A Scala `object`, a companion or a cache is shared by all lanes and must be immutable or thread-safe |
 | `replay` is a function of its arguments | State carried from one run to the next would make the same hour give different verdicts with a different number of lanes |
 | All work is finished when `replay` returns | Block on anything asynchronous. The kit's run loop does this for a `Future` |

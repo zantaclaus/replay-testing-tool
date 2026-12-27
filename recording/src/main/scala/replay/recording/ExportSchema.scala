@@ -1,10 +1,20 @@
 package replay.recording
 
-import org.apache.parquet.schema.LogicalTypeAnnotation.{stringType, timestampType, TimeUnit}
+import org.apache.parquet.schema.LogicalTypeAnnotation.{
+  stringType,
+  timestampType,
+  TimeUnit,
+  TimestampLogicalTypeAnnotation
+}
 import org.apache.parquet.schema.PrimitiveType.PrimitiveTypeName.{BINARY, INT64}
-import org.apache.parquet.schema.{MessageType, Types}
+import org.apache.parquet.schema.Type.Repetition
+import org.apache.parquet.schema.{MessageType, Type, Types}
 
-/** The Parquet schema of the export: one row is one run. Whoever writes the export writes with `file`. */
+import scala.jdk.CollectionConverters.*
+
+/** The Parquet schema of the export: one row is one run. A column that `file` requires holds a value in every row; a
+  * writer that declares it optional all the same, as many do with every column, is read too.
+  */
 object ExportSchema:
 
   val RunId = "run_id"
@@ -44,4 +54,33 @@ object ExportSchema:
     */
   val personalColumns: List[String] = List(MemberId, MemberName, MemberEmail, Note)
 
-  private[recording] val read: MessageType = new MessageType(file.getName, readColumns.map(file.getType)*)
+  /** The read columns as `file` declares them. */
+  private val declared: List[Type] = readColumns.flatMap(column(file, _))
+
+  /** What is asked of a data file. Every column is asked for as optional, which fits a file whichever way it declares
+    * it.
+    */
+  private[recording] val read: MessageType = new MessageType(
+    file.getName,
+    declared.map(column => Types.optional(column.asPrimitiveType.getPrimitiveTypeName).named(column.getName))*
+  )
+
+  /** Whether a data file holds every column the tool reads, as values the tool reads right. */
+  private[recording] def isHeldBy(written: MessageType): Boolean =
+    declared.forall(wanted => column(written, wanted.getName).exists(readsAs(_, wanted)))
+
+  /** Of what a type says beyond the primitive type only the unit of a timestamp matters: binaries are read as the bytes
+    * they are.
+    */
+  private def readsAs(written: Type, wanted: Type): Boolean =
+    written.isPrimitive && !written.isRepetition(Repetition.REPEATED) &&
+      written.asPrimitiveType.getPrimitiveTypeName == wanted.asPrimitiveType.getPrimitiveTypeName &&
+      timeUnit(written) == timeUnit(wanted)
+
+  private def column(schema: MessageType, name: String): Option[Type] =
+    schema.getFields.asScala.find(_.getName == name)
+
+  private def timeUnit(column: Type): Option[TimeUnit] =
+    column.getLogicalTypeAnnotation match
+      case timestamp: TimestampLogicalTypeAnnotation => Some(timestamp.getUnit)
+      case _ => None

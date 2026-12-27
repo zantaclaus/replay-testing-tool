@@ -26,6 +26,10 @@ class FakeSpec extends FunSuite {
   /** The recording after its run ended or timed out, as the contract describes it. */
   private val ended: RecordedCalls = (_, _, _) => throw new IllegalStateException
 
+  private val noOptions = JsonCodec.of(JsonCodec.entry[Ask](_.text, Ask(_)), JsonCodec.entry[Told](_.text, Told(_)))
+
+  private def asking(operations: Map[String, String]) = Fake.of[PlainClient]("svc", codec, operations)
+
   private def contextOfNoTask: ExecutionContext = new ExecutionContext {
     def execute(task: Runnable): Unit = throw new AssertionError("no task was expected")
     def reportFailure(cause: Throwable): Unit = ()
@@ -69,6 +73,84 @@ class FakeSpec extends FunSuite {
     plain.answeredFrom(calls).within(Ask("where"))(contextOfNoTask)
 
     assertEquals(calls.asked.map(_.request), List("\"where\""))
+  }
+
+  test("an argument of a class that is left out is no part of the request") {
+    val calls = RecordedCallList.of(recorded("ask", "\"here\""))
+    val fake = Fake.of[ContextClient]("svc", codec, leftOut = Set(classOf[RequestContext]))
+
+    fake.answeredFrom(calls).ask(Ask("where"))(RequestContext("web"))
+
+    assertEquals(calls.asked.map(_.request), List("\"where\""))
+  }
+
+  test("a method with an operation given for it is the recorded call of that operation, the others keep their names") {
+    val calls = RecordedCallList.of(recorded("ask-stock", "\"here\""), recorded("latest", "\"news\""))
+    val client = Fake.of[PlainClient]("svc", codec, operations = Map("ask" -> "ask-stock")).answeredFrom(calls)
+
+    client.ask(Ask("where"))
+    client.latest()
+
+    assertEquals(calls.asked.map(_.operation), List("ask-stock", "latest"))
+  }
+
+  test("a response and an argument with type arguments are read and written with the entry for that type") {
+    val calls = RecordedCallList.of(recorded("find", "null"), recorded("findAll", "\"a\",\"b\""))
+    val client = Fake.of[MaybeClient]("svc", codec).answeredFrom(calls)
+
+    val answers = (client.find(Ask("where")), client.findAll(List(Ask("one"), Ask("two"))))
+
+    assertEquals((answers._1.value.get.get, answers._2.value.get.get), (None, List(Told("a"), Told("b"))))
+    assertEquals(calls.asked.map(_.request), List("\"where\"", """["one","two"]"""))
+  }
+
+  test("the type parameters of a parent trait are the types the client trait gives them") {
+    val calls = RecordedCallList.of(recorded("find", "\"here\""), recorded("all", "\"a\""), recorded("save", "{}"))
+    val client = Fake.of[ToldRepository]("svc", codec).answeredFrom(calls)
+
+    val found = (client.find(Ask("where")).value.get.get, client.all())
+    client.save(Told("this"))
+
+    assertEquals(found, (Told("here"), List(Told("a"))))
+    assertEquals(calls.asked.map(_.request), List("\"where\"", "{}", "\"this\""))
+  }
+
+  test("the type parameters of the client trait are the types the fake is asked with") {
+    val calls = RecordedCallList.of(recorded("find", "\"here\""))
+    val client = Fake.of[Repository[Ask, Told]]("svc", codec).answeredFrom(calls)
+
+    val found = client.find(Ask("where"))
+
+    assertEquals(found.value.get.get, Told("here"))
+  }
+
+  test("a method declared again with the type its parent's type parameter stands for is one call") {
+    val calls = RecordedCallList.of(recorded("save", "{}"), recorded("save", "{}"))
+    val client = Fake.of[NarrowedRepository]("svc", codec).answeredFrom(calls)
+
+    client.save(Told("one"))
+    (client: Repository[Ask, Told]).save(Told("two"))
+
+    assertEquals(calls.asked.map(_.request), List("\"one\"", "\"two\""))
+  }
+
+  test("a method written by hand asks the fake's service, and the other methods stay derived") {
+    val calls = RecordedCallList.of(recorded("count-all", "3"), recorded("ask", "\"here\""))
+    val client: CountingAndAskingClient = Fake.of[HandWrittenCount]("svc", codec).answeredFrom(calls)
+
+    val answers = (client.count(Ask("how many")).value.get.get, client.ask(Ask("where")))
+
+    assertEquals(answers, (3, Told("here")))
+    assertEquals(calls.asked, List(Asked("svc", "count-all", "how many"), Asked("svc", "ask", "\"where\"")))
+  }
+
+  test("a response a method written by hand cannot read is AnswerNotDecoded") {
+    val client =
+      Fake.of[HandWrittenCount]("svc", codec).answeredFrom(RecordedCallList.of(recorded("count-all", "many")))
+
+    val answer = client.count(Ask("how many"))
+
+    assertEquals(answer.value.map(_.failed.get.getClass.getName), Some(classOf[AnswerNotDecoded].getName))
   }
 
   test("the recorded response is read as the method's return type") {
@@ -120,6 +202,14 @@ class FakeSpec extends FunSuite {
       (thrown.getClass.getName, thrown.getCause.getClass.getName),
       (classOf[UndeclaredThrowableException].getName, classOf[NotJson].getName)
     )
+  }
+
+  test("a checked exception that a concrete method declares with @throws reaches the caller as itself") {
+    val client = plain.answeredFrom(RecordedCallList.of())
+
+    val thrown = thrownBy(client.refuseAsDeclared(Ask("where")))
+
+    assertEquals(thrown.getClass.getName, classOf[NotJson].getName)
   }
 
   test("calls reach the recording in the order the methods were called, on the calling thread") {
@@ -257,7 +347,13 @@ class FakeSpec extends FunSuite {
     ("a symbolic method name", classOf[NotACallName], () => Fake.of[SymbolClient]("svc", codec)),
     ("a method name of eight hex digits", classOf[NotACallName], () => Fake.of[HexClient]("svc", codec)),
     ("a service that looks like an id", classOf[NotACallName], () => Fake.of[PlainClient]("order-2026", codec)),
-    ("a return type without a codec", classOf[NoCodec], () => Fake.of[OptionClient]("svc", codec)),
+    ("an operation that looks like an id", classOf[NotACallName], () => asking(Map("ask" -> "ask-2026"))),
+    ("an operation for a method the trait has not", classOf[UnknownMethod], () => asking(Map("aks" -> "ask-stock"))),
+    ("an operation for a concrete method", classOf[UnknownMethod], () => asking(Map("shout" -> "ask-loudly"))),
+    ("a parent's type parameter that is Int", classOf[ErasedType], () => Fake.of[NumberedRepository]("svc", codec)),
+    ("an argument of type Option[Int]", classOf[ErasedType], () => Fake.of[OptionalCountClient]("svc", codec)),
+    ("an argument that is not left out", classOf[NoCodec], () => Fake.of[ContextClient]("svc", codec)),
+    ("a return type without a codec", classOf[NoCodec], () => Fake.of[OptionClient]("svc", noOptions)),
     ("an argument type without a codec", classOf[NoCodec], () => Fake.of[LetterClient]("svc", codec)),
     (
       "an argument of type Any, whatever the codec supports",

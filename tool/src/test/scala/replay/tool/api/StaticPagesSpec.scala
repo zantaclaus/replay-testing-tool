@@ -5,7 +5,8 @@ import munit.CatsEffectSuite
 import org.http4s.Method.{GET, HEAD, POST}
 import org.http4s.headers.{Accept, `Accept-Encoding`, `Cache-Control`, `Content-Encoding`}
 import org.http4s.implicits.*
-import org.http4s.{ContentCoding, MediaType, Method, Request, Status, Uri}
+import org.http4s.{ContentCoding, MediaType, Method, Request, Response, Status, Uri}
+import org.typelevel.ci.*
 import replay.tool.api.Fixtures.*
 import replay.tool.replays.ReplayList
 
@@ -28,7 +29,7 @@ class StaticPagesSpec extends CatsEffectSuite:
     Files.writeString(parent.resolve("secret.txt"), "not a page")
     pages
 
-  private val api = unused.copy(replays = _ => IO.pure(ReplayList(Nil)))
+  private val api = unused.copy(replays = _ => IO.pure(ReplayList(Nil, more = false)), alive = IO.pure(true))
   private val app = HttpApi.app(api, webDir)
 
   private val asAPage = Accept(MediaType.text.html, MediaType.application.`xhtml+xml`, MediaType.image.webp)
@@ -49,6 +50,9 @@ class StaticPagesSpec extends CatsEffectSuite:
               response.headers.get[`Cache-Control`].map(_.values.toList.map(_.renderString).mkString(", ")),
               response.contentType.map(_.mediaType)
             )
+
+  private def valuesOf(answer: Response[IO], header: CIString): List[String] =
+    answer.headers.get(header).toList.flatMap(_.toList).map(_.value)
 
   test("a GET for a file of the pages gets that file, with its type"):
     get(uri"/assets/index-4f2a9c1d.js", asJson).map: served =>
@@ -73,11 +77,30 @@ class StaticPagesSpec extends CatsEffectSuite:
       json <- get(uri"/replays", asJson)
     yield
       assertEquals(page.text, index)
-      assertEquals((json.status, json.text), (Status.Ok, """{"replays":[]}"""))
+      assertEquals((json.status, json.text), (Status.Ok, """{"replays":[],"more":false}"""))
+
+  test("a page and the JSON of one path are told apart by a cache, and the JSON is kept by none"):
+    for
+      page <- app.run(Request[IO](GET, uri"/replays").putHeaders(asAPage))
+      json <- app.run(Request[IO](GET, uri"/replays").putHeaders(asJson, `Accept-Encoding`(ContentCoding.gzip)))
+      served <- get(uri"/replays", asJson)
+    yield
+      assertEquals(List(page, json).map(valuesOf(_, ci"Vary")), List.fill(2)(List("Accept, Accept-Encoding")))
+      assertEquals(served.caching, Some("no-store"))
+
+  for (what, uri) <- List("a page" -> uri"/", "an answer of the API" -> uri"/replays", "an error" -> uri"/nothing") do
+    test(s"$what may be shown in no frame, and its type is not guessed"):
+      val accept = if what == "a page" then asAPage else asJson
+
+      app
+        .run(Request[IO](GET, uri).putHeaders(accept))
+        .map: answer =>
+          assertEquals(valuesOf(answer, ci"Content-Security-Policy"), List("frame-ancestors 'none'"))
+          assertEquals(valuesOf(answer, ci"X-Content-Type-Options"), List("nosniff"))
 
   test("a GET that asks for both a page and JSON gets the API"):
     get(uri"/replays", Accept(MediaType.text.html, MediaType.application.json)).map: served =>
-      assertEquals(served.text, """{"replays":[]}""")
+      assertEquals(served.text, """{"replays":[],"more":false}""")
 
   test("a file of the pages other than the assets is asked for again each time"):
     get(uri"/favicon.svg", asJson).map(served => assertEquals(served.caching, Some("no-cache")))

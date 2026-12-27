@@ -1,6 +1,7 @@
 package replay.tool.settings
 
 import cats.syntax.all.*
+import replay.domain.Secret
 import replay.tool.settings.Environment.*
 
 import scala.concurrent.duration.{DurationInt, FiniteDuration}

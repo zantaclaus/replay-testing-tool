@@ -30,11 +30,11 @@ final class RunLoop private () extends ExecutionContext with BlockContext {
 
   /** Queues the task; the thread that called `run` runs it. May be called from any thread.
     *
-    * @throws java.lang.IllegalStateException
+    * @throws RunHasEnded
     *   when the run has ended, since nothing would run the task. A `Future` made with the loop then fails with it.
     */
   def execute(task: Runnable): Unit = {
-    if (ended) throw new IllegalStateException("the run of this ExecutionContext has ended")
+    if (ended) throw new RunHasEnded
     tasks.put(task)
   }
 

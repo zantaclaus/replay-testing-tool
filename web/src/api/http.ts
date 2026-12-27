@@ -3,6 +3,12 @@ import { apiErrorSchema, type ErrorWord } from './errors';
 
 const TIMEOUT_MILLIS = 10_000;
 
+/**
+ * For a request the tool answers only after it has asked the image registry. It gives the registry
+ * 60 s before it answers `registry failed`, and the pages must not give up before it does.
+ */
+export const REGISTRY_TIMEOUT_MILLIS = 100_000;
+
 /** The tool answered, and the answer was not a success. */
 export class ApiError extends Error {
   constructor(
@@ -15,7 +21,7 @@ export class ApiError extends Error {
   }
 }
 
-/** No answer within the timeout, or no connection at all. */
+/** No whole answer within the timeout, or no connection at all. */
 export class UnreachableError extends Error {
   constructor() {
     super('the tool did not answer');
@@ -34,23 +40,30 @@ export class UnexpectedResponseError extends Error {
 export async function getJson<Schema extends z.ZodType>(
   path: string,
   schema: Schema,
+  timeoutMillis = TIMEOUT_MILLIS,
 ): Promise<z.infer<Schema>> {
-  return parse(schema, await bodyOf(await send('GET', path)));
+  return parse(schema, await bodyOf(await send('GET', path, { timeoutMillis })));
 }
 
 export async function postJson<Schema extends z.ZodType>(
   path: string,
   body: unknown,
   schema: Schema,
+  timeoutMillis = TIMEOUT_MILLIS,
 ): Promise<z.infer<Schema>> {
-  return parse(schema, await bodyOf(await send('POST', path, JSON.stringify(body))));
+  const json = JSON.stringify(body);
+  return parse(schema, await bodyOf(await send('POST', path, { json, timeoutMillis })));
 }
 
 export async function post(path: string): Promise<void> {
   await send('POST', path);
 }
 
-async function send(method: 'GET' | 'POST', path: string, json?: string): Promise<Response> {
+async function send(
+  method: 'GET' | 'POST',
+  path: string,
+  { json, timeoutMillis = TIMEOUT_MILLIS }: { json?: string; timeoutMillis?: number } = {},
+): Promise<Response> {
   const response = await fetch(path, {
     method,
     body: json,
@@ -59,7 +72,7 @@ async function send(method: 'GET' | 'POST', path: string, json?: string): Promis
       Accept: 'application/json',
       ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
-    signal: AbortSignal.timeout(TIMEOUT_MILLIS),
+    signal: AbortSignal.timeout(timeoutMillis),
   }).catch(() => {
     throw new UnreachableError();
   });
@@ -69,8 +82,9 @@ async function send(method: 'GET' | 'POST', path: string, json?: string): Promis
 }
 
 function bodyOf(response: Response): Promise<unknown> {
-  return response.json().catch(() => {
-    throw new UnexpectedResponseError([]);
+  return response.json().catch((error: unknown) => {
+    // Anything but a syntax error means that the rest of the body never came: a timeout, a lost connection.
+    throw error instanceof SyntaxError ? new UnexpectedResponseError([]) : new UnreachableError();
   });
 }
 

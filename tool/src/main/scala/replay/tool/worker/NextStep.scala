@@ -24,11 +24,14 @@ private[worker] object NextStep:
 
   /** @param jvmLost
     *   the replay JVM this instance is bound to died, hung or could not be read
+    * @param backingOff
+    *   see [[BackOff]]
     * @param hoursInFlight
     *   how many hours the instance may hold
     */
-  def of(jvmLost: Boolean, held: List[Held], hoursInFlight: Int): NextStep =
+  def of(jvmLost: Boolean, backingOff: Boolean, held: List[Held], hoursInFlight: Int): NextStep =
     if jvmLost then if held.isEmpty then Unbind else Wait
+    else if backingOff then Wait
     else if held.isEmpty then Claim
     else if held.size >= hoursInFlight || held.exists(_.solo) then Wait
     // The next hour is claimed only when the hours held are nearly read, so that the hours of a replay are shared

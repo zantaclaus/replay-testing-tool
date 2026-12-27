@@ -6,6 +6,7 @@ import replay.tool.database.PostgresSuite
 import replay.tool.images.Image
 import replay.tool.queue.HourStatus
 import replay.tool.replays.Fixtures.*
+import replay.tool.vocabulary.ReplayStatus
 
 class StartReplaySpec extends PostgresSuite:
 

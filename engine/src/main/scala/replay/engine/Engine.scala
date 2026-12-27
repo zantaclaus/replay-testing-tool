@@ -49,19 +49,17 @@ private[engine] final class Engine private (
           flight.reader.interrupt()
           val _ = work.removeIf(_.hour eq flight.hour)
 
-    case ToEngine.Shutdown => stop(Engine.Stopped)
+    case ToEngine.Shutdown => stop(ExitStatus.Stopped)
 
   private def reportProgress(): Unit =
     val _ = inFlight.values.removeIf(_.hour.isOver)
     inFlight.values.forEach(_.hour.reportProgress())
 
   private def lanesExhausted(): Unit =
-    inFlight.values.forEach(_.hour.fail(HourFailure.LanesExhausted))
-    stop(EngineThreads.Failed)
+    inFlight.values.forEach(_.hour.fail(HourFailure.LanesExhausted, exception = None))
+    stop(ExitStatus.LanesExhausted)
 
 private[engine] object Engine:
-
-  val Stopped = 0
 
   private val ProgressEveryMillis = 1000L
 

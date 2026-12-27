@@ -1,4 +1,4 @@
-import type { RuleRuns } from '../../api/report';
+import type { Report, RuleRuns } from '../../api/report';
 import type { Chip } from '../../design/FilterChips';
 
 const FILTERS = {
@@ -13,10 +13,19 @@ const FILTERS = {
 
 export type RuleFilter = keyof typeof FILTERS;
 
-export const isRuleFilter = (text: string): text is RuleFilter => text in FILTERS;
+export const isRuleFilter = (text: string): text is RuleFilter => Object.hasOwn(FILTERS, text);
 
 export const filterRules = (rules: RuleRuns[], show: RuleFilter) =>
   rules.filter(FILTERS[show].keeps);
+
+/** The adapter could not be asked for its rules, so the report lists none. */
+export const rulesUnknown = ({ warnings }: Report) => warnings.includes('rules unknown');
+
+/** What a report without rules says in their place. */
+export const whyNoRules = (report: Report) =>
+  rulesUnknown(report)
+    ? 'The adapter could not be described, so its rules are not known. They were applied.'
+    : 'The adapter has no rules.';
 
 export function ruleChips(rules: RuleRuns[]): Chip<RuleFilter>[] {
   return (Object.keys(FILTERS) as RuleFilter[]).map((value) => ({

@@ -6,6 +6,12 @@ it('a replay that has not ended has no report yet', () => {
     expect(replayResult(aReplay(status))).toEqual({ reported: false, text: 'No report yet' });
 });
 
+it('a stopped replay has no report until its report is built', () => {
+  const stopped = aReplay('stopped', { finishedAt: undefined });
+
+  expect(replayResult(stopped)).toEqual({ reported: false, text: 'No report yet' });
+});
+
 it('a replay that ended without a single run has nothing to report', () => {
   const failed = aReplay('failed', { totals: totals({}) });
 

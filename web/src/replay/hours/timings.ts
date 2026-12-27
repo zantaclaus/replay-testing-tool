@@ -65,6 +65,8 @@ export type AttemptRow = {
 const endingOf: Record<NonNullable<AttemptTimings['cause']>, { label: string; tone: Tone }> = {
   saved: { label: 'Saved', tone: 'green' },
   'hour failed': { label: 'Hour failed', tone: 'red' },
+  'not replayed': { label: 'Not replayed', tone: 'warn' },
+  'not saved': { label: 'Not saved', tone: 'red' },
   'jvm lost': { label: 'JVM lost', tone: 'red' },
   'lease lost': { label: 'Lease lost', tone: 'red' },
   released: { label: 'Released', tone: 'warn' },

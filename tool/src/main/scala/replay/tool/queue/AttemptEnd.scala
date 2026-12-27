@@ -5,6 +5,7 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.protocol.AttemptId
+import replay.tool.database.Interval
 import replay.tool.database.StoredWords.given
 import replay.tool.settings.QueueSettings
 
@@ -13,25 +14,22 @@ import java.util.UUID
 /** The statements that end an attempt: what becomes of the hour, and the attempt's own row. */
 private[queue] object AttemptEnd:
 
-  /** The new values of an hour that an attempt gives back: queued again, or failed when its attempts are used up or it
-    * has been claimed as often as any hour may be.
-    */
+  /** The new values of an hour that an attempt gives back: queued again, or failed when its attempts are used up. */
   def backToQueue(cause: AttemptCause, again: ClaimAgain, settings: QueueSettings): Fragment =
     val counted = if cause.countsAsFailed then 1 else 0
-    val exhausted =
-      fr"(failed_attempts + $counted >= ${settings.hourAttempts} OR attempt >= ${QueueSettings.MaxClaims})"
+    val exhausted = fr"failed_attempts + $counted >= ${settings.hourAttempts}"
     val notBefore = again match
       case ClaimAgain.AtOnce => fr"NULL"
-      case ClaimAgain.AfterAPause =>
-        fr"now() + greatest(failed_attempts + $counted, 1) * make_interval(secs => ${settings.retryPause.toMillis / 1000.0})"
+      case ClaimAgain.AfterAPause | ClaimAgain.Alone =>
+        fr"now() + (failed_attempts + $counted) * ${Interval.of(settings.retryPause)}"
     fr"status = CASE WHEN" ++ exhausted ++ fr"THEN ${HourStatus.Failed} ELSE ${HourStatus.Queued} END," ++
       fr"failure = CASE WHEN" ++ exhausted ++ fr"THEN ${HourFailureCause.AttemptsExhausted} END," ++
       fr"finished_at = CASE WHEN" ++ exhausted ++ fr"THEN now() END," ++
       fr"not_before =" ++ notBefore ++ fr"," ++
       fr"""failed_attempts = failed_attempts + $counted,
-           solo = solo OR ${cause == AttemptCause.JvmLost},
+           solo = solo OR ${again == ClaimAgain.Alone},
            holder = NULL,
-           heartbeat_at = NULL"""
+           lease_until = NULL"""
 
   /** The new values of an hour that will not be tried again. */
   def failed(failure: HourFailureCause): Fragment =
@@ -40,7 +38,7 @@ private[queue] object AttemptEnd:
          finished_at = now(),
          failed_attempts = failed_attempts + 1,
          holder = NULL,
-         heartbeat_at = NULL"""
+         lease_until = NULL"""
 
   /** The fence: changes the hour only while this attempt still holds it. */
   def changeHour(attempt: AttemptId, holder: UUID, newValues: Fragment): Update0 =
@@ -82,7 +80,7 @@ private[queue] object AttemptEnd:
                 finished_at = greatest(now(), claimed_at),
                 failed_attempts = failed_attempts + CASE WHEN status = ${HourStatus.Running} THEN 1 ELSE 0 END,
                 holder = NULL,
-                heartbeat_at = NULL
+                lease_until = NULL
             WHERE replay_id = $replay AND status IN (${HourStatus.Queued}, ${HourStatus.Running})"""
     val endAttempts =
       sql"""UPDATE hour_attempt a

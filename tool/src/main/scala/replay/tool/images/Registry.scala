@@ -12,7 +12,7 @@ import org.http4s.ember.client.EmberClientBuilder
 import org.http4s.headers.{Accept, Link}
 import org.http4s.implicits.*
 import org.http4s.{Headers, MediaType, Request, Response, Status, Uri}
-import replay.tool.images.ImageFailure.{RegistryFailed, UnknownImage}
+import replay.tool.images.ImageFailure.{NotAReplayImage, RegistryFailed, UnknownImage}
 import replay.tool.settings.RegistrySettings
 
 import java.nio.charset.StandardCharsets.UTF_8
@@ -50,20 +50,25 @@ final class Registry(client: Client[IO], settings: RegistrySettings, tagsPerPage
   def manifest(reference: String): IO[Either[ImageFailure, ImageLayers]] =
     inTime:
       get(repository / "manifests" / reference, Registry.imageManifest):
-        _.body.compile.to(Array).map(ImageLayers.read(_).toRight(RegistryFailed(RegistryFault.Malformed)))
+        whole(_)(ImageLayers.read(_).toRight(NotAReplayImage))
 
   /** Gives `read` the compressed bytes of a layer as they arrive. No read from the registry waits longer than the
     * timeout, but the download as a whole may take as long as the layer is large.
     */
   def blob[A](layer: Layer)(read: Stream[IO, Byte] => IO[Either[ImageFailure, A]]): IO[Either[ImageFailure, A]] =
-    answered(get(repository / "blobs" / layer.digest.written, Registry.layer)(response => read(response.body)))
+    answered(get(repository / "blobs" / layer.digest.text, Registry.layer)(response => read(response.body)))
 
   /** One page of tags and where the next one is. */
   private def tagPage(page: Uri): IO[Either[ImageFailure, (List[String], Option[Uri])]] =
     inTime:
       get(page, Registry.json): response =>
         val next = response.headers.get[Link].flatMap(_.values.find(_.rel.contains("next"))).map(_.uri)
-        response.body.compile.to(Array).map(Registry.tagsIn(_).map((_, next)))
+        whole(response)(Registry.tagsIn(_).map((_, next)))
+
+  private def whole[A](answer: Response[IO])(
+      read: Array[Byte] => Either[ImageFailure, A]
+  ): IO[Either[ImageFailure, A]] =
+    SmallBody.of(answer).map(_.toRight(RegistryFailed(RegistryFault.Malformed)).flatMap(read))
 
   private def inTime[A](answer: IO[Either[ImageFailure, A]]): IO[Either[ImageFailure, A]] =
     answered(answer.timeout(settings.timeout))

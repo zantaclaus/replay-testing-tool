@@ -1,11 +1,10 @@
 package replay.kit
 
-import java.lang.reflect.{Method, Parameter, Type, TypeVariable}
-import scala.concurrent.ExecutionContext
+import java.lang.reflect.{Type, TypeVariable}
 import scala.util.control.NonFatal
 
 /** How the arguments of a client method become the request of its call: the one argument as the codec writes it, an
-  * object keyed by the argument names for several, `{}` for none. An `ExecutionContext` is no part of a request.
+  * object keyed by the argument names for several, `{}` for none.
   */
 private[kit] final class Request private (arguments: Vector[Request.Argument], codec: JsonCodec) {
 
@@ -31,31 +30,34 @@ private[kit] object Request {
 
   private val function = "scala\\.Function[0-9]+".r.pattern
 
-  /** @throws Refused
+  /** @param leftOut
+    *   the classes whose arguments are no part of the request
+    * @throws Refused
     *   `FunctionArgument`, `ErasedType`, `NoCodec` or `UnnamedArguments`
     */
-  def of(method: Method, codec: JsonCodec): Request = {
-    val sent = method.getParameters.toVector.zipWithIndex.filterNot { case (parameter, _) => isContext(parameter) }
-    sent.foreach { case (parameter, _) =>
-      if (function.matcher(parameter.getType.getName).matches) throw new FunctionArgument(method)
-      if (isErased(parameter.getParameterizedType)) throw new ErasedType(s"an argument of ${Refused.named(method)}")
-      if (!codec.supports(parameter.getParameterizedType)) throw new NoCodec(parameter.getParameterizedType)
+  def of(client: ClientMethod, codec: JsonCodec, leftOut: Set[Class[_]]): Request = {
+    val method = client.method
+    val parameters = method.getParameters
+    val sent = client.argumentTypes.zipWithIndex.collect {
+      case (valueType, index) if !leftOut.exists(_.isAssignableFrom(Types.classOfValues(valueType))) =>
+        Argument(index, parameters(index).getName, valueType)
     }
-    if (sent.size > 1 && !sent.forall(_._1.isNamePresent)) throw new UnnamedArguments(method)
-    new Request(
-      sent.map { case (parameter, index) => Argument(index, parameter.getName, parameter.getParameterizedType) },
-      codec
-    )
+    sent.map(_.valueType).foreach { valueType =>
+      if (function.matcher(Types.classOfValues(valueType).getName).matches) throw new FunctionArgument(method)
+      val isSupported = !isUnknown(valueType) && codec.supports(valueType)
+      if (!isSupported && Types.isErased(valueType)) throw new ErasedType(s"an argument of ${Refused.named(method)}")
+      if (!isSupported) throw new NoCodec(valueType)
+    }
+    if (sent.size > 1 && !parameters.forall(_.isNamePresent)) throw new UnnamedArguments(method)
+    new Request(sent, codec)
   }
 
   /** A type parameter or `Any`: whatever the codec says of it, the class file does not say what the request is. Only
-    * the argument's own type is looked at, so a `List[Order]` is left to the codec.
+    * the argument's own type is looked at, so a codec that writes an `Option[Int]` by the value it finds may do so.
     */
-  private def isErased(argument: Type): Boolean = argument match {
+  private def isUnknown(argument: Type): Boolean = argument match {
     case plain: Class[_] => plain == classOf[Object]
     case _: TypeVariable[_] => true
     case _ => false
   }
-
-  private def isContext(parameter: Parameter): Boolean = classOf[ExecutionContext].isAssignableFrom(parameter.getType)
 }

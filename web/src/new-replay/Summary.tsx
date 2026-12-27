@@ -19,8 +19,8 @@ type Props = {
   /** The first thing still to put right; nothing when the replay can start. */
   problem?: string;
   starting: boolean;
-  /** Why the tool refused to start the replay. */
-  failure?: string;
+  /** Why the replay was not started, or may not have been. */
+  failure?: ReactNode;
 };
 
 const NOT_SET = <span className={text.muted}>Not set</span>;

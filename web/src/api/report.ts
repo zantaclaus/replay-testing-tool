@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hourStatusSchema } from './hourStatus';
 import { instantSchema } from './instant';
 import { hourSchema } from '../time/hour';
 import { totalsSchema } from './totals';
@@ -45,7 +46,7 @@ const ruleRunsSchema = z.object({
 
 const reportHourSchema = z.object({
   hour: hourSchema,
-  status: z.enum(['queued', 'running', 'finished', 'failed', 'stopped']),
+  status: hourStatusSchema,
   failure: z.string().optional(),
   attempts: z.number(),
   totals: totalsSchema,

@@ -1,6 +1,8 @@
 package replay.tool.settings
 
 import munit.FunSuite
+import replay.domain.Secret
+import replay.recording.{BucketAccess, BucketCredentials, BucketTimeouts}
 import replay.registryauth.Credentials
 
 import java.net.URI
@@ -42,7 +44,7 @@ class SettingsSpec extends FunSuite:
     "BUCKET_PATH_STYLE" -> "false",
     "BUCKET_CONNECT_TIMEOUT" -> "2s",
     "BUCKET_READ_TIMEOUT" -> "11s",
-    "BUCKET_CALL_TIMEOUT" -> "3m",
+    "BUCKET_CALL_TIMEOUT" -> "20s",
     "WAREHOUSE_QUERY_TIMEOUT" -> "1h",
     "REPLAY_LANES" -> "16",
     "REPLAY_HOURS_IN_FLIGHT" -> "3",
@@ -60,11 +62,14 @@ class SettingsSpec extends FunSuite:
     "QUEUE_HEARTBEAT" -> "6s",
     "QUEUE_POLL" -> "700ms",
     "QUEUE_RETRY_PAUSE" -> "45s",
+    "QUEUE_OUTAGE_LIMIT" -> "3h",
     "IMAGE_CACHE_DIR" -> "/srv/images",
     "IMAGE_CACHE_SIZE" -> "1g",
     "SPEED_TEST_MEMORY_BUDGET" -> "64m",
     "SPEED_TEST_FILES_AT_ONCE" -> "2",
-    "REPORT_EXAMPLES_PER_GROUP" -> "25"
+    "REPORT_EXAMPLES_PER_GROUP" -> "25",
+    "REPLAY_KEEP_FOR" -> "2160h",
+    "BUILD_COMMIT" -> "4b2d512"
   )
 
   /** The variables that take any text, so that no value of theirs is wrong. */
@@ -106,16 +111,15 @@ class SettingsSpec extends FunSuite:
         timeout = 30.seconds
       ),
       BucketSettings(
-        endpoint = URI("http://minio:9000"),
-        region = "us-east-1",
-        accessKey = Secret("bucket-access-key"),
-        secretKey = Secret("bucket-secret-key"),
-        bucket = "recorded-runs",
-        prefix = "runs",
-        pathStyle = true,
-        connectTimeout = 5.seconds,
-        readTimeout = 30.seconds,
-        callTimeout = 2.minutes
+        BucketAccess(
+          endpoint = URI("http://minio:9000"),
+          region = "us-east-1",
+          BucketCredentials(accessKey = Secret("bucket-access-key"), secretKey = Secret("bucket-secret-key")),
+          pathStyle = true,
+          BucketTimeouts(connect = 5.seconds, read = 30.seconds, total = 1.minute)
+        ),
+        name = "recorded-runs",
+        prefix = "runs"
       ),
       WarehouseSettings(
         url = "jdbc:mysql://warehouse:3306/tasks",
@@ -132,7 +136,7 @@ class SettingsSpec extends FunSuite:
         engineClassPath = Path.of("/opt/replay/engine"),
         jacocoAgent = Path.of("/opt/replay/jacocoagent.jar"),
         readyDeadline = 1.minute,
-        readDeadline = 30.seconds,
+        readDeadline = 2.minutes,
         stopDeadline = 10.seconds,
         describeDeadline = 1.minute
       ),
@@ -141,11 +145,14 @@ class SettingsSpec extends FunSuite:
         lease = 30.seconds,
         heartbeat = 10.seconds,
         poll = 2.seconds,
-        retryPause = 30.seconds
+        retryPause = 30.seconds,
+        outageLimit = 1.hour
       ),
       ImageCacheSettings(folder = Path.of("/var/cache/replay/images"), size = ByteSize.gigabytes(5)),
       SpeedTestSettings(memoryBudget = ByteSize.megabytes(128), filesAtOnce = 4),
-      examplesPerGroup = 100
+      examplesPerGroup = 100,
+      keepReplays = None,
+      buildCommit = "unknown"
     )
 
     assertEquals(settings(), expected)
@@ -169,16 +176,15 @@ class SettingsSpec extends FunSuite:
         timeout = 7.seconds
       ),
       BucketSettings(
-        endpoint = URI("http://minio:9000"),
-        region = "ap-southeast-1",
-        accessKey = Secret("bucket-access-key"),
-        secretKey = Secret("bucket-secret-key"),
-        bucket = "recorded-runs",
-        prefix = "runs",
-        pathStyle = false,
-        connectTimeout = 2.seconds,
-        readTimeout = 11.seconds,
-        callTimeout = 3.minutes
+        BucketAccess(
+          endpoint = URI("http://minio:9000"),
+          region = "ap-southeast-1",
+          BucketCredentials(accessKey = Secret("bucket-access-key"), secretKey = Secret("bucket-secret-key")),
+          pathStyle = false,
+          BucketTimeouts(connect = 2.seconds, read = 11.seconds, total = 20.seconds)
+        ),
+        name = "recorded-runs",
+        prefix = "runs"
       ),
       WarehouseSettings(
         url = "jdbc:mysql://warehouse:3306/tasks",
@@ -204,11 +210,14 @@ class SettingsSpec extends FunSuite:
         lease = 1.minute,
         heartbeat = 6.seconds,
         poll = 700.millis,
-        retryPause = 45.seconds
+        retryPause = 45.seconds,
+        outageLimit = 3.hours
       ),
       ImageCacheSettings(folder = Path.of("/srv/images"), size = ByteSize.gigabytes(1)),
       SpeedTestSettings(memoryBudget = ByteSize.megabytes(64), filesAtOnce = 2),
-      examplesPerGroup = 25
+      examplesPerGroup = 25,
+      keepReplays = Some(2160.hours),
+      buildCommit = "4b2d512"
     )
 
     assertEquals(settings(ownVariables.toSeq*), expected)
@@ -235,6 +244,9 @@ class SettingsSpec extends FunSuite:
 
   for (variable, from, to) <- wholeNumbers do
     test(s"$variable must be a whole number from $from to $to"):
+      // Large enough that no number in its range is refused for the memory it takes.
+      def errors(change: (String, String)) =
+        Settings.load(required + change, heap = ByteSize.gigabytes(32)).fold(_.toList.map(_.message), _ => Nil)
       val expected = List(s"$variable must be a whole number from $from to $to")
 
       assertEquals(errors(variable -> (from - 1).toString), expected)
@@ -260,7 +272,9 @@ class SettingsSpec extends FunSuite:
     "QUEUE_LEASE",
     "QUEUE_HEARTBEAT",
     "QUEUE_POLL",
-    "QUEUE_RETRY_PAUSE"
+    "QUEUE_RETRY_PAUSE",
+    "QUEUE_OUTAGE_LIMIT",
+    "REPLAY_KEEP_FOR"
   )
 
   for variable <- durations do
@@ -271,6 +285,17 @@ class SettingsSpec extends FunSuite:
       assertEquals(errors(variable -> "0s"), expected)
       assertEquals(errors(variable -> "-5s"), expected)
       assertEquals(errors(variable -> "1 minute"), expected)
+
+  for variable <- durations.filterNot(_ == "REPLAY_KEEP_FOR") do
+    test(s"$variable must be a duration of at most a week"):
+      val expected = List(s"$variable must be a duration of at most 168h")
+
+      assertEquals(errors(variable -> "169h"), expected)
+      assertEquals(errors(variable -> "999999999h"), expected)
+
+  test("replays are kept for at most ten years, or for ever"):
+    assertEquals(errors("REPLAY_KEEP_FOR" -> "87601h"), List("REPLAY_KEEP_FOR must be a duration of at most 87600h"))
+    assertEquals(settings("REPLAY_KEEP_FOR" -> "87600h").keepReplays, Some(3650.days))
 
   test("a duration is a whole number of milliseconds, seconds, minutes or hours"):
     def runTimeLimit(text: String) = settings("REPLAY_RUN_TIME_LIMIT" -> text).replay.runTimeLimit
@@ -295,12 +320,13 @@ class SettingsSpec extends FunSuite:
   )
 
   for (variable, least) <- sizes do
-    test(s"$variable must be a size of at least ${least.toBytes} bytes"):
-      val expected = List(s"$variable must be a size of at least ${least.toBytes} bytes, such as 512m or 2g")
+    test(s"$variable must be a size from ${least.toBytes} bytes to a million gigabytes"):
+      val expected = List(s"$variable must be a size from ${least.toBytes} bytes to 1048576g, such as 512m or 2g")
 
       assertEquals(errors(variable -> (least.toBytes - 1).toString), expected)
       assertEquals(errors(variable -> "2 GB"), expected)
       assertEquals(errors(variable -> "lots"), expected)
+      assertEquals(errors(variable -> "1048577g"), expected)
       assertEquals(errors(variable -> least.toBytes.toString), Nil)
 
   test("path style is true or false and nothing else"):
@@ -328,11 +354,31 @@ class SettingsSpec extends FunSuite:
       List("WAREHOUSE_URL must be an address that starts with jdbc:mysql://")
     )
 
+  test("a size that would wrap around to a small one is refused, not taken for the small one"):
+    assert(errors("IMAGE_CACHE_SIZE" -> "17179869185g").nonEmpty)
+
+  private val addressesWithASignIn = List(
+    "DATABASE_URL" -> "jdbc:postgresql://db:5432/replay?user=replay&password=CANARY-1",
+    "DATABASE_URL" -> "jdbc:postgresql://db:5432/replay?ssl=true&Password=CANARY-1",
+    "WAREHOUSE_URL" -> "jdbc:mysql://reader:CANARY-1@warehouse:3306/tasks",
+    "WAREHOUSE_URL" -> "jdbc:mysql://(host=warehouse,user=reader,password=CANARY-1)/tasks"
+  )
+
+  for ((variable, address), number) <- addressesWithASignIn.zipWithIndex do
+    test(s"$variable must not hold a user or a password (${number + 1})"):
+      assertEquals(
+        errors(variable -> address),
+        List(s"$variable must not hold a user or a password, which have their own variables")
+      )
+
+  test("a database address may have parameters that sign nobody in"):
+    assertEquals(errors("DATABASE_URL" -> "jdbc:postgresql://db:5432/replay?sslmode=require&ApplicationName=tool"), Nil)
+
   for variable <- List("WEB_DIR", "REPLAY_ENGINE_CLASS_PATH", "REPLAY_JACOCO_AGENT", "IMAGE_CACHE_DIR") do
     test(s"$variable must be an absolute path"):
       assertEquals(errors(variable -> "relative/folder"), List(s"$variable must be an absolute path"))
 
-  for variable <- List("REGISTRY_REPOSITORY", "BUCKET_REGION", "BUCKET_NAME", "BUCKET_PREFIX") do
+  for variable <- List("REGISTRY_REPOSITORY", "BUCKET_REGION", "BUCKET_NAME", "BUCKET_PREFIX", "BUILD_COMMIT") do
     test(s"$variable must be a name with no slash at either end"):
       val expected = List(s"$variable must be a name of letters, digits, . _ - and /")
 
@@ -348,14 +394,52 @@ class SettingsSpec extends FunSuite:
     assertEquals(errors("QUEUE_HEARTBEAT" -> "11s"), tooShort)
     assertEquals(errors("QUEUE_LEASE" -> "30s", "QUEUE_HEARTBEAT" -> "10s"), Nil)
 
-  test("the speed test's memory budget must be at most half the heap of the tool"):
+  test("the speed test's memory budget must be at most a quarter of the heap of the tool"):
     def budgetErrors(budget: String) =
       Settings
         .load(required + ("SPEED_TEST_MEMORY_BUDGET" -> budget), heap = ByteSize.megabytes(512))
         .fold(_.toList.map(_.message), _ => Nil)
 
-    assertEquals(budgetErrors("257m"), List("SPEED_TEST_MEMORY_BUDGET must be at most half the heap of the tool"))
-    assertEquals(budgetErrors("256m"), Nil)
+    assertEquals(
+      budgetErrors("129m"),
+      List("SPEED_TEST_MEMORY_BUDGET must be at most a quarter of the heap of the tool")
+    )
+    assertEquals(budgetErrors("128m"), Nil)
+
+  test("in a small heap the speed test's memory budget is a quarter of the heap when it is not set"):
+    val loaded = Settings.load(required, heap = ByteSize.megabytes(400))
+
+    assertEquals(loaded.map(_.speedTest.memoryBudget), Right(ByteSize.megabytes(100)))
+
+  test("the non-Match runs kept of all hours in flight must fit in half the heap of the tool"):
+    def keptRunsErrors(runs: String) =
+      Settings
+        .load(
+          required ++ Map("REPLAY_MAX_NON_MATCH_RUNS" -> runs, "REPLAY_HOURS_IN_FLIGHT" -> "4"),
+          heap = ByteSize.megabytes(512)
+        )
+        .fold(_.toList.map(_.message), _ => Nil)
+
+    assertEquals(
+      keptRunsErrors("16385"),
+      List(
+        "REPLAY_MAX_NON_MATCH_RUNS times REPLAY_HOURS_IN_FLIGHT must fit in half the heap of the tool, at 4 KiB a run"
+      )
+    )
+    assertEquals(keptRunsErrors("16384"), Nil)
+
+  test("an S3 call must end before the replay JVM that waits for it is taken for one that hangs"):
+    def callErrors(call: String) = errors(
+      "BUCKET_CALL_TIMEOUT" -> call,
+      "REPLAY_RUN_TIME_LIMIT" -> "10s",
+      "REPLAY_JVM_READ_DEADLINE" -> "20s"
+    )
+
+    assertEquals(
+      callErrors("30s"),
+      List("BUCKET_CALL_TIMEOUT must be shorter than REPLAY_RUN_TIME_LIMIT and REPLAY_JVM_READ_DEADLINE together")
+    )
+    assertEquals(callErrors("29s"), Nil)
 
   test("every wrong variable is reported at once, not only the first"):
     val found = errors(
@@ -373,7 +457,7 @@ class SettingsSpec extends FunSuite:
         "HTTP_PORT must be a whole number from 1 to 65535",
         "QUEUE_LEASE must be at least 3 times QUEUE_HEARTBEAT",
         "REPLAY_LANES must be a whole number from 1 to 64",
-        "SPEED_TEST_MEMORY_BUDGET must be at most half the heap of the tool"
+        "SPEED_TEST_MEMORY_BUDGET must be at most a quarter of the heap of the tool"
       )
     )
 

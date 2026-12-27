@@ -6,18 +6,18 @@ import replay.tool.database.ReplayRows
 import replay.tool.images.ImagePin
 import replay.tool.queue.HourCoverage
 import replay.tool.replays.ReplaySubject
-import replay.tool.report.ReportWarning
+import replay.tool.vocabulary.ReportWarning
 
 import java.time.Instant
 
 class ReplayBindingSpec extends FunSuite:
 
   private val withCoverage =
-    ReplaySubject("price-order", ImagePin("commit", ReplayRows.imageDigest), lanes = 4, coverage = true)
+    ReplaySubject("price-order", ImagePin(ReplayRows.imageCommit, ReplayRows.imageDigest), lanes = 4, coverage = true)
   private val withoutCoverage = withCoverage.copy(coverage = false)
 
   private val manifest = ImageManifest(
-    commit = "commit",
+    commit = ReplayRows.imageCommit,
     builtAt = Instant.parse("2026-12-08T03:00:00Z"),
     adapterApi = 1,
     handlers = List(ImageHandler("price-order", "com.example.pricing.PricingAdapter")),

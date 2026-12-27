@@ -1,7 +1,7 @@
 package replay.tool.report
 
 import replay.tool.queue.HourStatus
-import replay.tool.replays.{ReplayFailure, ReplayStatus}
+import replay.tool.vocabulary.{ReplayFailure, ReplayStatus}
 
 /** How a replay ends once its report is built: the status it must still have, and the one it gets. */
 private[report] enum ReplayEnd(val from: ReplayStatus, val to: ReplayStatus, val failure: Option[ReplayFailure]):

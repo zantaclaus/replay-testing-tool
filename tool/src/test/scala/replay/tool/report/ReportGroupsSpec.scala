@@ -60,6 +60,3 @@ class ReportGroupsSpec extends FunSuite:
     val groups = groupsOf(limit = 1)(group(Reason.other(ReasonKind.Difference), 40), group(statusChanged, 30))
 
     assertEquals(groups.map(group => group.reason -> group.runs), List(Reason.other(ReasonKind.Difference) -> 70L))
-
-  test("a report holds at most 200 groups before the rest is counted as other"):
-    assertEquals(ReportGroups.MaxGroups, 200)

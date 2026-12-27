@@ -1,6 +1,7 @@
 package replay.imagebuild
 
 import replay.adapter.AdapterApi
+import replay.domain.Commit
 
 import java.nio.file.{Files, Path}
 import java.util.jar.JarFile
@@ -10,14 +11,15 @@ import scala.util.{Try, Using}
 /** What a handler repository's build made, as its CI hands it over.
   *
   * @param commit
-  *   the 40 hex characters of the commit the jars were built from
+  *   the commit the jars were built from
   * @param classPath
-  *   the jars the handler runs on, in loading order. Test jars and the adapter-api jar may be among them
+  *   the jars the handler runs on, in loading order, and the adapter-api jar they were compiled against. Test jars may
+  *   be among them
   * @param testJars
   *   jars the image holds but no replay loads
   */
 final case class HandlerBuild(
-    commit: String,
+    commit: Commit,
     classPath: List[Path],
     testJars: List[Path],
     sourceRoots: List[SourceRoot]
@@ -28,11 +30,6 @@ final case class HandlerBuild(
     (classPath ++ testJars)
       .find(!HandlerBuild.isJar(_))
       .map(file => s"$file is not a jar file")
-      .orElse:
-        imageJars
-          .groupBy(HandlerBuild.nameOf)
-          .collectFirst:
-            case (name, jars) if jars.sizeIs > 1 => s"two jars are named $name; an image holds its jars in one folder"
       .orElse(sourceRoots.find(root => !Files.isDirectory(root.folder)).map(root => s"${root.folder} is not a folder"))
 
   /** The class path the adapters are described on. The adapter-api jar stays on it: it states the version the handlers
@@ -43,11 +40,10 @@ final case class HandlerBuild(
   /** The class path of a replay. The replay JVM supplies the contract itself, so the adapter-api jar is left out. */
   lazy val replayClassPath: List[Path] = describedClassPath.filterNot(HandlerBuild.isContract)
 
-  def imageJars: List[Path] = replayClassPath ++ testJars
+  /** The jars of the image: the class path of a replay, then the test jars. */
+  lazy val imageJars: List[ImageJar] = ImageJar.placed(replayClassPath ++ testJars)
 
 object HandlerBuild:
-
-  private[imagebuild] def nameOf(jar: Path): String = jar.getFileName.toString
 
   private val contractClasses = classOf[AdapterApi].getPackageName.replace('.', '/') + "/"
 

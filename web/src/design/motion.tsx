@@ -1,4 +1,4 @@
-import { animate, motion, stagger, useReducedMotion, type Variants } from 'motion/react';
+import { animate, motion, useReducedMotion, type Variants } from 'motion/react';
 import {
   useEffect,
   useRef,
@@ -7,12 +7,17 @@ import {
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from 'react';
+import { formatCount } from '../words';
 
 /** The one place the feel of the pages is set, so every page moves the same way. */
 export const duration = { fast: 0.12, base: 0.22, slow: 0.6, count: 0.8 } as const;
 const easeOut = [0.22, 1, 0.36, 1] as const;
 
 const STAGGER_SECONDS = 0.035;
+const LAST_STAGGERED = 10;
+
+/** When the part at an index of a list enters. Past the first few they enter together: a list can hold hundreds. */
+export const entranceDelay = (index: number) => Math.min(index, LAST_STAGGERED) * STAGGER_SECONDS;
 
 const rise: Variants = {
   hidden: { opacity: 0, y: 8 },
@@ -21,7 +26,7 @@ const rise: Variants = {
 
 const staggered: Variants = {
   hidden: {},
-  shown: { transition: { delayChildren: stagger(STAGGER_SECONDS) } },
+  shown: { transition: { delayChildren: entranceDelay } },
 };
 
 /** Nothing enters, grows or counts for a reader who asked for reduced motion. */
@@ -127,8 +132,6 @@ export function Arc({ radius, from, share, stroke, strokeWidth }: ArcProps) {
     />
   );
 }
-
-export const formatCount = (count: number) => count.toLocaleString('en-US');
 
 type CountUpProps = {
   value: number;

@@ -14,7 +14,7 @@ New here? Start at [docs/README.md](docs/README.md); the words are in [docs/glos
 |---|---|---|
 | `adapter-api/` | the handler contract | Java 17, no dependencies |
 | `domain/`, `protocol/`, `recording/`, `registry-auth/` | vocabulary, frames, reading the export, registry credentials | plain Scala 3 |
-| `engine/`, `image-build/`, `mock-data/` | the replay JVM, the CI command, the data generator | plain Scala 3, JDK threads |
+| `image-adapters/`, `engine/`, `image-build/`, `mock-data/` | loading and describing an image's adapters, the replay JVM, the CI command, the data generator | plain Scala 3, JDK threads |
 | `tool/` | the service: API, queue, supervisor, images, coverage, report | cats-effect, http4s, doobie, Flyway |
 | `web/` | the pages | React, TypeScript, zod, TanStack Query, Vitest |
 | `e2e/` | end-to-end tests, bench, volume replay | Playwright against its own compose stack |
@@ -33,8 +33,11 @@ New here? Start at [docs/README.md](docs/README.md); the words are in [docs/glos
 | All | | | `make test` |
 
 - The Scala tests and the end-to-end tests need Docker running. A missing Docker fails them; nothing is skipped.
-- Run `npm --prefix web ci` or `npm --prefix e2e ci` once before the npm commands; `make test` does both.
-- `npm --prefix e2e test` builds and starts a compose stack of its own (project `replay-e2e`) and removes it at the end.
+- Before the npm commands, run `npm --prefix web ci` once; for `e2e/` also `npm --prefix e2e ci` and
+  `npm --prefix e2e exec playwright install chromium` (`e2e/` reads the API with the schemas of `web/`).
+  `make test` does all three.
+- `npm --prefix e2e test` builds and starts a compose stack of its own (project `replay-e2e`) and removes it at the end,
+  unless `E2E_KEEP=1` is set.
 - Not part of `make test`: `make test-volume-finalize`, `make test-volume-replay`, `make bench` (minutes and gigabytes).
 
 ## Hard rules

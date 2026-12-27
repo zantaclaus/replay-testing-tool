@@ -1,6 +1,6 @@
 package replay.mockdata
 
-import replay.domain.Hour
+import replay.domain.{Hour, Secret}
 
 import java.sql.{Connection, DriverManager, PreparedStatement, Types}
 import java.time.{LocalDateTime, ZoneOffset}
@@ -75,10 +75,10 @@ private[mockdata] object Warehouse:
       |VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""".stripMargin
 
   /** A connection that sends a batch as one multi-row INSERT and commits only when told to. The caller closes it. */
-  def connect(url: String, user: String, password: String): Connection =
+  def connect(url: String, user: String, password: Secret): Connection =
     val settings = new Properties
     settings.setProperty("user", user)
-    settings.setProperty("password", password)
+    settings.setProperty("password", password.value)
     settings.setProperty("rewriteBatchedStatements", "true")
     settings.setProperty("connectTimeout", "10000")
     settings.setProperty("socketTimeout", "300000")

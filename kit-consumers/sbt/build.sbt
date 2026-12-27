@@ -5,6 +5,8 @@ name := "allocate-order"
 organization := "com.example"
 version := "1.0.0"
 scalaVersion := "2.13.18"
+// The kit and the contract are Java 17 class files, so this build needs a JDK 17 or later, and says so.
+scalacOptions ++= Seq("-release", "17")
 
 // In a handler repository this is the address of its artifact store.
 resolvers += "kit-repo" at (baseDirectory.value / ".." / ".." / "target" / "kit-repo").toURI.toString

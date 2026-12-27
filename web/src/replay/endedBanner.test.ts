@@ -44,3 +44,17 @@ it('a stopped replay says how many hours finished before Stop', () => {
     text: 'The report speaks for the hours that finished before Stop.',
   });
 });
+
+it('a stopped replay whose report is on its way says that it is being built', () => {
+  const stopped = aReplay('stopped', { finishedAt: undefined });
+
+  expect(endedBanner(stopped, false)?.text).toBe('Building the report of the hours that finished.');
+});
+
+it('a stopped replay that ended without a report says the report could not be built', () => {
+  const stopped = aReplay('stopped', { failure: 'finalize failed' });
+
+  expect(endedBanner(stopped, false)?.text).toBe(
+    'The report could not be built. The hours below show how far the replay got.',
+  );
+});

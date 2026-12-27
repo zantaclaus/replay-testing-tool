@@ -32,6 +32,10 @@ class ComparisonSpec extends FunSuite:
       List("state:/warehouseId added")
     )
 
+  test("a field recorded as null and left out by the new code is missing, one written as null for none is added"):
+    assertEquals(stateDifferences("""{"warehouse":null}""", "{}"), List("state:/warehouse missing"))
+    assertEquals(stateDifferences("{}", """{"warehouse":null}"""), List("state:/warehouse added"))
+
   for (name, recorded, replayed) <- List(
       ("number", "10", "11"),
       ("string", "\"ALLOCATED\"", "\"REJECTED\""),

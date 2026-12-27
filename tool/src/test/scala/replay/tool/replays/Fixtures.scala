@@ -4,9 +4,10 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import replay.domain.{Hour, VerdictCounts}
-import replay.tool.images.{Digest, Image, ImagePin}
+import replay.domain.{Digest, Hour, VerdictCounts}
+import replay.tool.images.{Image, ImagePin}
 import replay.tool.queue.{AttemptCause, HourStatus}
+import replay.tool.vocabulary.{ReplayStatus, Totals}
 
 import java.time.Instant
 import java.util.UUID
@@ -14,8 +15,8 @@ import java.util.UUID
 object Fixtures:
 
   val pin: ImagePin = ImagePin(
-    commit = "7d3c0e5a9b1f4c2d8e6a0b3f5c7d9e1a2b4c6d80",
-    digest = Digest.parse("sha256:b7e2d9c4a1f6e3b8d5c0a7f2e9b4d1c6a3f8e5b0d7c2a9f4e1b6d3c8a5f0e7b2").get
+    commit = commit("7d3c0e5a"),
+    digest = digest('b')
   )
 
   val supportedAdapterApi = 1
@@ -23,7 +24,7 @@ object Fixtures:
   def image(handlers: List[String] = List("allocate-order"), adapterApi: Int = supportedAdapterApi): Image =
     Image(pin, tag = Some("PR-128"), builtAt = Instant.parse("2026-12-01T00:00:00Z"), adapterApi, handlers)
 
-  def hour(text: String): Hour = Hour.parse(text).get
+  export replay.domain.Fixtures.{commit, digest, hour}
 
   def request(
       from: String = "2026120800",
@@ -39,7 +40,7 @@ object Fixtures:
   final case class ReplayRow(
       id: UUID = UUID.randomUUID,
       handler: String = "allocate-order",
-      commit: String = pin.commit,
+      commit: String = pin.commit.text,
       status: ReplayStatus = ReplayStatus.Queued,
       requestedAt: Option[Instant] = None,
       finishedAt: Option[Instant] = None,

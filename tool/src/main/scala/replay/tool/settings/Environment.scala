@@ -2,10 +2,11 @@ package replay.tool.settings
 
 import cats.data.{Validated, ValidatedNec}
 import cats.syntax.all.*
+import replay.domain.Secret
 
 import java.net.URI
 import java.nio.file.{InvalidPathException, Path}
-import scala.concurrent.duration.{DurationLong, FiniteDuration}
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 import scala.util.Try
 
 private[settings] type Read[A] = ValidatedNec[SettingsError, A]
@@ -49,22 +50,30 @@ private[settings] object Environment:
 
   private val durationText = "([0-9]{1,9})(ms|s|m|h)".r
 
+  /** A time to wait. None of the tool is longer than a week. */
+  val duration: Parser[FiniteDuration] = durationUpTo(7.days)
+
   /** A time longer than zero: a whole number and `ms`, `s`, `m` or `h`. */
-  val duration: Parser[FiniteDuration] =
+  def durationUpTo(longest: FiniteDuration): Parser[FiniteDuration] =
     case durationText(digits, unit) if digits.toLong > 0 =>
-      val count = digits.toLong
-      Right(unit match
-        case "ms" => count.millis
-        case "s" => count.seconds
-        case "m" => count.minutes
-        case "h" => count.hours)
+      val one = unit match
+        case "ms" => 1.milli
+        case "s" => 1.second
+        case "m" => 1.minute
+        case "h" => 1.hour
+      // Compared before it is multiplied: a FiniteDuration of more than 292 years throws.
+      Either.cond(
+        digits.toLong <= longest / one,
+        one * digits.toLong,
+        s"must be a duration of at most ${longest.toHours}h"
+      )
     case _ => Left("must be a duration longer than zero, such as 500ms, 30s, 5m or 1h")
 
   def size(atLeast: ByteSize): Parser[ByteSize] = text =>
     ByteSize
       .parse(text)
       .filter(Ordering[ByteSize].gteq(_, atLeast))
-      .toRight(s"must be a size of at least ${atLeast.toBytes} bytes, such as 512m or 2g")
+      .toRight(s"must be a size from ${atLeast.toBytes} bytes to 1048576g, such as 512m or 2g")
 
   /** Where an HTTP service is, such as `http://registry:5000`. */
   val httpAddress: Parser[URI] = text =>
@@ -72,14 +81,21 @@ private[settings] object Environment:
       .filter(uri => Set("http", "https").contains(uri.getScheme) && Option(uri.getHost).isDefined)
       .toRight("must be an address that starts with http:// or https://")
 
-  /** Where a database is, such as `jdbc:postgresql://db:5432/replay`. */
+  private val signIn = "(?i)://[^/?]*@|[?&(,]\\s*(user|password[123]?)\\s*=".r.unanchored
+
+  /** Where a database is, such as `jdbc:postgresql://db:5432/replay`. A JDBC address may also hold the user and the
+    * password; this one may not, because an address is printed like any other text and a [[Secret]] is not.
+    */
   def jdbcAddress(database: String): Parser[String] = text =>
     val start = s"jdbc:$database://"
-    Either.cond(
-      text.startsWith(start) && text.length > start.length,
-      text,
-      s"must be an address that starts with $start"
-    )
+    for
+      _ <- Either.cond(
+        text.startsWith(start) && text.length > start.length,
+        (),
+        s"must be an address that starts with $start"
+      )
+      _ <- Either.cond(!signIn.matches(text), (), "must not hold a user or a password, which have their own variables")
+    yield text
 
   val path: Parser[Path] = text =>
     try Right(Path.of(text)).filterOrElse(_.isAbsolute, "must be an absolute path")

@@ -7,13 +7,14 @@ import { LiveDot } from '../design/LiveDot';
 import { Menu, type MenuItem } from '../design/Menu';
 import { StaggerRow } from '../design/motion';
 import { ProgressBar } from '../design/ProgressBar';
+import { SegmentBar } from '../design/SegmentBar';
 import text from '../design/text.module.css';
 import tones from '../design/tone.module.css';
-import { VerdictBar } from '../design/VerdictBar';
 import type { ReplayResult } from './replayResult';
 import type { ReplayRow } from './replayRow';
 import styles from './ReplaysTable.module.css';
 import type { ReplayState } from './replayState';
+import { verdictSegments } from './verdicts';
 
 type Props = {
   row: ReplayRow;
@@ -23,7 +24,7 @@ type Props = {
 export function ReplayTableRow({ row, onStop }: Props) {
   const actions: MenuItem[] = [
     { label: 'Replay again', to: row.replayAgain },
-    ...(row.state.live
+    ...(row.state.canStop
       ? [
           {
             label: 'Stop',
@@ -99,7 +100,7 @@ function Result({ result }: { result: ReplayResult }) {
   return (
     <>
       <span className={styles.bar}>
-        <VerdictBar label={result.summary} segments={result.shares} height={6} />
+        <SegmentBar label={result.summary} segments={verdictSegments(result.shares)} height={6} />
       </span>
       <span className={classNames(text.second, result.hasMismatch && styles.mismatch)}>
         {result.text}

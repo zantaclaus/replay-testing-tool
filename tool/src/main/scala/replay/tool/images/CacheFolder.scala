@@ -1,5 +1,7 @@
 package replay.tool.images
 
+import replay.domain.Digest
+
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.attribute.FileTime
 import java.nio.file.{Files, Path}
@@ -23,8 +25,12 @@ private[images] final class CacheFolder(folder: Path):
     Files.move(pulled, of(image), ATOMIC_MOVE)
     bytes
 
-  /** Takes an image out of the cache in one rename. What it returns is still to be removed. */
-  def retire(image: Digest): Path = Files.move(of(image), temporary(), ATOMIC_MOVE)
+  /** Takes an image out of the cache in one rename. What it returns is still to be removed; there is nothing at that
+    * path when the image's folder was gone already.
+    */
+  def retire(image: Digest): Path =
+    val retired = temporary()
+    if Files.exists(of(image)) then Files.move(of(image), retired, ATOMIC_MOVE) else retired
 
   def remove(temporary: Path): Unit =
     if Files.exists(temporary) then Using.resource(Files.walk(temporary))(_.toScala(List).reverse.foreach(Files.delete))

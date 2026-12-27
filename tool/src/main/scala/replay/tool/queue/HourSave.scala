@@ -16,12 +16,12 @@ import java.util.UUID
   */
 private[queue] object HourSave:
 
-  def apply(attempt: AttemptId, holder: UUID, result: HourResult, steps: AttemptSteps): ConnectionIO[Boolean] =
+  def apply(attempt: AttemptId, holder: UUID, result: HourResult, steps: AttemptSteps): ConnectionIO[WriteResult] =
     lock(attempt, holder).option.flatMap:
-      case None => false.pure[ConnectionIO]
+      case None => WriteResult.NoLongerHeld.pure[ConnectionIO]
       case Some(_) =>
         (groups(attempt, result) *> nonMatchRuns(attempt, result) *> finish(attempt, result).run *>
-          AttemptEnd.close(attempt, AttemptCause.Saved, None, steps).update.run).as(true)
+          AttemptEnd.close(attempt, AttemptCause.Saved, None, steps).update.run).as(WriteResult.Written)
 
   /** Held until the transaction ends, so the reaper and a Stop wait and then see the hour finished. */
   private def lock(attempt: AttemptId, holder: UUID): Query0[Int] =
@@ -74,7 +74,7 @@ private[queue] object HourSave:
           SET status = ${HourStatus.Finished},
               finished_at = now(),
               holder = NULL,
-              heartbeat_at = NULL,
+              lease_until = NULL,
               runs_done = ${counts.runs},
               runs_total = ${counts.runs},
               matched = ${counts.matched},

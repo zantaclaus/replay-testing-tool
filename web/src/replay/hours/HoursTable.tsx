@@ -9,7 +9,7 @@ import { Table } from '../../design/Table';
 import text from '../../design/text.module.css';
 import { HOUR_ZONE, type Hour } from '../../time/hour';
 import { withUrlState } from '../../url/useUrlState';
-import { sentenceCase } from '../../words';
+import { formatCount, sentenceCase } from '../../words';
 import { hourState } from '../hourStatus';
 import {
   filterHours,
@@ -136,11 +136,11 @@ export function HoursTable({ hours, show, chosen, onShow }: Props) {
 function Counts({ row }: { row: HourRow }) {
   return (
     <>
-      <td className={styles.number}>{row.runs.toLocaleString('en-US')}</td>
+      <td className={styles.number}>{formatCount(row.runs)}</td>
       <td className={styles.number}>
-        {row.notAMatch.toLocaleString('en-US')}
+        {formatCount(row.notAMatch)}
         <span className={classNames(text.second, row.mismatch > 0 && styles.mismatch)}>
-          {row.mismatch === 0 ? 'No Mismatch' : `${row.mismatch.toLocaleString('en-US')} Mismatch`}
+          {row.mismatch === 0 ? 'No Mismatch' : `${formatCount(row.mismatch)} Mismatch`}
         </span>
       </td>
       <td className={styles.number}>{row.replayTime}</td>

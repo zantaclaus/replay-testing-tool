@@ -2,7 +2,7 @@ package replay.tool.images
 
 import io.circe.Json
 import io.circe.syntax.*
-import replay.domain.ImageManifest
+import replay.domain.{Digest, ImageManifest}
 import replay.tool.images.Fixtures.gzipTarOf
 
 import java.nio.charset.StandardCharsets.UTF_8
@@ -37,7 +37,7 @@ final case class FixtureImage(
   /** The registry's manifest of the image, listing `layers` in place of its own. */
   def registryManifest(layers: List[Array[Byte]] = layers): Array[Byte] =
     def described(mediaType: String, blob: Array[Byte]) =
-      Json.obj("mediaType" := mediaType, "digest" := Digest.of(blob).written, "size" := blob.length)
+      Json.obj("mediaType" := mediaType, "digest" := Digest.of(blob).text, "size" := blob.length)
     Json
       .obj(
         "schemaVersion" := 2,

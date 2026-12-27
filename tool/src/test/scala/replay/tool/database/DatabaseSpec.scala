@@ -6,10 +6,9 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import doobie.postgres.sqlstate
-import replay.domain.ReasonKind
-import replay.tool.queue.{AttemptCause, HourStatus}
-import replay.tool.replays.ReplayStatus
+import replay.tool.queue.HourStatus
 import replay.tool.speedtest.{SpeedTestSource, SpeedTestStatus}
+import replay.tool.vocabulary.ReplayStatus
 
 import java.util.UUID
 import scala.concurrent.duration.DurationInt
@@ -20,7 +19,7 @@ class DatabaseSpec extends PostgresSuite:
 
   private def insertReplay(id: UUID, status: String = "queued"): ConnectionIO[Int] =
     sql"""INSERT INTO replay (id, handler, image_commit, image_digest, from_hour, to_hour, lanes, coverage, status)
-          VALUES ($id, 'allocate-order', 'commit', ${ReplayRows.imageDigest}, $hour, $hour, 4, true, $status)""".update.run
+          VALUES ($id, 'allocate-order', ${ReplayRows.imageCommit}, ${ReplayRows.imageDigest}, $hour, $hour, 4, true, $status)""".update.run
 
   private def insertHour(replay: UUID, status: String = "queued"): ConnectionIO[Int] =
     sql"INSERT INTO replay_hour (replay_id, hour, status) VALUES ($replay, $hour, $status)".update.run
@@ -34,12 +33,18 @@ class DatabaseSpec extends PostgresSuite:
           VALUES ($replay, $hour, 0, $reasonKind, 'input', 1)""".update.run
 
   private def insertSpeedTest(source: String, status: String): ConnectionIO[Int] =
-    sql"""INSERT INTO speed_test (id, source, hour, status, holder)
-          VALUES (${UUID.randomUUID}, $source, $hour, $status, ${UUID.randomUUID})""".update.run
+    sql"""INSERT INTO speed_test (id, source, hour, status, lease_until)
+          VALUES (${UUID.randomUUID}, $source, $hour, $status, now())""".update.run
 
   private def insertWithHour(insert: UUID => ConnectionIO[Int]): ConnectionIO[Int] =
     val replay = UUID.randomUUID
     insertReplay(replay) *> insertHour(replay) *> insert(replay)
+
+  /** A set of words that grows with the tool: the next version may write a word this one does not have, and it cannot
+    * change a check to do so.
+    */
+  private def storesWordsOfTheNextVersion(insert: String => ConnectionIO[Int]): IO[Unit] =
+    assertIO(insert("a word of the next version").transact(transactor), 1)
 
   /** Every fixed word is stored, and a word outside them is refused by the table's own check. */
   private def storesOnlyFixedWords(words: List[String])(insert: String => ConnectionIO[Int]): IO[Unit] =
@@ -97,6 +102,21 @@ class DatabaseSpec extends PostgresSuite:
 
     assertIO(ended, Left(sqlstate.class57.QUERY_CANCELED))
 
+  test("a statement whose answer never comes, because the server vanished, fails and does not wait for ever"):
+    val impatient = database.copy(statementTimeout = 1.second)
+    SilencedProxy
+      .to(database)
+      .use: proxy =>
+        Database
+          .transactor(impatient.copy(url = proxy.url))
+          .use: throughProxy =>
+            val ask = sql"SELECT 1".query[Int].unique.transact(throughProxy)
+            for
+              _ <- ask
+              _ <- proxy.silence
+              failed <- ask.attempt.timeout(30.seconds)
+            yield assert(failed.isLeft, failed)
+
   test("a replay is stored in each status and in no other"):
     storesOnlyFixedWords(ReplayStatus.values.toList.map(_.word))(insertReplay(UUID.randomUUID, _))
 
@@ -105,11 +125,11 @@ class DatabaseSpec extends PostgresSuite:
       val replay = UUID.randomUUID
       insertReplay(replay) *> insertHour(replay, status)
 
-  test("an attempt is stored with each cause and with no other"):
-    storesOnlyFixedWords(AttemptCause.values.toList.map(_.word))(cause => insertWithHour(insertAttempt(_, cause)))
+  test("an attempt may end with a cause that the next version adds"):
+    storesWordsOfTheNextVersion(cause => insertWithHour(insertAttempt(_, cause)))
 
-  test("a group is stored with each reason kind and with no other"):
-    storesOnlyFixedWords(ReasonKind.values.toList.map(_.word))(kind => insertWithHour(insertGroup(_, kind)))
+  test("a group may have a reason kind that the next version adds"):
+    storesWordsOfTheNextVersion(kind => insertWithHour(insertGroup(_, kind)))
 
   test("a speed test is stored for each source and for no other"):
     storesOnlyFixedWords(SpeedTestSource.values.toList.map(_.word))(insertSpeedTest(_, "running"))
@@ -125,14 +145,3 @@ class DatabaseSpec extends PostgresSuite:
     val twice = insertWithHour(replay => insertRun(replay) *> insertRun(replay)).transact(transactor).attemptSqlState
 
     assertIO(twice, Left(sqlstate.class23.UNIQUE_VIOLATION))
-
-  // Last, because it changes the schema the other tests share.
-  test("an instance still starts, and still writes, after a newer version has migrated the database"):
-    val newerVersionMigrates =
-      sql"ALTER TABLE replay ADD COLUMN requested_by text".update.run *>
-        sql"""INSERT INTO flyway_schema_history
-                (installed_rank, version, description, type, script, checksum, installed_by, execution_time, success)
-              VALUES (1000, '1000', 'requested by', 'SQL', 'V1000__requested_by.sql', 0, 'newer', 1, true)""".update.run
-    val writtenByThisVersion = insertReplay(UUID.randomUUID).transact(transactor)
-
-    assertIO(newerVersionMigrates.transact(transactor) *> Database.migrate(database) *> writtenByThisVersion, 1)

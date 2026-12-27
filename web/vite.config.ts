@@ -35,8 +35,15 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // Instants are shown in the reader's zone; one fixed zone gives every machine the same text.
+    // It is neither UTC nor the zone of the hours, so a mix-up of the three shows.
+    env: { TZ: 'Asia/Kolkata' },
     setupFiles: ['src/test/setup.ts'],
-    css: { modules: { classNameStrategy: 'non-scoped' } },
+    css: {
+      // Vitest gives a test an empty style sheet; the one test of the colours needs the real one.
+      include: [/\/tokens\.css/],
+      modules: { classNameStrategy: 'non-scoped' },
+    },
     restoreMocks: true,
     unstubGlobals: true,
     unstubEnvs: true,

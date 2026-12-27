@@ -1,5 +1,7 @@
 package replay.tool.replays
 
+import replay.tool.vocabulary.ReplayStatus
+
 /** Which replays the list shows. A filter left out lets every replay through.
   *
   * @param handler

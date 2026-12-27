@@ -6,6 +6,8 @@ import doobie.hikari.HikariTransactor
 import org.flywaydb.core.Flyway
 import replay.tool.settings.DatabaseSettings
 
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
+
 /** The tool's Postgres: its schema and its connections. */
 object Database:
 
@@ -22,8 +24,14 @@ object Database:
       .migrate()
     ()
 
+  /** The server ends a statement at its timeout and says so. An answer that has not come this much later is not coming:
+    * the server or the way to it is gone.
+    */
+  private val AnswerMargin: FiniteDuration = 5.seconds
+
   /** A pool whose every connection has the statement timeout and the lock timeout, so no query and no wait for a lock
-    * outlives them.
+    * outlives them. The server keeps those; the socket timeout is this side's own, for a server that vanished without
+    * closing the connection, which would else be waited for as long as the process lives.
     */
   def transactor(settings: DatabaseSettings): Resource[IO, HikariTransactor[IO]] =
     val config = HikariConfig()
@@ -33,6 +41,8 @@ object Database:
     config.setMaximumPoolSize(settings.poolSize)
     config.setPoolName("replay-tool")
     config.addDataSourceProperty("options", sessionOptions(settings))
+    config.addDataSourceProperty("socketTimeout", (settings.statementTimeout + AnswerMargin).toSeconds.toString)
+    config.addDataSourceProperty("tcpKeepAlive", "true")
     HikariTransactor.fromHikariConfig[IO](config)
 
   /** Given to the server when a connection opens. Also for a connection made outside the pool. */

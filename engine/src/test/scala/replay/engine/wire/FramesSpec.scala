@@ -6,8 +6,8 @@ import replay.engine.EngineThreads
 import replay.protocol.{FrameDecoder, FromEngine, Framing, Protocol, ToEngine}
 
 import java.nio.ByteBuffer
-import java.nio.channels.{Channels, Pipe, WritableByteChannel}
-import java.util.concurrent.{CopyOnWriteArrayList, CountDownLatch, TimeUnit}
+import java.nio.channels.{Channels, ClosedChannelException, Pipe, WritableByteChannel}
+import java.util.concurrent.{CopyOnWriteArrayList, LinkedBlockingQueue, TimeUnit}
 import scala.collection.mutable
 import scala.concurrent.duration.DurationInt
 import scala.jdk.CollectionConverters.*
@@ -39,8 +39,8 @@ class FramesSpec extends FunSuite:
 
   test("frames sent from many threads each reach the socket whole"):
     val pipe = Pipe.open()
-    val halts = new CopyOnWriteArrayList[Int]
-    val writer = FrameWriter.start(pipe.sink, new EngineThreads(halts.add(_): Unit))
+    val failed = new CopyOnWriteArrayList[String]
+    val writer = FrameWriter.start(pipe.sink, new EngineThreads((thread, _) => failed.add(thread): Unit))
     val senders = (1 to 8).map: number =>
       val sender = new Thread(() =>
         (1 to 50).foreach(done => writer.send(FromEngine.Progress(attempt("2026120109", number), done, 50)))
@@ -57,14 +57,30 @@ class FramesSpec extends FunSuite:
     val perSender =
       step.frames.collect { case FromEngine.Progress(sender, done, _) => (sender.number, done) }.groupMap(_._1)(_._2)
     assertEquals(perSender, (1 to 8).map(number => number -> (1L to 50L).toVector).toMap)
-    assertEquals(halts.asScala.toList, Nil)
+    assertEquals(failed.asScala.toList, Nil)
 
-  test("a write that fails halts the JVM"):
-    val halted = new CountDownLatch(1)
+  test("a write that fails ends the writer, and what it was started with is told"):
+    val failed = new LinkedBlockingQueue[(String, Throwable)]
     val closed: WritableByteChannel = Pipe.open().sink
     closed.close()
-    val writer = FrameWriter.start(closed, new EngineThreads(_ => halted.countDown()))
+    val writer = FrameWriter.start(closed, new EngineThreads((thread, thrown) => failed.put((thread, thrown))))
 
     writer.send(FromEngine.Ready(Protocol.Version, adapterApi = 1))
 
-    assert(halted.await(10, TimeUnit.SECONDS))
+    val (thread, thrown) = failed.poll(10, TimeUnit.SECONDS)
+    assertEquals(thread, "frame-writer")
+    assert(thrown.isInstanceOf[ClosedChannelException], thrown)
+
+  test("the last frame reaches the socket after every frame sent before it"):
+    val pipe = Pipe.open()
+    val writer = FrameWriter.start(pipe.sink, new EngineThreads((_, _) => ()))
+    val sent = List(
+      FromEngine.Ready(Protocol.Version, adapterApi = 1),
+      FromEngine.EngineFailed("watchdog", "java.lang.IllegalStateException")
+    )
+
+    sent.init.foreach(writer.send)
+    writer.sendLast(sent.last, 10.seconds)
+    pipe.sink.close()
+
+    assertEquals(FrameDecoder[FromEngine].feed(Channels.newInputStream(pipe.source).readAllBytes()).frames.toList, sent)

@@ -7,6 +7,7 @@ import replay.domain.VerdictCounts
 import replay.tool.database.PostgresSuite
 import replay.tool.queue.HourStatus
 import replay.tool.replays.Fixtures.*
+import replay.tool.vocabulary.{ReplayStatus, Totals}
 
 import java.time.Instant
 import java.util.UUID
@@ -32,17 +33,25 @@ class ReplayListSpec extends PostgresSuite:
     inserted(middle, newest, oldest) *>
       assertIO(idsListed(ReplayFilter(handler = Some(handler))), List(newest.id, middle.id, oldest.id))
 
-  test("the list stops at the newest 100 replays"):
+  test("the list stops at the newest 100 replays, and says there are more"):
     val handler = uniqueHandler()
     val oldest = ReplayRow(handler = handler, requestedAt = at("2026-12-01T00:00:00Z"))
     val newer = List.fill(100)(ReplayRow(handler = handler, requestedAt = at("2026-12-02T00:00:00Z")))
 
     for
       _ <- inserted(oldest :: newer*)
-      ids <- idsListed(ReplayFilter(handler = Some(handler)))
+      list <- replays.list(ReplayFilter(handler = Some(handler)))
     yield
-      assertEquals(ids.size, 100)
-      assert(!ids.contains(oldest.id))
+      assertEquals((list.replays.size, list.more), (100, true))
+      assert(!list.replays.map(_.id).contains(oldest.id))
+
+  test("a list that leaves nothing out says there is no more, also with exactly 100 replays"):
+    val handler = uniqueHandler()
+
+    for
+      _ <- inserted(List.fill(100)(ReplayRow(handler = handler))*)
+      list <- replays.list(ReplayFilter(handler = Some(handler)))
+    yield assertEquals((list.replays.size, list.more), (100, false))
 
   test("the list is read without the report, which can be many megabytes"):
     assert(!ReplayQueries.list(ReplayFilter()).sql.contains("report"))
@@ -112,18 +121,20 @@ class ReplayListSpec extends PostgresSuite:
         List(HourStatusCounts(total = 7, queued = 2, running = 1, finished = 2, failed = 1, stopped = 1))
       )
 
-  // Requested long before every other replay of this suite, so only these five are in each other's way.
-  test("a queued replay's position counts the older replays that still have hours to replay"):
+  // Requested long before every other replay of this suite, so only these six are in each other's way.
+  test("a queued replay's position counts the older replays that still have an hour to claim"):
     val handler = uniqueHandler()
     def replay(status: ReplayStatus, requestedAt: String) =
       ReplayRow(handler = handler, status = status, requestedAt = at(requestedAt))
+    val lastHours = replay(ReplayStatus.Running, "2000-12-31T00:00:00Z")
     val running = replay(ReplayStatus.Running, "2001-01-01T00:00:00Z")
     val done = replay(ReplayStatus.Done, "2001-01-02T00:00:00Z").copy(finishedAt = at("2001-01-02T01:00:00Z"))
     val stopped = replay(ReplayStatus.Stopped, "2001-01-03T00:00:00Z")
     val next = replay(ReplayStatus.Queued, "2001-01-04T00:00:00Z")
     val afterNext = replay(ReplayStatus.Queued, "2001-01-05T00:00:00Z")
     val rows =
-      insert(running, hourRow("2026120800", HourStatus.Running), queuedHour("2026120801")) *>
+      insert(lastHours, hourRow("2026120800", HourStatus.Running)) *>
+        insert(running, hourRow("2026120800", HourStatus.Running), queuedHour("2026120801")) *>
         insert(done, hourRow("2026120800", HourStatus.Finished)) *>
         insert(stopped, hourRow("2026120800", HourStatus.Stopped)) *>
         insert(next, queuedHour("2026120800")) *>
@@ -134,5 +145,12 @@ class ReplayListSpec extends PostgresSuite:
       summaries <- listed(ReplayFilter(handler = Some(handler)))
     yield assertEquals(
       summaries.map(summary => summary.id -> summary.queuePosition).toMap,
-      Map(running.id -> None, done.id -> None, stopped.id -> None, next.id -> Some(2), afterNext.id -> Some(3))
+      Map(
+        lastHours.id -> None,
+        running.id -> None,
+        done.id -> None,
+        stopped.id -> None,
+        next.id -> Some(2),
+        afterNext.id -> Some(3)
+      )
     )

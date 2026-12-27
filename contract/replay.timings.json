@@ -44,7 +44,7 @@
           "instance" : "5b0c7e1a-3d2f-4a6b-9c8d-1e2f3a4b5c6d",
           "claimedAt" : "2026-12-12T02:12:04Z",
           "endedAt" : "2026-12-12T02:12:39Z",
-          "cause" : "hour failed",
+          "cause" : "not replayed",
           "failure" : "bucket unreachable",
           "claimMillis" : 4010,
           "imageMillis" : 0,
@@ -57,6 +57,7 @@
           "claimedAt" : "2026-12-12T02:13:02Z",
           "endedAt" : "2026-12-12T02:13:50Z",
           "cause" : "jvm lost",
+          "failure" : "exited 137",
           "claimMillis" : 23100,
           "imageMillis" : 0,
           "jvmStartMillis" : 0

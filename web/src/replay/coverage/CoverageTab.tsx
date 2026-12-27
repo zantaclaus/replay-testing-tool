@@ -41,7 +41,7 @@ export function CoverageTab({ replay, report }: Props) {
     : rows[0]?.path;
   const chosen = coverage.files.find((file) => file.path === chosenPath);
   const line = Number(state.line);
-  const gaps = gapRows(coverage.files);
+  const gaps = gapRows(rows);
   return (
     <>
       <CoverageSummary coverage={coverage} />

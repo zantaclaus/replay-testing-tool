@@ -2,6 +2,7 @@ package replay.tool.images
 
 import io.circe.Decoder
 import io.circe.parser.decode
+import replay.domain.Digest
 
 import java.nio.charset.StandardCharsets.UTF_8
 

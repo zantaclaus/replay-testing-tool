@@ -3,12 +3,13 @@ package replay.tool.report
 import io.circe.Json
 import io.circe.syntax.*
 import munit.FunSuite
-import replay.domain.{Hour, Reason, VerdictCounts}
-import replay.tool.replays.Totals
+import replay.domain.Fixtures.hour
+import replay.domain.{Reason, VerdictCounts}
+import replay.tool.vocabulary.Totals
 
 class ReportJsonSpec extends FunSuite:
 
-  private val hour = Hour.parse("2026120800").get
+  private val midnight = hour("2026120800")
 
   test("coverage that is off or not measured is written as its status alone"):
     assertEquals((Coverage.Off: Coverage).asJson, Json.obj("status" -> "off".asJson))
@@ -20,7 +21,7 @@ class ReportJsonSpec extends FunSuite:
     assertEquals(measured.asJson.hcursor.get[String]("status"), Right("measured"))
 
   test("a group is written with the verdict its reason decides"):
-    val group = Group(Reason.badInput, runs = 10, share = 0.001, hour, hour, examples = Nil, differences = None)
+    val group = Group(Reason.badInput, runs = 10, share = 0.001, midnight, midnight, examples = Nil, differences = None)
 
     assertEquals(group.asJson.hcursor.get[String]("verdict"), Right("couldn't replay"))
 

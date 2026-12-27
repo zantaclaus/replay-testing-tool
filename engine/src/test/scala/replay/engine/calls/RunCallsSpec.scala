@@ -35,6 +35,14 @@ class RunCallsSpec extends FunSuite:
     assertEquals(answers, List("""{"stock":3}""", """{"stock":1}""", """{"stock":2}"""))
     assertEquals(run.close().differences, Nil)
 
+  test("once a request differs, it may take the answer of a recorded call that a later request equals"):
+    val run = calls(lookup("a", stock = 1), lookup("b", stock = 2))
+
+    val answers = List("c", "a").map(sku => run.answer("inventory", "lookup", s"""{"sku":"$sku"}"""))
+
+    assertEquals(answers, List("""{"stock":1}""", """{"stock":2}"""))
+    assertEquals(shown(run.close().differences), List.fill(2)("call:inventory.lookup:request/sku changed"))
+
   test("equal requests are answered in the order production got its answers"):
     val run = calls(lookup("a", stock = 1), lookup("a", stock = 2))
 
@@ -121,7 +129,9 @@ class RunCallsSpec extends FunSuite:
 
   for (what, service, operation, malformed) <- List(
       ("a service", "ada@example.com", "lookup", "ada@example.com"),
-      ("an operation", "inventory", "lookup order 17", "lookup order 17")
+      ("an operation", "inventory", "lookup order 17", "lookup order 17"),
+      ("a null service", null, "lookup", "null"),
+      ("a null operation", "inventory", null, "null")
     )
   do
     test(s"$what that is not shaped like a name throws and marks the run, and is kept nowhere"):

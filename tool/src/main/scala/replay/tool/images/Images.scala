@@ -3,9 +3,9 @@ package replay.tool.images
 import cats.data.EitherT
 import cats.effect.{IO, Ref}
 import io.circe.parser.decode
-import replay.domain.ImageManifest
-import replay.tool.images.ImageFailure.{AmbiguousCommit, RegistryFailed, UnknownImage}
-import replay.tool.images.ImageReference.{CommitPrefix, Pinned, PullRequest, tag}
+import replay.domain.{Commit, Digest, ImageManifest, PullRequest}
+import replay.tool.images.ImageFailure.{AmbiguousCommit, NotAReplayImage, RegistryFailed, UnknownImage}
+import replay.tool.images.ImageReference.{CommitPrefix, Pinned, Tag}
 
 import java.nio.charset.StandardCharsets.UTF_8
 import java.time.Instant
@@ -18,6 +18,8 @@ final class Images private (registry: Registry, known: Ref[IO, VectorMap[Digest,
 
   /** The image a reference names now, with the pin that goes on naming it. */
   def image(reference: ImageReference): IO[Either[ImageFailure, Image]] = reference match
+    // A whole commit is the tag itself. The tag list grows with every push, so it is read for a prefix alone.
+    case CommitPrefix(hex) if Commit.parse(hex).isDefined => described(hex, tag = None)
     case CommitPrefix(hex) =>
       val found =
         for
@@ -26,16 +28,16 @@ final class Images private (registry: Registry, known: Ref[IO, VectorMap[Digest,
           image <- EitherT(described(commit, tag = None))
         yield image
       found.value
-    case pullRequest: PullRequest => described(pullRequest.tag, Some(pullRequest.tag))
-    case Pinned(pin) => EitherT(described(pin.digest.written, tag = None)).ensure(UnknownImage)(_.pin == pin).value
+    case Tag(pullRequest) => described(pullRequest.tag, Some(pullRequest.tag))
+    case Pinned(pin) => EitherT(described(pin.digest.text, tag = None)).ensure(UnknownImage)(_.pin == pin).value
 
   /** The pull request images, newest first. Of a repository with more pull requests than are worth showing, only those
     * with the highest numbers are read. A tag that does not name a replay image is left out.
     */
   val list: IO[Either[ImageFailure, ImageList]] =
     EitherT(registry.tags)
-      .map(_.flatMap(ImageReference.pullRequestOf).sortBy(-_.number).take(Images.listed))
-      .semiflatMap(IO.parTraverseN(Images.readsAtOnce)(_)(image))
+      .map(_.flatMap(PullRequest.ofTag).sortBy(-_.number).take(Images.listed))
+      .semiflatMap(IO.parTraverseN(Images.readsAtOnce)(_)(pullRequest => image(Tag(pullRequest))))
       .subflatMap: read =>
         val failed = read.collectFirst { case Left(failure) if !Images.notAnImage(failure) => failure }
         val images = read.collect { case Right(image) => image }.sortBy(_.builtAt)(Ordering[Instant].reverse)
@@ -67,7 +69,7 @@ final class Images private (registry: Registry, known: Ref[IO, VectorMap[Digest,
         case None => EitherT(download(layers.manifest)).semiflatTap(remember(layers.digest, _)).value
 
   private def download(layer: Layer): IO[Either[ImageFailure, ImageManifest]] =
-    if layer.size > Images.firstLayerLimit then IO.pure(Left(RegistryFailed(RegistryFault.Malformed)))
+    if layer.size > Images.firstLayerLimit then IO.pure(Left(NotAReplayImage))
     else registry.blob(layer)(_.take(layer.size).compile.to(Array).map(Images.manifestIn(layer, _)))
 
   private def remember(image: Digest, manifest: ImageManifest): IO[Unit] =
@@ -85,10 +87,8 @@ object Images:
   /** A first layer holds one small JSON file. Anything larger is not one and is not read into memory. */
   private val firstLayerLimit = 1024 * 1024
 
-  private val commit = "[0-9a-f]{40}".r
-
   private def onlyCommit(tags: List[String], prefix: String): Either[ImageFailure, String] =
-    tags.filter(tag => commit.matches(tag) && tag.startsWith(prefix)) match
+    tags.filter(tag => tag.startsWith(prefix) && Commit.parse(tag).isDefined) match
       case List(only) => Right(only)
       case Nil => Left(UnknownImage)
       case _ => Left(AmbiguousCommit)
@@ -97,13 +97,12 @@ object Images:
     * image.
     */
   private def notAnImage(failure: ImageFailure): Boolean =
-    failure == UnknownImage || failure == RegistryFailed(RegistryFault.Malformed)
+    failure == UnknownImage || failure == NotAReplayImage
 
   private def manifestIn(layer: Layer, compressed: Array[Byte]): Either[ImageFailure, ImageManifest] =
-    val manifest =
-      for
-        _ <- Either.cond(Digest.of(compressed) == layer.digest, (), RegistryFault.DigestMismatch)
-        json <- LayerTar.file(compressed, ImageManifest.fileName, firstLayerLimit)
-        manifest <- decode[ImageManifest](new String(json, UTF_8)).left.map(_ => RegistryFault.Malformed)
-      yield manifest
-    manifest.left.map(RegistryFailed(_))
+    if Digest.of(compressed) != layer.digest then Left(RegistryFailed(RegistryFault.DigestMismatch))
+    else
+      LayerTar
+        .file(compressed, ImageManifest.fileName, firstLayerLimit)
+        .flatMap(json => decode[ImageManifest](new String(json, UTF_8)).toOption)
+        .toRight(NotAReplayImage)

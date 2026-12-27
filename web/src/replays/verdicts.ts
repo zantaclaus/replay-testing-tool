@@ -1,6 +1,8 @@
 import type { Verdict } from '../api/report';
 import type { Totals } from '../api/totals';
+import type { BarSegment } from '../design/SegmentBar';
 import type { Tone } from '../design/tone';
+import { formatCount } from '../words';
 
 /** The verdicts in the order every bar, legend and table shows them. */
 export const VERDICTS = [
@@ -28,6 +30,15 @@ const toneOf: Record<Verdict, Tone> = {
 
 export const verdictTone = (verdict: Verdict) => toneOf[verdict];
 
+const colourOf: Record<Verdict, string> = {
+  match: 'var(--verdict-match)',
+  'expected mismatch': 'var(--verdict-expected-mismatch)',
+  mismatch: 'var(--verdict-mismatch)',
+  "couldn't replay": 'var(--verdict-could-not-replay)',
+};
+
+export const verdictColour = (verdict: Verdict) => colourOf[verdict];
+
 const runsOf = (totals: Totals): Record<Verdict, number> => ({
   match: totals.matched,
   'expected mismatch': totals.expectedMismatch,
@@ -48,9 +59,13 @@ export function verdictShares(totals: Totals): VerdictShare[] {
   }));
 }
 
+/** The shares as the parts of a bar, each in the colour of its verdict. */
+export const verdictSegments = (shares: VerdictShare[]): BarSegment[] =>
+  shares.map(({ verdict, share }) => ({ key: verdict, colour: colourOf[verdict], share }));
+
 /** `78,970 Match, 623 Expected mismatch`: the verdicts that have runs, for a screen reader. */
 export const verdictSummary = (shares: VerdictShare[]) =>
   shares
     .filter(({ runs }) => runs > 0)
-    .map(({ runs, label }) => `${runs.toLocaleString('en-US')} ${label}`)
+    .map(({ runs, label }) => `${formatCount(runs)} ${label}`)
     .join(', ');

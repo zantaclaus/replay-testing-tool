@@ -11,16 +11,23 @@ enum RegistryFault:
   /** An answer that is neither a success nor "not found". */
   case Status(code: Int)
 
-  /** An answer that is not what a replay image is made of: a tag list or a manifest that does not read, an image
-    * without its three layers, a first layer without a readable `manifest.json`.
-    */
+  /** A tag list that does not read, or an answer far larger than what was asked for ever is. */
   case Malformed
 
-  /** A layer arrived whole, and its bytes are not a gzip tar or the cache folder did not take them. */
+  /** The bytes of a layer do not read as a gzip tar. */
   case LayerUnreadable(exception: String)
+
+  /** The disk of the image cache did not take the files of a layer, for want of room most of all. */
+  case NotStored(exception: String)
+
+  /** An image on the disk of the image cache does not read, though it was whole when it was pulled. */
+  case FolderUnreadable
 
   /** The bytes of a manifest or a layer are not the ones its digest names. */
   case DigestMismatch
+
+  /** The image is larger than the image cache may be, or has more files than any handler's image. */
+  case TooLarge
 
   /** A layer holds a link, or an entry that would be written outside the image's folder. */
   case UnsafeEntry

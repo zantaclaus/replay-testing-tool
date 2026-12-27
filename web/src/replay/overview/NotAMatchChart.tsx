@@ -2,16 +2,16 @@ import type { ReportHour } from '../../api/report';
 import { Card, CardTitle } from '../../design/Card';
 import { Fill } from '../../design/motion';
 import text from '../../design/text.module.css';
-import { verdictColour, VerdictDot } from '../../design/VerdictBar';
-import { verdictLabel } from '../../replays/verdicts';
+import { VerdictDot } from '../../replays/VerdictDot';
+import { verdictColour, verdictLabel } from '../../replays/verdicts';
 import { HOUR_ZONE } from '../../time/hour';
-import { counted } from '../../words';
+import { counted, formatCount } from '../../words';
 import { GROUP_VERDICTS } from '../not-a-match/groups';
 import { notAMatchSeries, SCALE_STEPS, type NotAMatchColumn } from './notAMatchSeries';
 import styles from './OverviewTab.module.css';
 
 const titleOf = ({ name, runs }: NotAMatchColumn) =>
-  `${name}: ${GROUP_VERDICTS.map((verdict) => `${runs[verdict].toLocaleString('en-US')} ${verdictLabel(verdict)}`).join(', ')}`;
+  `${name}: ${GROUP_VERDICTS.map((verdict) => `${formatCount(runs[verdict])} ${verdictLabel(verdict)}`).join(', ')}`;
 
 /** Runs that are not a Match over the hours of the replay, stacked by verdict. */
 export function NotAMatchChart({ hours }: { hours: ReportHour[] }) {
@@ -43,7 +43,7 @@ export function NotAMatchChart({ hours }: { hours: ReportHour[] }) {
           <div key={line}>
             <div className={styles.gridLine} style={{ bottom: `${(line / SCALE_STEPS) * 100}%` }} />
             <span className={styles.scale} style={{ bottom: `${(line / SCALE_STEPS) * 100}%` }}>
-              {(line * step).toLocaleString('en-US')}
+              {formatCount(line * step)}
             </span>
           </div>
         ))}
@@ -60,7 +60,7 @@ export function NotAMatchChart({ hours }: { hours: ReportHour[] }) {
                   <span
                     key={verdict}
                     className={styles.part}
-                    style={{ flexGrow: column.runs[verdict], background: verdictColour[verdict] }}
+                    style={{ flexGrow: column.runs[verdict], background: verdictColour(verdict) }}
                   />
                 ))}
               </Fill>

@@ -9,9 +9,13 @@ class JsonCodecSpec extends FunSuite {
 
   private def askAsText = JsonCodec.entry[Ask](_.text, Ask(_))
 
-  private def listOfAsk: Type = classOf[ListClient].getMethod("all").getGenericReturnType
+  private def returnedBy(method: String): Type = classOf[ListClient].getMethod(method).getGenericReturnType
 
-  private trait ListClient { def all(): List[Ask] }
+  private trait ListClient {
+    def asks(): List[Ask]
+    def tolds(): List[Told]
+    def byName(): Map[String, List[Ask]]
+  }
 
   test("a codec of entries writes and reads a value of a listed class") {
     val written = codec.write(Ask("where"), classOf[Ask])
@@ -27,8 +31,24 @@ class JsonCodecSpec extends FunSuite {
     assertEquals((supported, read), (List(true, true), 7: Any))
   }
 
-  test("a type with type arguments is not supported by a codec of entries") {
-    assertEquals(codec.supports(listOfAsk), false)
+  test("an entry for a type with type arguments serves that type alone") {
+    val asks = JsonCodec.of(JsonCodec.entry[List[Ask]](_.toString, _ => Nil))
+
+    val supported = List(returnedBy("asks"), returnedBy("tolds"), classOf[Ask], classOf[List[_]]).map(asks.supports)
+
+    assertEquals(supported, List(true, false, false, false))
+  }
+
+  test("an entry for a type whose arguments have arguments serves that type") {
+    val byName = JsonCodec.of(JsonCodec.entry[Map[String, List[Ask]]](_.toString, _ => Map.empty))
+
+    assert(byName.supports(returnedBy("byName")))
+  }
+
+  test("an entry for an array serves the array") {
+    val bytes = JsonCodec.of(JsonCodec.entry[Array[Byte]](_.length.toString, _ => Array.emptyByteArray))
+
+    assert(bytes.supports(classOf[Array[Byte]]))
   }
 
   test("a class without an entry is not supported, and is refused as NoCodec when it is written or read") {
@@ -42,7 +62,7 @@ class JsonCodecSpec extends FunSuite {
     )
   }
 
-  test("two entries for one class are refused as DuplicateCodec at the first question the codec is asked") {
+  test("two entries for one type are refused as DuplicateCodec at the first question the codec is asked") {
     val twice = JsonCodec.of(askAsText, askAsText)
 
     val refused = thrownBy(twice.supports(classOf[Ask]))
@@ -61,8 +81,8 @@ class JsonCodecSpec extends FunSuite {
     assertEquals(refused.getClass.getName, classOf[DuplicateCodec].getName)
   }
 
-  test("an entry for a class with type parameters is refused as ErasedType at the first question") {
-    val erased = JsonCodec.of(JsonCodec.entry[List[Ask]](_.toString, _ => Nil))
+  test("an entry with Any as a type argument is refused as ErasedType at the first question") {
+    val erased = JsonCodec.of(JsonCodec.entry[List[Any]](_.toString, _ => Nil))
 
     val refused = thrownBy(erased.supports(classOf[Ask]))
 

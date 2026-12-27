@@ -25,6 +25,10 @@ import java.util.Set;
  * no state may carry from one run to the next, or the same hour would give different verdicts with
  * a different number of lanes.
  *
+ * <p>A run may be replayed more than once. The first run of a lane always is: it is replayed once
+ * with its result dropped, to load the classes, and then again to be counted. State that is kept
+ * from one run to the next therefore already shows in the first run counted.
+ *
  * <p>{@link #handler()}, {@link #states()}, {@link #taskTypes()}, {@link #coverage()} and
  * {@link #rules()} are read once, when the image is built and again before a replay starts, from an
  * instance that never replays a run. They must return constants.

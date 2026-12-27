@@ -1,16 +1,16 @@
-import type { HourProgress } from '../../api/replays';
+import type { HourProgress, LiveReplay as Live } from '../../api/replays';
 import { Banner } from '../../design/Banner';
 import { Card } from '../../design/Card';
 import { LiveDot } from '../../design/LiveDot';
 import { localTime } from '../../time/instant';
-import { HourGridCard } from '../HourGridCard';
+import { HoursSoFar } from '../HoursSoFar';
 import { HoursInProgress } from './HoursInProgress';
 import styles from './LiveReplay.module.css';
 import { ProgressCounts } from './ProgressCounts';
 import { progressOf } from './progress';
 import { QueuePlace } from './QueuePlace';
 import { Steps } from './Steps';
-import { stepsOf, type LiveReplay as Live } from './liveSteps';
+import { stepsOf } from './liveSteps';
 
 type Props = {
   replay: Live;
@@ -25,7 +25,6 @@ export function LiveReplay({ replay, hours, updatedAt }: Props) {
   return (
     <>
       <Banner
-        live
         compact
         tone="info"
         icon={<LiveDot tone="white" />}
@@ -41,7 +40,7 @@ export function LiveReplay({ replay, hours, updatedAt }: Props) {
           <ProgressCounts progress={progressOf(replay, hours)} />
         )}
       </Card>
-      <HourGridCard title="Hours" replay={replay} hours={hours} />
+      <HoursSoFar replay={replay} hours={hours} />
       {running.length > 0 && <HoursInProgress hours={running} />}
     </>
   );

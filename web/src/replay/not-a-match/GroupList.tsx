@@ -3,15 +3,15 @@ import type { Group, Verdict } from '../../api/report';
 import { Card } from '../../design/Card';
 import { classNames } from '../../design/classNames';
 import { FilterChips } from '../../design/FilterChips';
-import { AlertIcon, CheckIcon, CrossIcon, SearchIcon } from '../../design/icons';
+import { AlertIcon, CheckIcon, CrossIcon } from '../../design/icons';
 import { Label } from '../../design/Label';
 import { StaggerItem, StaggerList } from '../../design/motion';
-import { TextField } from '../../design/TextField';
+import { SearchField } from '../../design/SearchField';
 import text from '../../design/text.module.css';
 import tones from '../../design/tone.module.css';
 import { verdictLabel, verdictTone } from '../../replays/verdicts';
 import { withUrlState } from '../../url/useUrlState';
-import { counted, shareLabel } from '../../words';
+import { counted, formatCount, shareLabel } from '../../words';
 import { groupKey, groupSpan, verdictChips, type GroupFilter } from './groups';
 import styles from './NotAMatchTab.module.css';
 
@@ -48,19 +48,17 @@ export function GroupList({ groups, found, chosen, filter, onFilter }: Props) {
             onFilter({ verdict });
           }}
         />
-        <TextField
+        <SearchField
           id="group-search"
-          type="search"
           label="Search groups"
           placeholder="Search reason, kind, hour or path..."
-          leading={<SearchIcon size={18} />}
           value={filter.q}
-          onChange={(event) => {
-            onFilter({ q: event.target.value });
+          onSearch={(q) => {
+            onFilter({ q });
           }}
         />
       </div>
-      <StaggerList key={`${filter.verdict} ${filter.q}`} role="list" className={styles.groups}>
+      <StaggerList key={filter.verdict} role="list" className={styles.groups}>
         {found.map((group) => {
           const Icon = iconOf[group.verdict];
           const isChosen = group === chosen;
@@ -93,7 +91,7 @@ export function GroupList({ groups, found, chosen, filter, onFilter }: Props) {
                   </span>
                 </span>
                 <span className={styles.runs}>
-                  <b>{group.runs.toLocaleString('en-US')}</b>
+                  <b>{formatCount(group.runs)}</b>
                   <span className={text.second}>{shareLabel(group.share)}</span>
                 </span>
               </Link>

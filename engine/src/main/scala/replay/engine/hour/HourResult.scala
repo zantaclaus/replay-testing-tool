@@ -36,13 +36,16 @@ private[engine] final class HourResult(maxNonMatchRuns: Int):
 
   def ruleHits: RuleHits = hits
 
-  /** The groups in the order of their first run. Past the cap, what is left counts into one group per reason kind. */
+  /** The groups in the order of their first run. Past the cap the smallest count into one group per reason kind; of
+    * groups of one size the later ones are the smaller, which does not depend on the lanes either.
+    */
   def groups: List[HourGroup] =
-    val (shown, rest) = byReason.values.toList.sortBy(_.first).splitAt(HourResult.MaxGroups)
+    val (shown, rest) =
+      byReason.values.toList.sortBy(group => (-group.runs, group.first)).splitAt(HourResult.MaxGroups)
     val others = rest
       .groupBy(_.reason.kind)
       .map((kind, groups) => HourGroup(Reason.other(kind), groups.map(_.runs).sum, groups.map(_.first).min))
-    shown ++ others.toList.sortBy(_.first)
+    shown.sortBy(_.first) ++ others.toList.sortBy(_.first)
 
   /** The first non-Match runs of the hour, in position order. */
   def nonMatchRuns: List[NonMatchRun] = kept.toList.sortBy(_.position)

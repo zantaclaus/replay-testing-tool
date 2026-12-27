@@ -1,9 +1,10 @@
 import type { HourProgress, ReplaySummary } from '../../api/replays';
 import type { Report } from '../../api/report';
+import { paths } from '../../app/paths';
 import { Notice } from '../../design/Notice';
+import { FailedHoursCard } from '../FailedHoursCard';
 import { HourGridCard } from '../HourGridCard';
 import { CoverageCard } from './CoverageCard';
-import { FailedHoursCard } from './FailedHoursCard';
 import { NotAMatchChart } from './NotAMatchChart';
 import styles from './OverviewTab.module.css';
 import { VerdictCard } from './VerdictCard';
@@ -29,7 +30,10 @@ export function OverviewTab({ replay, hours, report }: Props) {
       </div>
       {replay.hours.failed > 0 && (
         <>
-          <FailedHoursCard replayId={replay.id} hours={report.hours} />
+          <FailedHoursCard
+            hours={report.hours.filter(({ status }) => status === 'failed')}
+            hoursTab={paths.replay(replay.id, 'hours')}
+          />
           <HourGridCard title="Hours" replay={replay} hours={hours} />
         </>
       )}

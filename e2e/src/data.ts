@@ -14,28 +14,30 @@ export const workingDay: MockData = {
 
 export const cleanHours: HourRange = { from: '2026120100', to: '2026120102' };
 export const anomalousHour = '2026120113';
+/** The hour after the last one loaded: the bucket holds no export of it. */
+export const hourWithoutExport = '2026120114';
 
-/**
- * Twelve hours of 30,000 to 50,000 runs. At one lane each takes most of a second, long enough to stop a replay or
- * kill an instance while hours are in flight, and for the replay time of the hours to say something.
- */
+/** The hours of the bench: twelve of 30,000 to 50,000 runs, enough for their replay time to say something. */
 export const busyHours: MockData = {
   from: '2026120809',
   to: '2026120820',
   peak: 50_000,
   warehouse: false,
-  // A space in the name: the loader's script has to pass on a path that holds one.
-  plantedFile: 'planted busy hours.json',
+  plantedFile: 'planted-busy-hours.json',
 };
 
 /** The busiest of the busy hours: 49,658 runs. */
 export const busiestHour = '2026120813';
 
-/** The volume replay of the requirement: three days at up to 50,000 runs an hour, about 1.7 million runs. */
+/**
+ * Three days at up to 50,000 runs an hour, about 1.7 million runs: the volume replay of the requirement, and for the
+ * end-to-end tests a replay that is still running when they stop it or kill an instance.
+ */
 export const threeDays: MockData = {
   from: '2026120500',
   to: '2026120723',
   peak: 50_000,
   warehouse: false,
-  plantedFile: 'planted-three-days.json',
+  // Spaces in the name: the loader's script has to pass on a path that holds them.
+  plantedFile: 'planted three days.json',
 };

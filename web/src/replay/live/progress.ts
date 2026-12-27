@@ -1,4 +1,4 @@
-import type { HourProgress, ReplaySummary } from '../../api/replays';
+import { hoursEnded, type HourProgress, type ReplaySummary } from '../../api/replays';
 import { verdictShares, type VerdictShare } from '../../replays/verdicts';
 import { hourCountsLabel } from '../hourStatus';
 
@@ -26,7 +26,7 @@ export type Progress = {
 /** How far a replay is, from its hours as they stand now. */
 export function progressOf(replay: ReplaySummary, hours: HourProgress[]): Progress {
   const counts = replay.hours;
-  const ended = counts.finished + counts.failed + counts.stopped;
+  const ended = hoursEnded(replay);
   const totals = hours.flatMap((hour) => (hour.runsTotal === undefined ? [] : [hour.runsTotal]));
   return {
     hours: {

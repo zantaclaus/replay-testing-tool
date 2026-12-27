@@ -29,25 +29,27 @@ object ImageBuild:
   /** What the first layer will say, once the adapters on the class path are found to be in order.
     *
     * The adapters are described in this JVM. The engine loads them in the class loader a replay uses, which shows them
-    * the contract and the JDK and nothing of this command's own class path, so a child JVM would isolate nothing more.
+    * the contract and the JDK and nothing of this command's own class path. Their code can still read the environment,
+    * the registry's password in it: a build that runs code it does not trust needs a user who can push only there.
     */
   def manifest(build: HandlerBuild, builtAt: Instant): Either[BuildFailure, ImageManifest] =
     for
       _ <- build.problem.map(BuildFailure.UnusableInput(_)).toLeft(())
       described = Describe.classPath(build.describedClassPath)
       _ <- Either.cond(described.failures.isEmpty, (), BuildFailure.FaultyAdapters(described.failures))
+      (classPath, testJars) = build.imageJars.map(_.path).splitAt(build.replayClassPath.size)
     yield ImageManifest(
       build.commit,
       builtAt,
       described.adapterApi,
       described.handlers.map(handler => ImageHandler(handler.description.handler, handler.adapter)),
-      classPath = build.replayClassPath.map(HandlerBuild.nameOf),
-      testJars = build.testJars.map(HandlerBuild.nameOf),
+      classPath,
+      testJars,
       sourceRoots = build.sourceRoots.map(_.name)
     )
 
   private def jars(build: HandlerBuild): Map[String, Path] =
-    build.imageJars.map(jar => s"${ImageManifest.jarsFolder}/${HandlerBuild.nameOf(jar)}" -> jar).toMap
+    build.imageJars.map(jar => s"${ImageManifest.jarsFolder}/${jar.path}" -> jar.file).toMap
 
   /** Every file under the source roots. A link is left out: what it points at may lie outside the sources. */
   private def sources(build: HandlerBuild): Map[String, Path] =

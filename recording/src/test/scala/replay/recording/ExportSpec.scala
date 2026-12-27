@@ -4,7 +4,8 @@ import com.dimafeng.testcontainers.MinIOContainer
 import com.dimafeng.testcontainers.munit.TestContainerForAll
 import munit.FunSuite
 import org.apache.parquet.hadoop.ParquetFileReader
-import replay.domain.Position
+import replay.domain.Fixtures.hour
+import replay.domain.{Position, Secret}
 import replay.recording.ExportFailure.{NoExport, Transport, Unreadable}
 import replay.recording.Fixtures.*
 import software.amazon.awssdk.core.sync.RequestBody
@@ -12,7 +13,7 @@ import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.{CreateBucketRequest, PutObjectRequest}
 
 import java.net.URI
-import java.time.Duration
+import scala.concurrent.duration.DurationInt
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
@@ -23,10 +24,11 @@ class ExportSpec extends FunSuite with TestContainerForAll:
   private val bucket = "recorded-runs"
   private val prefix = "task-runs"
   private val timeouts =
-    BucketTimeouts(connect = Duration.ofSeconds(5), read = Duration.ofSeconds(10), total = Duration.ofSeconds(30))
+    BucketTimeouts(connect = 5.seconds, read = 10.seconds, total = 30.seconds)
 
   private def client(minio: MinIOContainer): S3Client =
-    BucketClient(Some(URI.create(minio.s3URL)), "us-east-1", minio.userName, minio.password, pathStyle = true, timeouts)
+    val credentials = BucketCredentials(Secret(minio.userName), Secret(minio.password))
+    BucketClient(BucketAccess(URI.create(minio.s3URL), "us-east-1", credentials, pathStyle = true, timeouts))
 
   override def afterContainersStart(minio: MinIOContainer): Unit =
     Using.resource(client(minio)): open =>
@@ -75,10 +77,10 @@ class ExportSpec extends FunSuite with TestContainerForAll:
       folder.put("archive/part-00003.parquet", new Array[Byte](40))
 
       assertEquals(
-        folder.dataFiles,
+        folder.dataFiles.map(file => (file.index, file.key, file.size)),
         List(
-          DataFile(0, "task-runs-20261201-00/part-00000.parquet", 10),
-          DataFile(1, "task-runs-20261201-00/part-00001.parquet", 20)
+          (0, "task-runs-20261201-00/part-00000.parquet", 10L),
+          (1, "task-runs-20261201-00/part-00001.parquet", 20L)
         )
       )
 
@@ -89,10 +91,9 @@ class ExportSpec extends FunSuite with TestContainerForAll:
 
       assertEquals(folder.dataFiles.map(_.key.stripPrefix("task-runs-20261201-01/")), names)
 
-  test("an hour with no folder has no export, and that is not retryable"):
+  test("an hour with no folder has no export"):
     withHour("2026120102"): folder =>
       assertEquals(folder.exported.dataFiles(hour("2026120102")), Left(NoExport))
-      assert(!NoExport.retryable)
 
   test("an hour whose folder holds no data file has no export"):
     withHour("2026120103"): folder =>
@@ -191,35 +192,52 @@ class ExportSpec extends FunSuite with TestContainerForAll:
 
       assertEquals(shownRuns(whole.readAll), shownRuns(ranged.readAll))
 
-  test("a file that is not Parquet is an unreadable export, which is not retryable"):
+  test("a file that is not Parquet is an unreadable export"):
     withHour("2026120111"): folder =>
       folder.put("part-0.parquet", s"$Canary is not a Parquet file".getBytes)
 
       val failure = folder.exported.open(folder.onlyDataFile).left.toOption.get
 
       assertEquals(failure, Unreadable("java.lang.RuntimeException"))
-      assert(!failure.retryable)
 
-  for (lost, hourText) <- List(4 -> "2026120112", 100 -> "2026120114") do
+  private val replacements: List[(String, String, Array[Byte] => Array[Byte])] = List(
+    ("a little shorter", "2026120112", _.dropRight(4)),
+    ("much shorter", "2026120114", _.dropRight(100)),
+    ("of the same size", "2026120116", _.reverse),
+    ("larger", "2026120117", bytes => bytes ++ bytes)
+  )
+
+  for (replacement, hourText, replaced) <- replacements do
     test(
-      s"a file $lost bytes shorter than it was listed is a transport failure, so the hour is listed and tried again"
+      s"a file replaced by one $replacement since it was listed is a transport failure and not an unreadable export"
     ):
       withHour(hourText): folder =>
         val bytes = exportFile(runs(25), rowsPerRowGroup = 10)
         folder.put("part-0.parquet", bytes)
         val listed = folder.onlyDataFile
-        folder.put("part-0.parquet", bytes.dropRight(lost))
+        folder.put("part-0.parquet", replaced(bytes))
 
-        val failure = folder.exported.open(listed).left.toOption.get
+        val failures = List(folder.exported.open(listed), folder.exported.download(listed)).flatMap(_.left.toOption)
 
-        assert(failure.isInstanceOf[Transport])
-        assert(failure.retryable)
+        assertEquals(failures, List.fill(2)(Transport("software.amazon.awssdk.services.s3.model.S3Exception")))
 
-  test("a file that is gone after it was listed is a transport failure, so the hour is tried again"):
+  test("a file replaced while it is read fails the read, and no run of the new version is given out"):
+    withHour("2026120118"): folder =>
+      folder.put("part-0.parquet", exportFile(runs(20), rowsPerRowGroup = 10))
+      val batches = folder.exported.open(folder.onlyDataFile).orFail.readAll
+      val first = batches.next()
+      folder.put("part-0.parquet", exportFile(runs(20).reverse, rowsPerRowGroup = 10))
+
+      assertEquals(first.map(_.size), Right(10))
+      assertEquals(
+        batches.map(_.map(_.size)).toList,
+        List(Left(Transport("software.amazon.awssdk.services.s3.model.S3Exception")))
+      )
+
+  test("a file that is gone after it was listed is a transport failure and not an unreadable export"):
     withHour("2026120113"): folder =>
-      val gone = DataFile(0, "task-runs-20261201-13/part-0.parquet", 1000)
+      val gone = DataFile(0, "task-runs-20261201-13/part-0.parquet", 1000, eTag = "gone")
 
       val failure = folder.exported.open(gone).left.toOption.get
 
       assertEquals(failure, Transport("software.amazon.awssdk.services.s3.model.NoSuchKeyException"))
-      assert(failure.retryable)

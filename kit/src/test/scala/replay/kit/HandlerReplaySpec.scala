@@ -110,8 +110,12 @@ class HandlerReplaySpec extends FunSuite {
       assertEquals(thrownBy(adapter()).getClass.getName, classOf[NoCodec].getName)
     }
 
-  test("an input class with type parameters refuses the adapter as ErasedType when it is made") {
-    assertEquals(thrownBy(new ErasedInputReplay).getClass.getName, classOf[ErasedType].getName)
+  test("an input and an output with type arguments are read and written with the entries for those types") {
+    val adapter = new ListsReplay
+
+    val output = adapter.replay(adapter.input("[1,2]"), RecordedCallList.of())
+
+    assertEquals(output, "[2,4]")
   }
 
   test("an adapter with a fake that cannot be derived throws the refusal from its no-argument constructor") {
@@ -187,8 +191,15 @@ object HandlerReplaySpec {
     protected def handle(input: Ask, recorded: Recorded): Future[Letter] = unused
   }
 
-  final class ErasedInputReplay extends HandlerReplay[List[Ask], Told](described("lists"), codec) {
-    protected def handle(input: List[Ask], recorded: Recorded): Future[Told] = unused
+  private val numbers = JsonCodec.entry[List[Int]](
+    _.mkString("[", ",", "]"),
+    json => json.stripPrefix("[").stripSuffix("]").split(',').toList.map(_.toInt)
+  )
+
+  /** Doubles each number. */
+  final class ListsReplay extends HandlerReplay[List[Int], List[Int]](described("lists"), JsonCodec.of(numbers)) {
+    protected def handle(input: List[Int], recorded: Recorded): Future[List[Int]] =
+      Future.successful(input.map(_ * 2))
   }
 
   final class UnderivableFakeReplay extends HandlerReplay[Ask, Told](described("counting"), codec) {

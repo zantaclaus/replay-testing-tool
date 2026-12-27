@@ -3,6 +3,7 @@ import type { ReplayTab } from '../app/paths';
 import type { Tone } from '../design/tone';
 import { shareLabel } from '../words';
 import { coveredShare } from './coverage/coverage';
+import { rulesUnknown } from './rules/rules';
 
 export type ReportTab = {
   tab: ReplayTab;
@@ -23,7 +24,13 @@ export function reportTabs(report: Report): ReportTab[] {
       mark: { text: String(report.groups.length), tone: hasMismatch ? 'red' : 'grey' },
     },
     { tab: 'coverage', label: 'Coverage', mark: coverageMark(report.coverage) },
-    { tab: 'rules', label: 'Rules', mark: { text: String(report.rules.length), tone: 'grey' } },
+    {
+      tab: 'rules',
+      label: 'Rules',
+      mark: rulesUnknown(report)
+        ? { text: 'Unknown', tone: 'warn' }
+        : { text: String(report.rules.length), tone: 'grey' },
+    },
     {
       tab: 'hours',
       label: 'Hours',

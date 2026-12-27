@@ -3,7 +3,7 @@ import type { Tone } from '../design/tone';
 import { durationLabel } from '../time/duration';
 import { hourLabel } from '../time/hour';
 import { ago } from '../time/instant';
-import { sentenceCase } from '../words';
+import { formatCount, sentenceCase } from '../words';
 
 export const sourceName: Record<SpeedTestSource, string> = { warehouse: 'Warehouse', s3: 'S3' };
 
@@ -47,7 +47,7 @@ export function speedTestRow(test: SpeedTest, now: Date): SpeedTestRow {
       running: test.status === 'running',
     },
     failure: test.failure && sentenceCase(test.failure),
-    rows: test.rows?.toLocaleString('en-US'),
+    rows: test.rows === undefined ? undefined : formatCount(test.rows),
     size: test.bytes === undefined ? undefined : `${megabytes(test.bytes)} MB`,
     speed:
       test.bytes === undefined || millis === 0

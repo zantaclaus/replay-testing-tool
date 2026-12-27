@@ -19,16 +19,18 @@ import scala.concurrent.duration.FiniteDuration
 /** A Postgres whose queue is empty before every test, and the few words the queue's tests are written in. */
 trait QueueSuite extends EmptyDatabase:
 
-  export ReplayRows.hour
+  export replay.domain.Fixtures.hour
 
   val settings: QueueSettings = TestSettings.queue
 
   def queueOf(
       instance: UUID = UUID.randomUUID,
       hourAttempts: Int = settings.hourAttempts,
-      retryPause: FiniteDuration = settings.retryPause
+      retryPause: FiniteDuration = settings.retryPause,
+      outageLimit: FiniteDuration = settings.outageLimit
   ): HourQueue =
-    HourQueue(transactor, instance, settings.copy(hourAttempts = hourAttempts, retryPause = retryPause))
+    val changed = settings.copy(hourAttempts = hourAttempts, retryPause = retryPause, outageLimit = outageLimit)
+    HourQueue(transactor, instance, changed)
 
   def reaper: Reaper = Reaper(transactor, settings)
 
@@ -52,9 +54,9 @@ trait QueueSuite extends EmptyDatabase:
       .stop(replay)
       .map(stopped => assertEquals(stopped, Right(())))
 
-  /** Moves the hour's last heartbeat into the past on the database's clock, further than any lease. */
+  /** Ends the hour's lease on the database's clock, as when its holder stopped renewing. */
   def expireLease(attempt: AttemptId): IO[Unit] =
-    sql"""UPDATE replay_hour SET heartbeat_at = now() - interval '1 hour'
+    sql"""UPDATE replay_hour SET lease_until = now() - interval '1 second'
           WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour}""".update.run.transact(transactor).void
 
   def hourRow(replay: UUID, hour: Hour): IO[HourRow] =

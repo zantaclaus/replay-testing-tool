@@ -5,8 +5,9 @@ import cats.syntax.all.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import replay.protocol.{HourFailure, HourTimings, StartFailure}
+import replay.tool.Eventually.eventuallySeen
 import replay.tool.database.StoredWords.given
-import replay.tool.settings.QueueSettings
+import replay.tool.supervisor.JvmLoss
 
 import java.util.UUID
 import scala.concurrent.duration.DurationInt
@@ -20,32 +21,40 @@ class AttemptEndSpec extends QueueSuite:
     for
       _ <- replayOf("2026120800")
       claimed <- claimBy(queue)
-      held <- queue.release(claimed.attempt, noSteps)
+      result <- queue.release(claimed.attempt, noSteps)
       row <- hourRow(claimed.attempt)
       attempts <- attemptRows(claimed.attempt)
     yield
-      assert(held)
+      assertEquals(result, WriteResult.Written)
       assertEquals(row, HourRow("queued", None, holder = None, attempt = 1, failedAttempts = 0, solo = false))
       assertEquals(attempts.map(_.cause), List(Some("released")))
 
-  test("a failure that may be retried gives the hour back to the queue and uses up an attempt"):
+  test("lanes that ran out give each hour of the JVM back to the queue, use up an attempt of it and make it solo"):
     val queue = queueOf()
     for
-      _ <- replayOf("2026120800")
-      claimed <- claimBy(queue)
-      _ <- queue.fail(claimed.attempt, HourFailure.BucketUnreachable, noSteps)
-      row <- hourRow(claimed.attempt)
-      attempts <- attemptRows(claimed.attempt)
+      _ <- replayOf("2026120800", "2026120801")
+      one <- claimBy(queue)
+      beside <- queue.claim(List(one)).map(_.get)
+      held = List(one.attempt, beside.attempt)
+      _ <- held.traverse_(queue.fail(_, HourFailure.LanesExhausted, noSteps))
+      rows <- held.traverse(hourRow)
+      attempts <- held.flatTraverse(attemptRows)
     yield
-      assertEquals(row, HourRow("queued", None, holder = None, attempt = 1, failedAttempts = 1, solo = false))
-      assertEquals(attempts.map(a => (a.cause, a.failure)), List((Some("hour failed"), Some("bucket unreachable"))))
+      assertEquals(
+        rows,
+        List.fill(2)(HourRow("queued", None, holder = None, attempt = 1, failedAttempts = 1, solo = true))
+      )
+      assertEquals(
+        attempts.map(a => (a.cause, a.failure)),
+        List.fill(2)((Some("hour failed"), Some("lanes exhausted")))
+      )
 
   test("an hour whose last attempt fails ends as failed, attempts exhausted"):
     val queue = queueOf(hourAttempts = 2)
     for
       _ <- replayOf("2026120800")
       first <- claimBy(queue)
-      _ <- queue.fail(first.attempt, HourFailure.BucketUnreachable, noSteps)
+      _ <- queue.jvmLost(first.attempt, JvmLoss.Stalled, noSteps)
       second <- claimBy(queue)
       _ <- queue.fail(second.attempt, HourFailure.LanesExhausted, noSteps)
       row <- hourRow(second.attempt)
@@ -54,9 +63,9 @@ class AttemptEndSpec extends QueueSuite:
     yield
       assertEquals(
         row,
-        HourRow("failed", Some("attempts exhausted"), holder = None, attempt = 2, failedAttempts = 2, solo = false)
+        HourRow("failed", Some("attempts exhausted"), holder = None, attempt = 2, failedAttempts = 2, solo = true)
       )
-      assertEquals(attempts.map(_.failure), List(Some("bucket unreachable"), Some("lanes exhausted")))
+      assertEquals(attempts.map(_.failure), List(Some("stalled"), Some("lanes exhausted")))
       assertEquals(next, None)
 
   test("a failure that cannot be retried fails the hour at once, with the engine's word"):
@@ -86,38 +95,26 @@ class AttemptEndSpec extends QueueSuite:
       assertEquals((row.status, row.failure), ("failed", Some("protocol mismatch")))
       assertEquals(attempts.map(a => (a.cause, a.failure)), List((Some("hour failed"), Some("protocol mismatch"))))
 
-  test("a lost replay JVM uses up an attempt and makes the hour solo"):
+  test("a lost replay JVM uses up an attempt, which says how it was lost, and makes the hour solo"):
     val queue = queueOf()
     for
       _ <- replayOf("2026120800")
       claimed <- claimBy(queue)
-      _ <- queue.jvmLost(claimed.attempt, noSteps)
+      _ <- queue.jvmLost(claimed.attempt, JvmLoss.Exited(137), noSteps)
       row <- hourRow(claimed.attempt)
       attempts <- attemptRows(claimed.attempt)
     yield
       assertEquals(row, HourRow("queued", None, holder = None, attempt = 1, failedAttempts = 1, solo = true))
-      assertEquals(attempts.map(_.cause), List(Some("jvm lost")))
+      assertEquals(attempts.map(a => (a.cause, a.failure)), List((Some("jvm lost"), Some("exited 137"))))
 
-  test("an hour given back after its last allowed claim fails, though none of its attempts counted"):
+  test("an hour given back by any number of shutdowns stays in the queue: none of them was its fault"):
     val queue = queueOf()
     val claimAndRelease = claimBy(queue).flatMap(claimed => queue.release(claimed.attempt, noSteps).as(claimed.attempt))
     for
       _ <- replayOf("2026120800")
-      beforeTheCap <- claimAndRelease.replicateA(QueueSettings.MaxClaims - 1).map(_.last).flatMap(hourRow)
-      atTheCap <- claimAndRelease.flatMap(hourRow)
-    yield
-      assertEquals(beforeTheCap.status, "queued")
-      assertEquals(
-        atTheCap,
-        HourRow(
-          "failed",
-          Some("attempts exhausted"),
-          None,
-          attempt = QueueSettings.MaxClaims,
-          failedAttempts = 0,
-          solo = false
-        )
-      )
+      last <- claimAndRelease.replicateA(12).map(_.last)
+      row <- hourRow(last)
+    yield assertEquals(row, HourRow("queued", None, holder = None, attempt = 12, failedAttempts = 0, solo = false))
 
   test("a start failure fails every hour of the replay that has not ended, whoever holds it"):
     val queue = queueOf()
@@ -129,7 +126,7 @@ class AttemptEndSpec extends QueueSuite:
       _ <- queue.startFailed(replay, StartFailure.AdapterNotLoaded)
       rows <- List("2026120800", "2026120801", "2026120802").traverse(text => hourRow(replay, hour(text)))
       attempts <- List(mine, theirs).flatTraverse(claimed => attemptRows(claimed.attempt))
-      theirsStillHeld <- other.jvmLost(theirs.attempt, noSteps)
+      theirsResult <- other.jvmLost(theirs.attempt, JvmLoss.Stalled, noSteps)
     yield
       assertEquals(
         rows.map(row => (row.status, row.failure, row.holder)),
@@ -139,25 +136,19 @@ class AttemptEndSpec extends QueueSuite:
         attempts.map(a => (a.cause, a.failure)),
         List.fill(2)((Some("hour failed"), Some("adapter not loaded")))
       )
-      assert(!theirsStillHeld)
+      assertEquals(theirsResult, WriteResult.NoLongerHeld)
 
   test("an hour claimed while a start failure is being written fails too, and its attempt ends"):
     val queue = queueOf()
     val theHour = hour("2026120800")
     // The claim commits only once another statement waits for a lock: the start failure, at the row the claim holds.
-    val untilAnotherStatementWaits =
-      sql"""DO 'BEGIN
-                  WHILE NOT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted) LOOP PERFORM pg_sleep(0.01); END LOOP;
-                END'""".update.run
     def claimHeldOpen(replay: UUID) =
-      (Claim.from(replay, UUID.randomUUID, mayBeSolo = true) <* untilAnotherStatementWaits).transact(transactor)
+      (Claim.from(replay, UUID.randomUUID, settings.lease, mayBeSolo = true) <* untilAStatementWaitsForALock)
+        .transact(transactor)
     // Asked of the replay's row, which a claim waits for: asked of the hour's row, the claim would skip the hour.
     def untilTheClaimHoldsTheReplay(replay: UUID): IO[Unit] =
-      sql"SELECT 1 FROM replay WHERE id = $replay FOR UPDATE SKIP LOCKED"
-        .query[Int]
-        .option
-        .transact(transactor)
-        .flatMap(free => (IO.sleep(10.millis) *> untilTheClaimHoldsTheReplay(replay)).whenA(free.isDefined))
+      val free = sql"SELECT 1 FROM replay WHERE id = $replay FOR UPDATE SKIP LOCKED".query[Int].option
+      eventuallySeen(free.transact(transactor))(_.isEmpty).void
     for
       replay <- replayOf(theHour.text)
       _ <- claimHeldOpen(replay).background.surround:
@@ -198,24 +189,12 @@ class AttemptEndSpec extends QueueSuite:
       row <- hourRow(other, hour("2026120900"))
     yield assertEquals(row.status, "queued")
 
-  test("an image that may be had later gives the hour back to the queue and uses up an attempt"):
-    val queue = queueOf()
-    for
-      _ <- replayOf("2026120800")
-      claimed <- claimBy(queue)
-      _ <- queue.imageUnavailable(claimed.attempt, retryable = true, noSteps)
-      row <- hourRow(claimed.attempt)
-      attempts <- attemptRows(claimed.attempt)
-    yield
-      assertEquals((row.status, row.failure, row.failedAttempts), ("queued", None, 1))
-      assertEquals(attempts.map(a => (a.cause, a.failure)), List((Some("hour failed"), Some("image unavailable"))))
-
   test("an image that will never be had fails every hour of the replay that has not ended"):
     val queue = queueOf()
     for
       replay <- replayOf("2026120800", "2026120801")
-      claimed <- claimBy(queue)
-      _ <- queue.imageUnavailable(claimed.attempt, retryable = false, noSteps)
+      _ <- claimBy(queue)
+      _ <- queue.imageUnavailable(replay)
       rows <- List("2026120800", "2026120801").traverse(text => hourRow(replay, hour(text)))
     yield assertEquals(rows.map(row => (row.status, row.failure)), List.fill(2)(("failed", Some("image unavailable"))))
 
@@ -225,11 +204,11 @@ class AttemptEndSpec extends QueueSuite:
       replay <- replayOf("2026120800")
       claimed <- claimBy(queue)
       _ <- stop(replay)
-      stillHeld <- queue.release(claimed.attempt, noSteps)
+      result <- queue.release(claimed.attempt, noSteps)
       attempts <- attemptRows(claimed.attempt)
       row <- hourRow(claimed.attempt)
     yield
-      assert(!stillHeld)
+      assertEquals(result, WriteResult.NoLongerHeld)
       assertEquals(attempts.map(_.cause), List(Some("stopped")))
       assertEquals(row.status, "stopped")
 
@@ -243,16 +222,17 @@ class AttemptEndSpec extends QueueSuite:
       _ <- reaper.reap
       taken <- claimBy(taker)
       afterTakeover <- hourRow(taken.attempt)
-      written <- List(
+      results <- List(
         late.release(lost.attempt, noSteps),
         late.fail(lost.attempt, HourFailure.NoExport, noSteps),
         late.protocolMismatch(lost.attempt, noSteps),
-        late.jvmLost(lost.attempt, noSteps)
+        late.jvmLost(lost.attempt, JvmLoss.Stalled, noSteps),
+        late.notReplayed(lost.attempt, HourFailureCause.ImageUnavailable, noSteps)
       ).sequence
       row <- hourRow(taken.attempt)
       attempts <- attemptRows(taken.attempt)
     yield
-      assertEquals(written, List(false, false, false, false))
+      assertEquals(results, List.fill(5)(WriteResult.NoLongerHeld))
       assertEquals(row, afterTakeover)
       assertEquals(attempts.map(_.cause), List(Some("lease lost"), None))
 

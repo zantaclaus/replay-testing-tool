@@ -48,7 +48,7 @@ export function ReplayHeader({ replay, stopping, onStop }: Props) {
       }
       actions={
         <>
-          {state.live && <StopButton stopping={stopping} onStop={onStop} />}
+          {state.canStop && <StopButton stopping={stopping} onStop={onStop} />}
           <CopyButton
             text={() => window.location.href}
             label="Copy link"

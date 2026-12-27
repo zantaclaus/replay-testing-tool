@@ -10,7 +10,7 @@ import io.circe.parser.decode
 import replay.domain.{Differences, Hour, Position, Reason, ReasonKind, RuleHits, VerdictCounts}
 import replay.tool.database.StoredWords.given
 import replay.tool.queue.{AttemptCause, HourFailureCause, HourStatus}
-import replay.tool.replays.Totals
+import replay.tool.vocabulary.Totals
 
 import java.time.Instant
 import java.util.UUID

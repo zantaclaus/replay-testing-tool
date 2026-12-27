@@ -3,10 +3,9 @@ package replay.tool.health
 import cats.effect.IO
 import cats.syntax.all.*
 import doobie.implicits.*
-import doobie.{ConnectionIO, Transactor}
+import doobie.{Query0, Transactor}
 import replay.tool.health.DependencyState.{Down, Ok, Slow}
 import replay.tool.queue.HourStatus
-import replay.tool.settings.QueueSettings
 
 import java.util.concurrent.TimeoutException
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
@@ -23,20 +22,19 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
   */
 final class Health(
     transactor: Transactor[IO],
-    queue: QueueSettings,
     registry: IO[Unit],
     bucket: IO[Unit],
     probeTimeout: FiniteDuration = Health.ProbeTimeout
 ):
 
   /** Whether this instance can serve: its database answers in time. */
-  def ready: IO[Boolean] = probe(queueState.transact(transactor)).map(_.isRight)
+  def ready: IO[Boolean] = probe(Health.queueState.unique.transact(transactor)).map(_.isRight)
 
   /** Every dependency and the queue. The queue is counted by the database, so every instance answers the same; it reads
     * as empty when the database gave no answer.
     */
   def serviceReadiness: IO[ServiceReadiness] =
-    (probe(queueState.transact(transactor)), probe(registry), probe(bucket), Memory.now).parMapN:
+    (probe(Health.queueState.unique.transact(transactor)), probe(registry), probe(bucket), Memory.now).parMapN:
       (database, registry, bucket, memory) =>
         ServiceReadiness(
           database = state(database),
@@ -57,16 +55,14 @@ final class Health(
 
   private def state[A](probed: Either[DependencyState, A]): DependencyState = probed.fold(identity, _ => Ok)
 
-  /** An instance is live, and an hour's lease is live, while its heartbeat is younger than the lease. */
-  private def queueState: ConnectionIO[QueueState] =
-    val leaseAgo = fr"now() - ${queue.lease.toMillis} * interval '1 millisecond'"
-    sql"""SELECT (SELECT coalesce(sum(hours_in_flight), 0)::int FROM instance WHERE heartbeat_at > $leaseAgo),
-                 (SELECT count(*)::int FROM replay_hour
-                  WHERE status = ${HourStatus.Running} AND heartbeat_at > $leaseAgo),
-                 (SELECT count(*)::int FROM replay_hour WHERE status = ${HourStatus.Queued})"""
-      .query[QueueState]
-      .unique
-
 object Health:
+
+  /** Instances and running hours count while their lease has not run out. */
+  private[tool] val queueState: Query0[QueueState] =
+    sql"""SELECT (SELECT coalesce(sum(hours_in_flight), 0)::int FROM instance WHERE lease_until > now()),
+                 (SELECT count(*)::int FROM replay_hour
+                  WHERE status = ${HourStatus.Running.inStatement} AND lease_until > now()),
+                 (SELECT count(*)::int FROM replay_hour WHERE status = ${HourStatus.Queued.inStatement})"""
+      .query[QueueState]
 
   private val ProbeTimeout: FiniteDuration = 2.seconds

@@ -4,10 +4,12 @@ The targets are those of `docs/requirement.md`, section 15, for the sample handl
 Everything here was measured on one laptop: an Apple M5 Max with 18 cores and 64 GB, where Docker runs in a colima
 VM of 10 CPUs and 24 GiB.
 
-**Two dates.** The table of `make bench`, the figures quoted from it and the time of `make bench` are of 2026-12-27,
-with the sample handlers on Scala 2.13 and the kit. Every other figure is of 2026-12-24, when the sample handlers
-were Scala 3, and was not measured again after the move to Scala 2.13: the figures "by hand", the three-day replay,
-the memory of the tool, the report of a seven-day replay and the times of the two volume commands.
+**The build each figure is of.** A figure holds for the build it was measured on, and only the command that made it
+makes it again. The table of `make bench`, the figures quoted from it and the time of `make bench` are of
+2026-12-27, with the sample handlers on Scala 2.13 and the kit. Every other figure is of 2026-12-24, on a build
+whose sample handlers were Scala 3 and whose queue had no back-off, outage limit or cleanup: the figures "by hand",
+the three-day replay, the memory of the tool, the report of a seven-day replay and the times of the two volume
+commands.
 
 **The 8 cores.** The bench and the volume replay lay `e2e/compose.cpus.yml` over `docker-compose.yml`, which gives
 every container of their stack the same 8 CPUs (`cpuset: 0-7`): both tool instances, their replay JVMs, Postgres,
@@ -76,8 +78,9 @@ Hour 2026120813, 49,658 runs, image v1, one tool instance. Each figure is the me
     **Which of the two is not known.** Attaching a profiler to the replay JVM is turned off by design, and no build
     with it turned on was measured.
 - **Coverage.** Without JaCoCo the warm hour takes 0.19 s against 0.24 s, and the fresh one 1.05 s against 1.18 s:
-  coverage costs an eighth to a quarter here, not the 40% of the production handler. JaCoCo slows only the handler's own
-  classes, and the sample handler is small next to the decoding and comparing around it.
+  coverage costs an eighth to a quarter here. JaCoCo slows only the handler's own classes, and the sample handler is
+  small next to the decoding and comparing around it, so a handler with more code of its own pays more. The bench
+  fails when eight lanes without coverage are not faster than eight lanes with it.
 
 ## A three-day replay
 
@@ -138,7 +141,7 @@ takes 15 s. It runs on the host with Postgres in a container, not on the 8 CPUs.
 | `make test-volume-finalize` | 18 s |
 | `make test-volume-replay` | 1.8 min |
 
-Each with the tool's image already built and sbt's compilation done. `make test` was not timed in this round.
+Each with the tool's image already built and sbt's compilation done. `make test` has no figure here.
 
 ## Against the targets, and what was not done
 
@@ -156,14 +159,14 @@ All on 8 CPUs of a VM on an 18-core laptop, not on a laptop with 8 cores.
 
 ### Not done, or done differently, and why
 
-Recorded values, for the owner to decide:
+Recorded values. Each is a limit of the design that only a change of the handler contract closes:
 
 - **A recorded value used as a map key can be stored and shown.** A path segment is kept when it has the shape of a
   name, and a key that starts with a letter and has no hyphen-separated part that starts with a digit or is eight or
   more hex digits has that shape: a surname, `SKU_12345`, `user42`, `WH-A12`. The mock data has no such key, so the
   canary tests pass. A handler whose output or requests are keyed by such values would put them in the database and
   the report, against the rule that no recorded value is stored. Closing it means deciding by position, not by
-  shape: the adapter would say which paths are maps. That changes the contract and was not done unasked.
+  shape: the adapter would say which paths are maps, which is a change of the contract.
 - **A real name that looks like an id is treated as one.** A field `address-line-1` is shown as `*`. A service or an
   operation named `charge-3ds` makes every run that calls it `unit failed`. Loosening the rule for call names lets an
   id through as a call name. `docs/adapter.md` states both under Known limits.
@@ -182,8 +185,9 @@ Measurements:
   next hour arrives in time (above). A handler that takes seconds per run was not measured.
 - **The cost of coverage** (section 10) is small with the sample handler. JaCoCo slows only the handler's own
   classes, and the sample handler is small next to the decoding and comparing around it: coverage costs an eighth
-  to a quarter. End-to-end test 5 therefore asserts only that a replay without coverage spends less time
-  replaying, and no ratio.
+  to a quarter. The bench therefore asserts only that eight lanes without coverage replay the warm hour faster
+  than eight lanes with it, and no ratio. End-to-end test 5 asserts what does not depend on the clock: a replay with
+  coverage off starts its replay JVM without the agent.
 
 The playground (section 4):
 
@@ -210,17 +214,21 @@ Replaying (sections 6, 7 and 10):
 
 Images and pages (sections 11 and 13):
 
-- **The disk cache removes the image used longest ago,** not the oldest. The requirement says it "keeps the newest
-  images". An image that old replays still use is worth more than a newer one nobody replays.
+- **The disk cache removes the image used longest ago,** not the oldest: an image that old replays still use is
+  worth more than a newer one nobody replays.
 - **The Bearer flow** sends the user and the password to the token service the registry names, as the protocol asks.
   A registry on `https` that names a token service on `http` is not refused. The tests that a redirect to another
   host gets no `Authorization` use the Basic flow; the Bearer token passes the same guard and has no such test of
   its own.
-- **Polling.** A replay's page asks every 3 s while it is live. The two lists ask every 3 s while something is
-  live and every 30 s otherwise; the Service page asks every 30 s. "Every few seconds" holds for live pages only.
+- **Polling.** A replay's page asks every 3 s until the replay has its `finishedAt`. The two lists ask every 3 s
+  while something is live and every 30 s otherwise; the Service page asks every 30 s. "Every few seconds" holds for
+  live pages only.
 - **Memory on the Service page is of one instance,** the one that answered. `GET /service/readiness` carries no
   instance id, so the page cannot show the instances side by side.
-- **Pages and the mock-ups,** where the pages differ on purpose:
+- **Pages and the mock-ups.** `design/` holds the mock-ups the pages started from. They are not a specification:
+  where the two differ, the pages and `docs/requirement.md` hold. The pages differ on purpose in this:
+  - No sign-off panel, sign-off checks or sign-off answer, which the Overview, Replaying, Queued and Failed mock-ups
+    show: the report gives no judgement of its own (`docs/api.md`, "One replay").
   - Stop asks for confirmation in a centred dialog, which the mock-ups do not have.
   - The banner of a failed replay has no second "Replay again": the header's is just above it.
   - The Coverage gaps view keeps the pane widths of the file view. The mock-up's layout assumes the source text is
@@ -230,7 +238,7 @@ Images and pages (sections 11 and 13):
   - The Queued page has no estimate of what will run: the API has nothing to make one from.
   - Dates are the browser's own date inputs, not the mock-up's fields.
   - A group's detail has no × on its Mismatch label.
-  - No lanes field, which the mock-ups still show: lanes are a setting.
+  - No lanes field, which the mock-ups show: lanes are a setting.
   - The source view tints a covered line green; the mock-up tints only the partly covered and the missed lines.
   - The switch between the light and the dark theme is a button in the top bar; the mock-ups show no control for it.
 - **Pages, known faults:**
@@ -247,20 +255,17 @@ The adapter (section 5):
   need an address and credentials the owner has (`docs/adapter.md`, steps 1 and 5).
 - **One tool deployment per handler repository.** The tool reads one registry repository, and `PR-<n>` tags are per
   repository.
-- **A rule pattern that names an id-like segment,** such as `state:/batches/ABC-123/total`, is accepted and never
-  matches. Refusing it needs a second pattern grammar in the contract file.
 - **Only a Scala adapter is shown.** A second listing in Java would have to be kept in step with the sample; the
   guide says in two sentences what differs.
 
 Open in the code:
 
-- The `tool` packages `queue` and `report`, and `replays` and `report`, still import each other. For the same
-  reason three statements in `queue` write the replay statuses `'queued'` and `'running'` as text: the enum lives in
-  `replays`, which imports `queue`.
-- The handler name's shape is written in two places, `domain` and `Rule.java`, because `adapter-api` must not be on
-  the tool's class path. One shared list of patterns is run by the tests of both.
-- The describe JVM runs as the tool's user, with an empty environment but not as a second user.
+- The rule for a name is written in two places, `replay.domain.Name` and `replay.adapter.Name`, because
+  `adapter-api` must not be on the tool's class path. One shared list of names is run by the tests of both.
+- The describe JVM and the replay JVM run as the tool's user. The cleared environment of the describe JVM is no
+  boundary (`docs/architecture.md`, section 14, "What the tool leaves to its deployment").
 - While the tool answers a registry's 401, that answer's connection stays open until the request sent again is
   done. It happens once per earned authorization.
 
-Nothing else in the requirement was knowingly left out.
+What the tool leaves to its deployment (sign-in, a boundary around handler code, retention, metrics, backups) is in
+`docs/architecture.md`, section 14.
