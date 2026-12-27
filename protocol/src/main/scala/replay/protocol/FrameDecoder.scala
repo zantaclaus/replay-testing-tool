@@ -2,10 +2,9 @@ package replay.protocol
 
 import io.circe.Decoder
 import io.circe.jawn.decodeByteArray
+import replay.protocol.FrameDecoder.{State, Step}
 
 import java.nio.ByteBuffer
-
-import FrameDecoder.{State, Step}
 
 /** Turns the bytes read from the socket into frames, however the bytes were cut into reads. It is a value: feeding
   * bytes gives the frames they complete and the decoder for the bytes that follow.

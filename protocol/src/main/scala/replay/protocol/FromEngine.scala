@@ -52,16 +52,7 @@ enum FromEngine:
 
 object FromEngine:
   private given Configuration = Frames.configuration
-  private val frames: Codec[FromEngine] = ConfiguredCodec.derived
-
-  /** A path reads back with the call name an earlier version stored it under, which may look like an id. The engine
-    * makes no such path, so a frame that carries one is not a frame.
-    */
-  given Codec[FromEngine] = Codec.from(frames.ensure(hasOnlyPathsMadeToday, "a path the engine does not make"), frames)
-
-  private def hasOnlyPathsMadeToday(frame: FromEngine): Boolean = frame match
-    case NonMatchRuns(_, runs) => runs.forall(_.differences.kept.forall(_.path.isMadeToday))
-    case _ => true
+  given Codec[FromEngine] = ConfiguredCodec.derived
 
   /** The frames that carry an hour's non-Match runs, each well under the limit of a frame, in the order given. */
   def nonMatchRuns(attempt: AttemptId, runs: Iterable[NonMatchRun]): List[NonMatchRuns] =

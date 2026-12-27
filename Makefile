@@ -3,7 +3,8 @@
 # A target here is a sequence: up, then images, then data.
 .NOTPARALLEL:
 
-.PHONY: help up down reset images data demo test test-volume test-volume-finalize test-volume-replay bench docker
+.PHONY: help up down reset images data demo test test-kit-consumers test-volume test-volume-finalize \
+	test-volume-replay bench docker
 
 help:
 	@echo "make up                    build the tool's image and start the playground"
@@ -12,7 +13,8 @@ help:
 	@echo "make images                push the sample handler images PR-1 (v1), PR-2 (v2), PR-3 (v2-approved)"
 	@echo "make data                  load 3 days of mock recorded runs into the bucket and the warehouse"
 	@echo "make demo                  up, images and data"
-	@echo "make test                  format check, Scala tests, web checks, end-to-end tests"
+	@echo "make test                  format check, Scala tests, kit consumers, web checks, end-to-end tests"
+	@echo "make test-kit-consumers    publish the kit to target/kit-repo, then build and test kit-consumers/ (sbt, Gradle)"
 	@echo "make test-volume           both volume tests below"
 	@echo "make test-volume-finalize  the report of a 7-day replay with 1.68 million stored non-Match runs"
 	@echo "make test-volume-replay    a 3-day replay at 50,000 runs in a busy hour"
@@ -43,6 +45,7 @@ demo: up images data
 
 test: docker
 	sbt -batch scalafmtCheckAll scalafmtSbtCheck test
+	$(MAKE) test-kit-consumers
 	npm --prefix web ci
 	npm --prefix web run lint
 	npm --prefix web run typecheck
@@ -57,6 +60,12 @@ test: docker
 	@echo "Not run, because they take minutes and gigabytes: the volume tests."
 	@echo "  make test-volume-finalize   the report of a 7-day replay with 1.68 million stored non-Match runs"
 	@echo "  make test-volume-replay     a 3-day replay at 50,000 runs in a busy hour"
+
+# The kit as a handler repository gets it: two published jars, and builds that know nothing else of this one.
+test-kit-consumers:
+	sbt -batch publishKit
+	cd kit-consumers/sbt && sbt -batch test
+	cd kit-consumers/gradle && ./gradlew --no-daemon test
 
 test-volume: test-volume-finalize test-volume-replay
 

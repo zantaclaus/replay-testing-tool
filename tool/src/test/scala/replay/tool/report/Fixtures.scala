@@ -95,8 +95,8 @@ private[report] object Fixtures:
       }
 
   def insertGroup(replay: UUID, hour: Hour, seq: Int, reason: Reason, runs: Long): ConnectionIO[Unit] =
-    sql"""INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs, first_file, first_row)
-          VALUES ($replay, ${hour.text}, $seq, ${reason.kind.word}, ${reason.detail}, $runs, 0, 0)""".update.run.void
+    sql"""INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs)
+          VALUES ($replay, ${hour.text}, $seq, ${reason.kind.word}, ${reason.detail}, $runs)""".update.run.void
 
   def runId(hour: Hour, row: Long): String = f"run-${hour.text}-$row%06d"
 
@@ -107,14 +107,11 @@ private[report] object Fixtures:
       row: Long,
       reason: Reason,
       differences: Differences = Differences.none
-  ): ConnectionIO[Unit] = insertRunAsStored(replay, hour, row, reason, differences.asJson.noSpaces)
-
-  /** A stored non-Match run whose differences are the JSON another version of the tool wrote. */
-  def insertRunAsStored(replay: UUID, hour: Hour, row: Long, reason: Reason, differences: String): ConnectionIO[Unit] =
+  ): ConnectionIO[Unit] =
     sql"""INSERT INTO non_match_run
             (replay_id, hour, position_file, position_row, run_id, reason_kind, reason_detail, differences)
           VALUES ($replay, ${hour.text}, 0, $row, ${runId(hour, row)}, ${reason.kind.word}, ${reason.detail},
-                  $differences::jsonb)""".update.run.void
+                  ${differences.asJson.noSpaces}::jsonb)""".update.run.void
 
   /** Stored non-Match runs at the first `rows` rows of the hour's first file, all of one reason and with no difference.
     */

@@ -260,16 +260,22 @@ class WorkerSpec extends QueueSuite:
     for
       progress <- IO.ref(notBegun)
       moved <- Queue.unbounded[IO, Unit]
-      jvms <- FakeJvms.create(_ => IO.never, said = FakeJvms.Said(progress.get, moved.take))
+      looks <- IO.ref(0)
+      jvms <- FakeJvms.create(_ => IO.never, said = FakeJvms.Said(looks.update(_ + 1) *> progress.get, moved.take))
+      // With no heartbeat in the way, only the claim loop looks at the progress. It looks, then acts, then looks
+      // again: once it has looked a second time, whatever the first look led to has happened.
+      lookedTwice = looks.get
+        .flatMap(before => moved.offer(()) *> eventuallySeen(looks.get, within = 5.seconds)(_ > before))
+        .replicateA_(2)
       startedHours = jvms.whatWasAsked.map(_.started.map(_.hour.text))
       _ <- replayOf("2026120800", "2026120801")
-      started <- worker(jvms.bind, timing = quick.copy(poll = 1.minute))
+      started <- worker(jvms.bind, timing = quick.copy(poll = 1.minute, heartbeat = 1.minute))
         .flatMap(Worker.resource)
         .surround:
           for
             _ <- firstStarted(jvms)
-            _ <- progress.set(farFromRead) *> moved.offer(())
-            whileFarFromRead <- IO.sleep(300.millis) *> startedHours
+            _ <- progress.set(farFromRead)
+            whileFarFromRead <- lookedTwice *> startedHours
             _ <- progress.set(nearlyRead) *> moved.offer(())
             onceNearlyRead <- eventuallySeen(startedHours, within = 5.seconds)(_.size == 2)
           yield (whileFarFromRead, onceNearlyRead)

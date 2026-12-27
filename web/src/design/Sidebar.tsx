@@ -18,6 +18,8 @@ export type SidebarReplay = {
 };
 
 type Props = {
+  /** Where the brand and the three entries of the navigation lead. */
+  links: { replays: To; newReplay: To; service: To };
   /** Nothing while the list is loading, or when it could not be loaded. */
   replays?: { total: number; latest: SidebarReplay[] };
   /** The list could not be loaded, so there is nothing to wait for. */
@@ -28,16 +30,22 @@ type Props = {
   currentReplayId?: string;
 };
 
-export function Sidebar({ replays, replaysFailed = false, serviceTone, currentReplayId }: Props) {
+export function Sidebar({
+  links,
+  replays,
+  replaysFailed = false,
+  serviceTone,
+  currentReplayId,
+}: Props) {
   return (
     <aside aria-label="Navigation" className={styles.sidebar}>
-      <Link to="/replays" className={styles.brand}>
+      <Link to={links.replays} className={styles.brand}>
         <Logo />
         <span>Replay Tool</span>
       </Link>
 
       <div className={styles.section}>OVERVIEW</div>
-      <NavLink to="/replays" end className={styles.nav}>
+      <NavLink to={links.replays} end className={styles.nav}>
         <ReplaysIcon />
         <span className={styles.grow}>Replays</span>{' '}
         {replays && (
@@ -46,11 +54,11 @@ export function Sidebar({ replays, replaysFailed = false, serviceTone, currentRe
           </Label>
         )}
       </NavLink>
-      <NavLink to="/replays/new" className={styles.nav}>
+      <NavLink to={links.newReplay} className={styles.nav}>
         <NewReplayIcon />
         <span className={styles.grow}>New replay</span>
       </NavLink>
-      <NavLink to="/service" className={styles.nav}>
+      <NavLink to={links.service} className={styles.nav}>
         <ServiceIcon />
         <span className={styles.grow}>Service</span>
         {serviceTone && <span className={classNames(styles.serviceDot, tones[serviceTone])} />}
@@ -79,7 +87,7 @@ export function Sidebar({ replays, replaysFailed = false, serviceTone, currentRe
               </Label>
             </Link>
           ))}
-          <Link to="/replays" className={styles.all}>
+          <Link to={links.replays} className={styles.all}>
             All {replays.total} replays
           </Link>
         </>

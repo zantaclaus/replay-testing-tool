@@ -26,6 +26,7 @@ compose
 scripts
 mock-data
 kit
+kit-consumers
 sample-handler-*
 Dockerfile
 docker-compose.yml

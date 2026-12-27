@@ -26,8 +26,6 @@ CREATE TABLE replay (
     finalize_holder       uuid,
     finalize_heartbeat_at timestamptz,
     finalize_attempts     integer     NOT NULL DEFAULT 0,
-    -- Copied from the report so that the list never reads the report.
-    sign_off_ready        boolean,
     report                jsonb,
     CHECK (from_hour <= to_hour)
 );
@@ -50,6 +48,9 @@ CREATE TABLE replay_hour (
     -- The attempts that count towards REPLAY_HOUR_ATTEMPTS.
     failed_attempts   integer     NOT NULL DEFAULT 0,
     solo              boolean     NOT NULL DEFAULT false,
+    -- An hour that was given back to the queue after a failure is not claimed again before this time, so that
+    -- whatever failed it (a registry, the bucket, an instance) has time to pass. Null: it may be claimed at once.
+    not_before        timestamptz,
     claimed_at        timestamptz,
     finished_at       timestamptz,
     runs_done         bigint      NOT NULL DEFAULT 0,
@@ -102,8 +103,6 @@ CREATE TABLE hour_group (
                                          'unrecorded call', 'new-path error', 'difference', 'approved rules')),
     reason_detail text    NOT NULL,
     runs          bigint  NOT NULL,
-    first_file    integer NOT NULL,
-    first_row     bigint  NOT NULL,
     PRIMARY KEY (replay_id, hour, seq),
     FOREIGN KEY (replay_id, hour) REFERENCES replay_hour ON DELETE CASCADE
 );
@@ -134,7 +133,6 @@ CREATE TABLE handler_description (
     image_digest text        NOT NULL,
     handler      text        NOT NULL,
     description  jsonb       NOT NULL,
-    described_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (image_digest, handler)
 );
 

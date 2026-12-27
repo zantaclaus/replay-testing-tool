@@ -14,3 +14,5 @@ dist/
 /.playground/
 /.claude/
 /e2e/.stack/
+/kit-consumers/gradle/.gradle/
+/kit-consumers/gradle/build/

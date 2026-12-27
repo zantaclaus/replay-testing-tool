@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../src/pages';
 
-const theme = (page: Page) => page.locator('html');
+const theme = (page: Page) => page.getByRole('document');
 
 test('the theme switch turns the pages dark, and they are still dark after a reload', async ({
   page,

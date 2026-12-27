@@ -43,13 +43,14 @@ class SaveSpec extends QueueSuite:
 
   private val noSteps = AttemptSteps.none
 
-  private def storedGroups(attempt: AttemptId): IO[List[HourGroup]] =
-    sql"""SELECT reason_kind, reason_detail, runs, first_file, first_row
+  /** Each stored group of the hour, in the order the engine sent them: its reason and its number of runs. */
+  private def storedGroups(attempt: AttemptId): IO[List[(Reason, Long)]] =
+    sql"""SELECT reason_kind, reason_detail, runs
           FROM hour_group WHERE replay_id = ${attempt.replay} AND hour = ${attempt.hour} ORDER BY seq"""
-      .query[(String, String, Long, Int, Long)]
+      .query[(String, String, Long)]
       .to[List]
       .transact(transactor)
-      .map(_.map((kind, detail, runs, file, row) => HourGroup(reasonOf(kind, detail), runs, Position(file, row))))
+      .map(_.map((kind, detail, runs) => reasonOf(kind, detail) -> runs))
 
   private def storedNonMatchRuns(attempt: AttemptId): IO[List[NonMatchRun]] =
     sql"""SELECT position_file, position_row, run_id, reason_kind, reason_detail, differences::text
@@ -111,7 +112,7 @@ class SaveSpec extends QueueSuite:
       groups <- storedGroups(claimed.attempt)
       runs <- storedNonMatchRuns(claimed.attempt)
     yield
-      assertEquals(groups, result.groups)
+      assertEquals(groups, result.groups.map(group => group.reason -> group.runs))
       assertEquals(runs, result.nonMatchRuns)
 
   test("the attempt that saved the hour ends as saved, with its steps and the time the save took"):
@@ -222,7 +223,7 @@ class SaveSpec extends QueueSuite:
     yield
       assertEquals(saved, (false, true))
       assertEquals(counts, result.counts)
-      assertEquals(groups, result.groups)
+      assertEquals(groups, result.groups.map(group => group.reason -> group.runs))
       assertEquals(runs, result.nonMatchRuns)
       assertEquals(attempts.map(_.cause), List(Some("lease lost"), Some("saved")))
 

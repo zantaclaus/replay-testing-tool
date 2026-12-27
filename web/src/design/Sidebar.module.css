@@ -24,7 +24,7 @@
 }
 
 .logo {
-  transition: transform 600ms var(--ease-out);
+  transition: transform var(--duration-slow) var(--ease-out);
 }
 
 .brand:hover .logo {

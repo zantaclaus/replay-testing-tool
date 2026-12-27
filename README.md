@@ -8,8 +8,12 @@ This repository holds the tool, a kit for writing a handler's adapter in Scala, 
 generator of mock recorded runs, and a playground that runs all of it on a laptop with `docker compose`. Nothing
 reaches outside the laptop at run time.
 
+Start with [docs/README.md](docs/README.md): it is the way into the documents and says which to read for what.
+
 - What it must do: [docs/requirement.md](docs/requirement.md)
 - How it is built and why: [docs/architecture.md](docs/architecture.md)
+- The system in ten minutes: [docs/overview.md](docs/overview.md)
+- Every fixed word: [docs/glossary.md](docs/glossary.md)
 - The Scala kit, the handler contract, and how to add a handler: [docs/adapter.md](docs/adapter.md)
 - The HTTP API: [docs/api.md](docs/api.md)
 - Every setting: [docs/settings.md](docs/settings.md)
@@ -52,6 +56,15 @@ Replay `PR-1` over the hours 00:00 to 02:00 of the same day to see a replay wher
 <http://localhost:8082> is the second instance; both serve the same replays.
 
 `make down` stops the playground and keeps its data. `make reset` stops it and deletes the data.
+
+When something fails:
+
+- `docker compose logs tool-1 tool-2` shows the tool's logs. They hold counts, durations and fixed words, never a
+  recorded value.
+- The Hours tab of a replay shows each hour's status, its attempts and, for a failed hour, the failure word
+  ([docs/glossary.md](docs/glossary.md), Failure).
+- <http://localhost:8081/service> shows whether the database, the registry and the bucket answer, and the queue.
+- `make reset`, then `make demo`, starts from nothing.
 
 `make up` stops at once, naming the port, when another program holds one of the host ports 8081, 8082, 9000, 9001,
 5050 or 3306. Each has a variable that names another port, read by `docker-compose.yml` and the scripts alike:
@@ -99,16 +112,19 @@ runs, in this order, and stops at the first failure:
 
 1. the format check and every Scala test (`sbt scalafmtCheckAll scalafmtSbtCheck test`). The integration tests start
    Postgres, MySQL, MinIO and a registry through Testcontainers, so Docker must be running
-2. the web checks: lint, type check, unit tests, build
-3. the end-to-end tests in `e2e/`: lint, type check, then Playwright against a stack of their own
+2. the kit consumers (`make test-kit-consumers`): `sbt publishKit` publishes the kit and the contract to
+   `target/kit-repo`, then `kit-consumers/sbt` and `kit-consumers/gradle` build and test an adapter against those
+   jars. It needs a JDK and no Docker; the first run downloads Gradle through the wrapper
+3. the web checks: lint, type check, unit tests, build
+4. the end-to-end tests in `e2e/`: lint, type check, then Playwright against a stack of their own
 
 The end-to-end tests never touch the playground. They start the same `docker-compose.yml` from nothing as project
 `replay-e2e`, with an image of their own (`replay-tool:replay-e2e`), on host ports of their own (18081, 18082, 19000,
-19001, 15050, 13306; `E2E_TOOL_1_PORT` and so on name
-others), push the sample images, load fourteen hours of seed 42 and twelve busy hours, and remove the stack when
-they end. A port held by another program stops them before anything is built. What the last run left is in
-`e2e/.stack/`: the planted files, every API answer, and the containers' logs. The safety tests, which search those
-for recorded values, run after all the others and only when all the others passed.
+19001, 15050, 13306; `E2E_TOOL_1_PORT` and so on name others), push the sample images, load fourteen hours of seed 42
+and twelve busy hours, and remove the stack when they end. A port held by another program stops them before anything
+is built. What the last run left is in `e2e/.stack/`: the planted files, every API answer, and the containers' logs.
+The safety tests, which search those for recorded values, run after all the others and only when all the others
+passed.
 
 A missing Docker fails the command; nothing is skipped silently. It ends by naming the volume tests, which it does
 not run:
@@ -138,17 +154,18 @@ npm --prefix web test
 A handler is connected by one adapter class next to it, registered in
 `META-INF/services/replay.adapter.ReplayAdapter`, plus its rules. A handler written in Scala 2.13 writes that class
 with the kit: a description, the codecs of its own JSON library, one line per client trait and one method. A handler
-in another language implements the Java contract directly. The guide is "Add a handler" in
-[docs/adapter.md](docs/adapter.md); `sample-handler-v1` is a handler that followed it.
+in another language implements the Java contract directly. The guide is steps 1 to 5 of
+[docs/adapter.md](docs/adapter.md). `kit-consumers/sbt` and `kit-consumers/gradle` are complete builds to copy into
+a handler repository; `sample-handler-v2` is a larger adapter, with rules.
 
-A handler repository needs three things from this one. None is published by this build: a shared repository and a
-registry for them need an address and credentials that are the owner's to give.
+A handler repository needs three things from this one. `sbt publishKit` publishes the two jars, in Maven layout, to
+`target/kit-repo`, which is what the builds under `kit-consumers/` read. A shared repository and a registry need an
+address and credentials that are the owner's to give: for the jars, change `publishTo` in `publishedForHandlers` of
+`build.sbt`.
 
-- **The contract jar**, `io.replay:replay-adapter-api`, to compile the adapter against, as `provided`. `sbt
-  adapter-api/publishLocal` puts it in the local Ivy repository. Publishing it to a shared repository needs a
-  `publishTo`, which this build does not set.
-- **The kit**, `io.replay:replay-kit` for Scala 2.13, as a normal dependency that goes into the image. `sbt
-  kit/publishLocal` puts it in the local Ivy repository. An adapter written against the contract does not need it.
+- **The contract jar**, `io.replay:replay-adapter-api`, to compile the adapter against, as `provided`.
+- **The kit**, `io.replay:replay-kit` for Scala 2.13, as a normal dependency that goes into the image. An adapter
+  written against the contract does not need it.
 - **The image-build command**, which its CI job runs after the jars are built. As a container:
 
   ```
@@ -189,13 +206,14 @@ registry that asks who is reading, give the tool its own `REGISTRY_USER` and `RE
 | `web/` | the pages (React, TypeScript) |
 | `e2e/` | end-to-end tests against a compose stack of their own (Playwright) |
 | `sample-handler-v1/`, `-v2/`, `-v2-approved/` | the handler under test with its adapter, written with the kit in Scala 2.13; stands in for another repository |
+| `kit-consumers/` | two builds outside the sbt build, one sbt and one Gradle, that take the kit and the contract as published jars; the starting point for a handler repository |
 | `mock-data/` | the generator of mock recorded runs |
 | `contract/` | one sample per API body, checked by the Scala codecs and by the pages |
 | `design/` | the design the pages follow |
 | `Dockerfile` | the tool's image, and the image-build command's |
 | `docker-compose.yml`, `compose/` | the playground, and what its services start with |
 | `scripts/` | what the `make` targets run |
-| `docs/` | requirement, architecture, adapter, API, settings, measurements, conventions |
+| `docs/` | the documents; [docs/README.md](docs/README.md) lists them |
 
 `sbt stage` lays out what the images copy: `target/stage/tool/`, `target/stage/engine/`,
 `target/stage/image-build/` and `target/stage/jacocoagent.jar`.

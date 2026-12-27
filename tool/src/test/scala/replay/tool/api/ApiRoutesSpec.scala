@@ -45,19 +45,6 @@ class ApiRoutesSpec extends CatsEffectSuite:
     asked(api, POST, uri"/replays", sampleText("replays.start.request.minimal.json")).map: answer =>
       assertEquals(answer.status, Status.Accepted)
 
-  test("POST /replays ignores lanes in a request: an older page still names them, and the instance sets them"):
-    val withLanes = sample("replays.start.request.json").mapObject(_.add("lanes", 65.asJson)).noSpaces
-    for
-      requests <- IO.ref(List.empty[StartReplay])
-      api = unused.copy(startReplay =
-        request => requests.update(_ :+ request).as(Right(sampleAs[ReplayStarted]("replays.start.response.json")))
-      )
-      answer <- asked(api, POST, uri"/replays", withLanes)
-      requests <- requests.get
-    yield
-      assertEquals(answer.status, Status.Accepted)
-      assertEquals(requests, List(sampleAs[StartReplay]("replays.start.request.json")))
-
   private val refusals = List(
     StartRefusal.FromAfterTo -> (Status.BadRequest, "from after to", "from"),
     StartRefusal.TooManyHours -> (Status.BadRequest, "more than 31 days", "to"),

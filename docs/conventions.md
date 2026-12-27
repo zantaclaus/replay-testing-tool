@@ -20,7 +20,7 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 | Reading the export | `recording/` | never a write: see [the build check](../project/ClassPathChecks.scala#L10) |
 | What happens inside the replay JVM | `engine/` | |
 | What a handler author implements | `adapter-api/` (Java 17) | `docs/adapter.md`; only add default methods and static factories |
-| What a Scala handler author writes an adapter with | `kit/` (Scala 2.13) | `docs/adapter.md`, the sample adapters; keep an adapter that compiles today compiling |
+| What a Scala handler author writes an adapter with | `kit/` (Scala 2.13) | `docs/adapter.md`, the sample adapters, the builds under `kit-consumers/`; keep an adapter that compiles today compiling |
 | A job of the service | the `tool` package that owns the job (table in `docs/architecture.md` section 2), with its own SQL | `RollingDeploySpec` when the package gains a spec for its statements |
 | A schema change | a new file in [tool/src/main/resources/db/migration](../tool/src/main/resources/db/migration) | never an existing migration |
 | An API body | `contract/` sample, Scala codec, zod schema, `docs/api.md` | section 7 |
@@ -32,7 +32,7 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 
 ### Definition of done
 
-- `make test` passes. It needs Docker and stops at the first failure ([Makefile](../Makefile#L44)).
+- `make test` passes. It needs Docker and stops at the first failure ([Makefile](../Makefile#L46)).
 - While working, run the part you changed:
 
   | Part | Format | Check | Test |
@@ -52,13 +52,13 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 
 - Let no recorded value reach a log line, an error, the database or the report. They carry counts, durations, fixed
   words and names of fields, calls and settings; the run id is the only recorded value stored
-  (`docs/architecture.md` section 15).
+  (`docs/architecture.md` section 14).
 - Use the domain words exactly, and the same fixed words in code, API, database and pages: replay, hour, run, lane,
   verdict (Match, Expected mismatch, Mismatch, Couldn't replay), reason, difference, rule, attempt, instance,
   position, lease, heartbeat, claim, holder, solo, finalize, report, group, image, pin, handler, adapter, export.
 - Say "lanes" for the runs a replay JVM replays at once, and never let a request name them: they are the
   `REPLAY_LANES` of the instance that answers
-  ([Replays.scala](../tool/src/main/scala/replay/tool/replays/Replays.scala#L20), `docs/architecture.md` section 12).
+  ([Replays.scala](../tool/src/main/scala/replay/tool/replays/Replays.scala#L20), `docs/architecture.md` section 11).
 - Know one mismatch of names: the feature is "speed test" in code, docs and pages and `pull-tests` in URLs and
   contract file names ([ApiRoutes.scala](../tool/src/main/scala/replay/tool/api/ApiRoutes.scala#L52)).
 
@@ -68,7 +68,7 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 
 - Keep `tool` free of `engine` and `adapter-api`; the two sides share `protocol` only.
   Why: the replay JVM shares nothing with the service but the frames, so they cannot drift.
-  See [build.sbt](../build.sbt#L97) and the module table in `docs/architecture.md` section 2.
+  See [build.sbt](../build.sbt#L107) and the module table in `docs/architecture.md` section 2.
 - Use cats-effect, http4s, doobie and fs2 in `tool` only; write every other module as plain Scala with `Either`,
   `Option` and JDK threads. Why: the engine shares a JVM with handler code.
 - Never add a write or delete against the bucket to `recording`, `engine` or `tool`; only `mock-data` writes.
@@ -77,7 +77,7 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 - In `tool`, put code in the package that owns the job and keep that package's SQL inside it. There is no
   persistence layer. Exemplar: [queue/Claim.scala](../tool/src/main/scala/replay/tool/queue/Claim.scala#L11).
 - Keep `adapter-api` Java 17 with no dependencies, compiling clean under `-Xlint:all -Werror` with complete Javadoc
-  ([build.sbt](../build.sbt#L23)).
+  ([build.sbt](../build.sbt#L33)).
 - Keep `kit` on the Scala library and `adapter-api` (provided) alone: no JSON library, no `domain`, no `engine`.
   Why: it is loaded inside the image beside the handler's own libraries, and whatever it brought could clash with
   them. `kit` and the sample handlers are Scala 2.13; see "Scala 2.13" at the end of this section.
@@ -90,7 +90,6 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
   `Claim`, `Reaper`, `Heartbeat`, `HourSave`.
 - Name a lambda parameter after what it holds (`hour => ...`, `failure => ...`), not `x`
   ([Hour.scala](../domain/src/main/scala/replay/domain/Hour.scala#L23)).
-  Not yet so: the `t` and `d` in `HourTimings.scala` and `Differences.scala`.
 - Name factories `of`, `from`, `parse`, `read`, `open`, `load`, `resource` or `create`, and `start` for one that
   begins running a thread, a process or a JVM.
 - Mark everything that is not a package's public surface `private[<package>]`
@@ -166,7 +165,7 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
   ([Hour.scala](../domain/src/main/scala/replay/domain/Hour.scala#L46),
   [Environment.scala](../tool/src/main/scala/replay/tool/settings/Environment.scala#L13)).
 - Build every `Path` through `Path.state`, `Path.request` or `Path.read`, so a segment that is not a name becomes `*`
-  ([Path.scala](../domain/src/main/scala/replay/domain/Path.scala#L36)).
+  ([Path.scala](../domain/src/main/scala/replay/domain/Path.scala#L28)).
 - Wrap a password or key in `Secret`, whose `toString` hides it, and read it from the environment, never from
   arguments ([Secret.scala](../tool/src/main/scala/replay/tool/settings/Secret.scala#L3)).
 
@@ -216,11 +215,10 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 
 - Add a migration as `V<n>__<snake_case>.sql`; never edit one that exists.
 - Start it with `SET LOCAL lock_timeout = '5s';`, only add (new columns nullable or defaulted; no rename, drop or
-  type change), and explain each column in a `--` comment. Why: an instance of the previous version keeps working
-  while it is applied. Exemplar:
-  [V2__hour_not_before.sql](../tool/src/main/resources/db/migration/V2__hour_not_before.sql#L1); the rules head
+  type change), and explain each column in a `--` comment. Why: an instance of the version before keeps working
+  while it is applied. Exemplar, with the rules at its head:
   [V1__replays.sql](../tool/src/main/resources/db/migration/V1__replays.sql#L1).
-- Leave a column that is no longer used in place (`replay.sign_off_ready`, `docs/architecture.md` section 9).
+- Leave a column that nothing reads in place: a drop is not an addition.
 
 ### JSON
 
@@ -284,7 +282,7 @@ message) except what follows.
 - In `kit`'s main code, avoid what Scala 2.12 lacks where that costs nothing: no `scala.jdk`, no `Regex.matches`, no
   `Option.when`. Why: a 2.12 build can then be added. Nothing compiles the kit on 2.12 today.
 - Write code that compiles under `-Wunused -Wvalue-discard -deprecation -feature -Werror -release 17`
-  ([build.sbt](../build.sbt#L125)). Discard a result on purpose with `val _ = ...`, as in Scala 3.
+  ([build.sbt](../build.sbt#L137)). Discard a result on purpose with `val _ = ...`, as in Scala 3.
 - Write a test as `test("...") { ... }` and a table of cases as `for ((what, ...) <- cases) test(s"...") { ... }`
   ([FakeSpec.scala](../kit/src/test/scala/replay/kit/FakeSpec.scala#L246)). The rules of section 4 hold.
 - Format with the same commands. [.scalafmt.conf](../.scalafmt.conf) overrides these folders: dialect `scala213`,
@@ -325,11 +323,11 @@ two habits: `web/` declares shapes with `type` and names module constants `SCREA
   table column.
 - Never write a colour literal outside [design/tokens.css](../web/src/design/tokens.css). Take the radius of a card
   or a control, a shadow, a duration and the easing of a transition from its custom properties too. Written in
-  place: `border-radius: 50%`, a radius of a few pixels on a small mark, and the timing of the two looping
-  animations (`Skeleton.module.css`, `HourGridCard.module.css`).
+  place: `border-radius: 50%`, a radius of a few pixels on a small mark, and the easing keyword of a looping
+  animation (`linear` in `Skeleton.module.css`, `ease-in-out` in `HourGridCard.module.css`).
 - When you add a token, define it under `:root` and override it under `:root[data-theme='dark']` when the dark value
   differs, with a comment when it departs from the design for contrast
-  ([tokens.css](../web/src/design/tokens.css#L110)).
+  ([tokens.css](../web/src/design/tokens.css#L108)).
 - Express status colour as a `Tone` chosen in a logic module and applied with `tone.module.css`
   ([tone.ts](../web/src/design/tone.ts#L1), [tone.module.css](../web/src/design/tone.module.css#L1)).
 - Import Motion only in [design/motion.tsx](../web/src/design/motion.tsx#L11) and use its wrappers with the shared
@@ -365,8 +363,8 @@ two habits: `web/` declares shapes with `type` and names module constants `SCREA
   [useUrlState](../web/src/url/useUrlState.ts#L32) or route params, with defaults left out of the URL. Use `useState`
   for transient UI only. There is no global store and no context of our own.
 - Declare routes only in [AppRoutes](../web/src/app/App.tsx#L36), build every link from
-  [paths](../web/src/app/paths.ts#L5), and load a page with `lazy()` from its named export. Not yet so:
-  `design/Sidebar.tsx` writes its four addresses as text.
+  [paths](../web/src/app/paths.ts#L5), and load a page with `lazy()` from its named export. A `design/` component
+  takes its addresses as props ([Sidebar.tsx](../web/src/design/Sidebar.tsx#L42)).
 
 ### Loading, empty, accessible
 
@@ -415,7 +413,7 @@ two habits: `web/` declares shapes with `type` and names module constants `SCREA
   A route test starts with the method and path. Never "should", "test" or a method name.
 - Generate one test per case with a `for ... do test(s"...")` loop over a table
   ([HourSpec.scala](../domain/src/test/scala/replay/domain/HourSpec.scala#L19),
-  [ApiRoutesSpec.scala](../tool/src/test/scala/replay/tool/api/ApiRoutesSpec.scala#L61)).
+  [ApiRoutesSpec.scala](../tool/src/test/scala/replay/tool/api/ApiRoutesSpec.scala#L59)).
 - Keep a test to arrange, one act, assert. In a plain suite separate them with blank lines; in an `IO` suite write
   one `for ... yield <assertions>` and return the `IO`. No `unsafeRunSync` in a test body.
 - Assert whole values with `assertEquals(actual, expected)`; compare several things at once as a tuple or a row case
@@ -436,11 +434,11 @@ two habits: `web/` declares shapes with `type` and names module constants `SCREA
   ([expireLease](../tool/src/test/scala/replay/tool/queue/QueueSuite.scala#L56)), shorten a setting with `copy`, or
   use `TestControl` when exact timing is the subject
   ([EverySpec.scala](../tool/src/test/scala/replay/tool/worker/EverySpec.scala#L18)). A sleep inside a fake that
-  stands for slow work is fine. Not yet so: `WorkerSpec` sleeps 300 ms to see that no second hour started.
+  stands for slow work is fine.
 - Seed every `Random` with a literal and bound every wait with a timeout.
 - Add a canary test for code that handles text which could hold a recorded value: put a `CANARY-...` marker in the
   input or the thrown message and assert it is absent from the answer, the stored row and the captured log lines
-  ([ApiRoutesSpec.scala](../tool/src/test/scala/replay/tool/api/ApiRoutesSpec.scala#L101),
+  ([ApiRoutesSpec.scala](../tool/src/test/scala/replay/tool/api/ApiRoutesSpec.scala#L88),
   [CapturedLogs.scala](../tool/src/test/scala/replay/tool/CapturedLogs.scala#L20)).
 - When a package gains a spec for statements it writes itself, extend `PostgresSuite` or `QueueSuite` and add one
   line `<X>OnNewerSchemaSpec extends <X>Spec, NewerSchema` to
@@ -519,8 +517,7 @@ What makes it good:
 - Replace nothing but global `fetch` and browser APIs. No `vi.mock`, no mocked hook or query client.
 - Find elements by role and accessible name (`getByRole`, `findByRole`, `within(region)`); fall back to `getByText`
   for plain text. Use `findBy*` to wait and `queryBy*` only for absence. Drive the page with the `user` of
-  `renderApp`. No `fireEvent`, no container query, no test id (the one in `renderApp` is how `address()` reads the
-  URL).
+  `renderApp`. No `fireEvent`, no container query, no test id.
 - Take every API body from `contract/` through [sample(name)](../web/src/test/contract.ts#L11) and the helpers of
   [test/replays.ts](../web/src/test/replays.ts#L14) (`aReplay(status, changes)`, `hourCounts`, `totals`). Override
   only the fields the test is about.
@@ -572,8 +569,7 @@ What makes it good:
   the spec. No page-object class ([replay.spec.ts](../e2e/tests/pages/replay.spec.ts#L16)).
 - Locate with `getByRole` and an accessible name, scoped to a named region, or `getByLabel` for a form field. Assert
   with `await expect(locator)...`. No CSS selector, no test id, no `waitForTimeout`
-  ([replay.spec.ts](../e2e/tests/pages/replay.spec.ts#L24)). The one selector is `page.locator('html')` in
-  `theme.spec.ts`, which reads the theme attribute.
+  ([replay.spec.ts](../e2e/tests/pages/replay.spec.ts#L24)).
 - In `tests/pages`, import `test` and `expect` from [e2e/src/pages.ts](../e2e/src/pages.ts#L9). Why: its fixture
   keeps every JSON answer for the canary search. Elsewhere, import from `@playwright/test` and talk to the tool
   through `ToolApi`, which keeps its own answers.
@@ -640,15 +636,20 @@ Rules:
   | Document | Holds | Kept in step by |
   |---|---|---|
   | `README.md` | clone to a finished replay, the commands, the layout | hand |
-  | `docs/requirement.md` | what the tool must do. Left as written; a dated note at the top says what no longer holds | hand |
+  | `docs/README.md` | the index of the documents and the reading orders | hand |
+  | `docs/overview.md` | the system in ten minutes, with diagrams | hand |
+  | `docs/glossary.md` | every fixed term, where it is defined, its fixed spellings | hand |
+  | `docs/requirement.md` | what the tool must do | hand |
   | `docs/architecture.md` | how it is built and why, by numbered section | hand |
   | `docs/api.md` | endpoints, error words, pointers to `contract/` | `ApiDocumentSpec` |
   | `docs/settings.md` | every environment variable | hand, with `SettingsSpec` holding defaults and limits |
-  | `docs/adapter.md` | the Scala kit, the handler contract and how to add a handler | hand |
+  | `docs/adapter.md` | the Scala kit, the handler contract and how to add a handler | hand, with `make test-kit-consumers` building the dependency lines of step 1 |
   | `docs/measurements.md` | measured figures, and what was not done | `make bench` rewrites the table between the markers; never edit it by hand |
 
-- When behaviour is removed, say so in the document with the date and what remains
-  (`docs/architecture.md` section 9), and leave `docs/requirement.md` as it was written.
+- Describe what exists. When behaviour goes, its text goes with it: no dated note and no history. A plan for later
+  is said once, where it belongs (`docs/architecture.md` section 17).
+- Draw a diagram as Mermaid in a fenced `mermaid` block, from the code, with one line under it that says what to
+  notice. Change it with the code it shows.
 - In code, comment the why. A scaladoc or JSDoc is one or two sentences in the present tense.
 
 ## 9. What we do not do
@@ -660,7 +661,8 @@ Rules:
 - No JSON library in `kit`, and no Scala 3 syntax in `kit/` or the sample handlers.
 - No trait with a single implementation, no persistence layer, no `Impl`/`Service`/`Manager`/`Repository` names.
 - No `SELECT *`, no bare `.start`, no `unsafeRun*` in production code.
-- No lanes in a request or on a form, and no sign-off verdict: the tool reports and the developer decides.
+- No lanes in a request or on a form. The report gives no verdict on a replay: the tool reports and the developer
+  decides.
 - No mocking library in Scala; no `vi.mock`, `fireEvent` or test id in web tests; no page-object class in Playwright.
 - No sleep to wait for something in a test, no retry, no `.only`, no skipped test.
 - No `any`, no non-null `!`, no `eslint-disable`, no `@ts-ignore`, no TypeScript `enum`, no default export outside

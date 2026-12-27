@@ -30,8 +30,8 @@ class DatabaseSpec extends PostgresSuite:
           VALUES ($replay, $hour, 1, ${UUID.randomUUID}, $cause)""".update.run
 
   private def insertGroup(replay: UUID, reasonKind: String): ConnectionIO[Int] =
-    sql"""INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs, first_file, first_row)
-          VALUES ($replay, $hour, 0, $reasonKind, 'input', 1, 0, 0)""".update.run
+    sql"""INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs)
+          VALUES ($replay, $hour, 0, $reasonKind, 'input', 1)""".update.run
 
   private def insertSpeedTest(source: String, status: String): ConnectionIO[Int] =
     sql"""INSERT INTO speed_test (id, source, hour, status, holder)

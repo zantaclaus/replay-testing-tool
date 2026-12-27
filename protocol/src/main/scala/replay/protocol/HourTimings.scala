@@ -17,4 +17,6 @@ object HourTimings:
   private given Codec[FiniteDuration] = Millis.codec
 
   given Codec[HourTimings] =
-    Codec.forProduct2("waitingMillis", "replayingMillis")(HourTimings.apply)(t => (t.waiting, t.replaying))
+    Codec.forProduct2("waitingMillis", "replayingMillis")(HourTimings.apply)(timings =>
+      (timings.waiting, timings.replaying)
+    )

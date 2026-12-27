@@ -15,4 +15,5 @@ object Differences:
     val distinct = found.toList.distinct.sorted
     Differences(distinct.take(MaxKept), distinct.size)
 
-  given Codec[Differences] = Codec.forProduct2("kept", "total")(Differences.apply)(d => (d.kept, d.total))
+  given Codec[Differences] =
+    Codec.forProduct2("kept", "total")(Differences.apply)(differences => (differences.kept, differences.total))

@@ -9,27 +9,19 @@ import io.circe.{Codec, Decoder, Encoder}
 sealed trait Path:
   def text: String
 
-  /** Whether the engine makes this path today. False only for a path read from where an earlier version stored it,
-    * whose call has a name that looks like an id today.
-    */
-  def isMadeToday: Boolean
-
 object Path:
 
   /** In the output: `state:/<segments>`. */
   final case class State private[Path] (segments: List[String]) extends Path:
     def text: String = s"state:/${segments.mkString("/")}"
-    def isMadeToday: Boolean = true
 
   /** In the request of a call: `call:<service>.<operation>:request/<segments>`. */
   final case class Request private[Path] (call: CallName, segments: List[String]) extends Path:
     def text: String = s"call:${call.text}:request/${segments.mkString("/")}"
-    def isMadeToday: Boolean = call.isName
 
   /** A whole call: `call:<service>.<operation>`. */
   final case class Call private[Path] (call: CallName) extends Path:
     def text: String = s"call:${call.text}"
-    def isMadeToday: Boolean = call.isName
 
   val AnySegment = "*"
 
@@ -45,16 +37,14 @@ object Path:
   private val stateText = "state:/(.*)".r
   private val callText = "call:([^.:]+)\\.([^.:]+)(?::request/(.*))?".r
 
-  /** Reads a path from its text, which an earlier version may have stored, and generalises it as that path is made
-    * today: a segment that counted as a name when it was stored and counts as an id now is read as `*`. A call keeps
-    * the name it was stored under, for there is nothing else to call it; `isMadeToday` tells such a path. So a stored
-    * row reads whatever has changed since about what a name is. None when the text never was a path.
+  /** Reads a path from its text and generalises it as `state` and `request` do, so a path that is read holds no segment
+    * that is not a name, wherever the text comes from. None when the text is not a path, or its call is not a name.
     */
   def read(text: String): Option[Path] = text match
     case stateText(segments) => Some(state(split(segments)))
     case callText(service, operation, segments) =>
       CallName
-        .stored(service, operation)
+        .parse(service, operation)
         .map: call =>
           Option(segments).fold(Path.call(call))(inRequest => request(call, split(inRequest)))
     case _ => None

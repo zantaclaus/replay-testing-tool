@@ -8,7 +8,7 @@ import type { Report } from '../api/report';
 import { sample } from './contract';
 
 /** The replays of `contract/replays.list.json`: queued, running, stopped, two done, failed. */
-export const listedReplays = () => replayListSchema.parse(sample('replays.list')).replays;
+const listedReplays = () => replayListSchema.parse(sample('replays.list')).replays;
 
 /** The listed replay in a status, changed where a test needs it to differ. */
 export function aReplay(

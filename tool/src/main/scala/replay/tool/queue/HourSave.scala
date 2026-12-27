@@ -39,13 +39,11 @@ private[queue] object HourSave:
         seq,
         group.reason.kind,
         group.reason.detail,
-        group.runs,
-        group.first.file,
-        group.first.row
+        group.runs
       )
-    Update[(UUID, Hour, Int, ReasonKind, String, Long, Int, Long)](
-      """INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs, first_file, first_row)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)"""
+    Update[(UUID, Hour, Int, ReasonKind, String, Long)](
+      """INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs)
+         VALUES (?, ?, ?, ?, ?, ?)"""
     ).updateMany(rows)
 
   private def nonMatchRuns(attempt: AttemptId, result: HourResult): ConnectionIO[Int] =

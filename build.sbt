@@ -13,8 +13,18 @@ lazy val scalaModule = hadoopCheck ++ Seq(
   publish / skip := true
 )
 
+// The two jars a handler's build depends on. `sbt publishKit` puts them, in Maven layout, where the builds under
+// kit-consumers/ look for them, as a handler repository would find them in its artifact store. A release may be
+// published again: the folder is build output.
+lazy val publishedForHandlers = Seq(
+  publishTo := Some(Resolver.file("kit-repo", (ThisBuild / baseDirectory).value / "target" / "kit-repo")),
+  publishConfiguration := publishConfiguration.value.withOverwrite(true)
+)
+addCommandAlias("publishKit", "adapter-api/publish; kit/publish")
+
 lazy val `adapter-api` = project
   .settings(
+    publishedForHandlers,
     name := "replay-adapter-api",
     description := "The contract between a handler and the Replay Tool",
     crossPaths := false,
@@ -133,6 +143,7 @@ lazy val kit = project
   .dependsOn(`adapter-api` % Provided)
   .settings(
     scala2Module,
+    publishedForHandlers,
     name := "replay-kit",
     description := "Writes the replay adapter of a Scala handler: derived fakes and a deterministic run loop"
   )
@@ -212,6 +223,8 @@ lazy val root = project
   .settings(
     name := "replay-tool",
     publish / skip := true,
+    // The builds under kit-consumers/ are not part of this one; their sources are formatted and checked with it.
+    Compile / scalafmt / unmanagedSources ++= (baseDirectory.value / "kit-consumers" * "*" / "src" ** "*.scala").get,
     ivyConfigurations += JacocoAgent,
     libraryDependencies += jacocoAgent % JacocoAgent,
     stage := {

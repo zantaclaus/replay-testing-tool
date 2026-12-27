@@ -52,8 +52,8 @@ class FinalizeVolumeSpec extends PostgresSuite:
 
   private def insertGroups(replay: UUID, day: Int): ConnectionIO[Unit] =
     (groupsOfAnHour ++ neverStored).zipWithIndex.traverse_ { case ((reason, runs), seq) =>
-      (fr"""INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs, first_file, first_row)
-            SELECT $replay,""" ++ hourOf(day) ++ fr""", $seq, ${reason.kind.word}, ${reason.detail}, $runs, 0, $seq
+      (fr"""INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs)
+            SELECT $replay,""" ++ hourOf(day) ++ fr""", $seq, ${reason.kind.word}, ${reason.detail}, $runs
             FROM generate_series(0, ${hoursPerDay - 1}) AS hour_of_day""").update.run
     }
 

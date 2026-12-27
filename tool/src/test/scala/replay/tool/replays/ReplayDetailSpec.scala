@@ -5,7 +5,6 @@ import cats.syntax.all.*
 import doobie.implicits.*
 import io.circe.Json
 import io.circe.parser.parse
-import io.circe.syntax.*
 import replay.domain.VerdictCounts
 import replay.protocol.HourFailure
 import replay.tool.database.PostgresSuite
@@ -62,38 +61,6 @@ class ReplayDetailSpec extends PostgresSuite:
 
     for
       id <- insert(replay).transact(transactor)
-      detail <- replays.find(id)
-    yield
-      assertEquals(detail.flatMap(_.report), sampleReport.as[Report].toOption)
-      assert(detail.flatMap(_.report).isDefined)
-
-  test("a report stored when an id still passed for a name is shown, with the id read as any segment"):
-    val current = sample("replay.done.coverage-off.json")
-    val storedEarlier =
-      current.replace(""""path" : "state:/lines/*/status"""", """"path" : "state:/lines/ABC-123/status"""")
-    val replay = ReplayRow(status = ReplayStatus.Done, report = Some(reportOf(storedEarlier).noSpaces))
-
-    for
-      id <- insert(replay).transact(transactor)
-      detail <- replays.find(id)
-    yield
-      assertNotEquals(storedEarlier, current)
-      assertEquals(detail.flatMap(_.report), reportOf(current).as[Report].toOption)
-      assert(detail.flatMap(_.report).isDefined)
-
-  test("a report stored when replays still had a sign-off is shown without it"):
-    val check =
-      Json.obj(
-        "finished" -> 24.asJson,
-        "total" -> 24.asJson,
-        "check" -> "every hour finished".asJson,
-        "passed" -> true.asJson
-      )
-    val signOff = Json.obj("checks" -> List(check).asJson, "ready" -> true.asJson)
-    val storedEarlier = sampleReport.mapObject(_.add("signOff", signOff))
-
-    for
-      id <- insert(ReplayRow(status = ReplayStatus.Done, report = Some(storedEarlier.noSpaces))).transact(transactor)
       detail <- replays.find(id)
     yield
       assertEquals(detail.flatMap(_.report), sampleReport.as[Report].toOption)

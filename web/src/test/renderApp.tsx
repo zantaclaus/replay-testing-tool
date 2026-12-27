@@ -18,7 +18,7 @@ const pagesAtHand: Pages = {
 
 function Address() {
   const { pathname, search } = useLocation();
-  return <output data-testid="address">{pathname + search}</output>;
+  return <output aria-label="Address">{pathname + search}</output>;
 }
 
 /** Opens the app at a path, as a browser would, with a user to act on it. */
@@ -37,6 +37,6 @@ export function renderApp(
   );
   return {
     user: userEvent.setup(),
-    address: () => screen.getByTestId('address').textContent,
+    address: () => screen.getByRole('status', { name: 'Address' }).textContent,
   };
 }

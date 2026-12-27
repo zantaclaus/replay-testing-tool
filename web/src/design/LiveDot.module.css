@@ -14,7 +14,7 @@
   inset: 0;
   border-radius: 50%;
   background: var(--fill);
-  animation: pulse 1.6s var(--ease-out) infinite;
+  animation: pulse var(--duration-pulse) var(--ease-out) infinite;
 }
 
 @keyframes pulse {

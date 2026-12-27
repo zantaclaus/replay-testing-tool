@@ -1,8 +1,13 @@
 # Replay Tool: measurements
 
 The targets are those of `docs/requirement.md`, section 15, for the sample handler, "on a laptop with 8 cores".
-Everything here was measured on 2026-12-24, on the code as it stands after the second review, on one laptop: an Apple
-M5 Max with 18 cores and 64 GB, where Docker runs in a colima VM of 10 CPUs and 24 GiB.
+Everything here was measured on one laptop: an Apple M5 Max with 18 cores and 64 GB, where Docker runs in a colima
+VM of 10 CPUs and 24 GiB.
+
+**Two dates.** The table of `make bench`, the figures quoted from it and the time of `make bench` are of 2026-12-27,
+with the sample handlers on Scala 2.13 and the kit. Every other figure is of 2026-12-24, when the sample handlers
+were Scala 3, and was not measured again after the move to Scala 2.13: the figures "by hand", the three-day replay,
+the memory of the tool, the report of a seven-day replay and the times of the two volume commands.
 
 **The 8 cores.** The bench and the volume replay lay `e2e/compose.cpus.yml` over `docker-compose.yml`, which gives
 every container of their stack the same 8 CPUs (`cpuset: 0-7`): both tool instances, their replay JVMs, Postgres,
@@ -26,26 +31,26 @@ creates its instance again with that setting before it measures a lane count (`e
 `tool-1`), and checks on every replay that it ran with the lanes of its row in the table.
 
 <!-- bench:begin -->
-Measured 2026-12-24 by `make bench` on: Apple M5 Max, 18 cores, 64 GB; Docker has 10 CPUs and 23 GB, of which the stack's containers share 8 CPUs.
+Measured 2026-12-27 by `make bench` on: Apple M5 Max, 18 cores, 64 GB; Docker has 10 CPUs and 23 GB, of which the stack's containers share 8 CPUs.
 
 Hour 2026120813, 49,658 runs, image v1, one tool instance. Each figure is the median of 3 replays.
 
 | Lanes | Coverage | Fresh JVM, s | runs/s | Warm JVM, s | runs/s | Warm speed-up over 1 lane |
 |---|---|---|---|---|---|---|
-| 1 | on | 1.40 | 36,000 | 0.88 | 56,000 | 1.0× |
-| 2 | on | 1.18 | 42,000 | 0.50 | 100,000 | 1.8× |
-| 4 | on | 1.08 | 46,000 | 0.29 | 174,000 | 3.1× |
-| 8 | on | 1.05 | 47,000 | 0.23 | 211,000 | 3.8× |
-| 8 | off | 0.94 | 53,000 | 0.19 | 257,000 | 4.6× |
+| 1 | on | 1.44 | 34,000 | 0.88 | 56,000 | 1.0× |
+| 2 | on | 1.25 | 40,000 | 0.52 | 96,000 | 1.7× |
+| 4 | on | 1.06 | 47,000 | 0.29 | 171,000 | 3.0× |
+| 8 | on | 1.18 | 42,000 | 0.24 | 209,000 | 3.7× |
+| 8 | off | 1.05 | 47,000 | 0.19 | 261,000 | 4.7× |
 <!-- bench:end -->
 
 - **Fresh JVM** is the hour replayed alone, by a replay JVM that has run nothing before. This is the figure for the
-  target "an hour of 50,000 runs in under 2 minutes with coverage on": **1.1 s at 8 lanes, 1.4 s at 1 lane**. The
+  target "an hour of 50,000 runs in under 2 minutes with coverage on": **1.2 s at 8 lanes, 1.4 s at 1 lane**. The
   column is nearly flat because the JVM is compiling the code it runs for the first time: by hand, in the first hour
   of a replay the JIT compiler's threads used 2.2 to 2.5 CPUs at 2, 4 and 8 lanes, and 1.2 at 1 lane.
 - **Warm JVM** is the same hour as the fifth and last of a five-hour replay, after 160,000 runs in the same JVM. This
   is what an hour costs in a replay of days, and the column that shows what lanes do.
-- **The curve.** Two lanes are 1.8 times as fast as one, four are 3.1 times, eight are 3.8 times.
+- **The curve.** Two lanes are 1.7 times as fast as one, four are 3.0 times, eight are 3.7 times.
 - **What limits it.** By hand: the time every thread of the tool's container spent on a CPU and waiting for one
   (`/proc/<pid>/task/<tid>/schedstat`, read every 45 ms) while a five-hour replay ran, over the warm hours, 38,000
   to 47,000 runs each.
@@ -70,8 +75,8 @@ Hour 2026120813, 49,658 runs, image v1, one tool instance. Each figure is the me
     queue while the reader fetches the hour's second row group from the bucket, or on a lock the lanes share.
     **Which of the two is not known.** Attaching a profiler to the replay JVM is turned off by design, and no build
     with it turned on was measured.
-- **Coverage.** Without JaCoCo the warm hour takes 0.19 s against 0.22 s, and the fresh one 0.96 s against 1.02 s:
-  coverage costs about a seventh here, not the 40% of the production handler. JaCoCo slows only the handler's own
+- **Coverage.** Without JaCoCo the warm hour takes 0.19 s against 0.24 s, and the fresh one 1.05 s against 1.18 s:
+  coverage costs an eighth to a quarter here, not the 40% of the production handler. JaCoCo slows only the handler's own
   classes, and the sample handler is small next to the decoding and comparing around it.
 
 ## A three-day replay
@@ -129,7 +134,7 @@ takes 15 s. It runs on the host with Postgres in a container, not on the 8 CPUs.
 
 | Command | Time |
 |---|---|
-| `make bench` | 3.2 min |
+| `make bench` | 3.8 min |
 | `make test-volume-finalize` | 18 s |
 | `make test-volume-replay` | 1.8 min |
 
@@ -137,15 +142,15 @@ Each with the tool's image already built and sbt's compilation done. `make test`
 
 ## Against the targets, and what was not done
 
-This is the report that section 16, item 5 of the requirement asks for.
+This is the report that section 16 of the requirement asks for, in its row of `docs/measurements.md`.
 
 ### The targets of section 15
 
 | Target | Measured | Met |
 |---|---|---|
-| An hour of 50,000 runs replays in under 2 minutes with coverage on | 1.1 s at 8 lanes in a fresh JVM, 1.4 s at 1 lane; the hour has 49,658 runs | yes |
+| An hour of 50,000 runs replays in under 2 minutes with coverage on | 1.2 s at 8 lanes in a fresh JVM, 1.4 s at 1 lane; the hour has 49,658 runs | yes |
 | Memory of the tool's process does not grow with the hours or runs of a replay | 60 days of busy hours, 34 million runs: the least heap in use stays between 33 and 55 MiB from the second replay to the twentieth, in a heap of 512 MiB; resident memory rises by about 90 MiB and stays under 650 MiB | yes for the memory the tool needs; resident memory was still rising slowly at the twentieth replay |
-| Adding lanes speeds up an hour until the CPU is full; the curve for 1, 2, 4 and 8 lanes | warm JVM: 1.0×, 1.8×, 3.1×, 3.8×; at 8 lanes on 8 CPUs the lanes wait for a CPU | to 4 lanes: yes. At 8: the lanes wait for a CPU part of the hour, but the 8 CPUs are not shown to be full, and the equivalent of 1 to 2 lanes is blocked on something not found |
+| Adding lanes speeds up an hour until the CPU is full; the curve for 1, 2, 4 and 8 lanes | warm JVM: 1.0×, 1.7×, 3.0×, 3.7×; at 8 lanes on 8 CPUs the lanes wait for a CPU | to 4 lanes: yes. At 8: the lanes wait for a CPU part of the hour, but the 8 CPUs are not shown to be full, and the equivalent of 1 to 2 lanes is blocked on something not found |
 
 All on 8 CPUs of a VM on an 18-core laptop, not on a laptop with 8 cores.
 
@@ -175,9 +180,9 @@ Measurements:
 - **An hour of more than one row group with a slow handler.** The tool sends the next hour when less than one row
   group of the held hour is unread, which it learns from a `Progress` every 5,000 runs. With the sample handler the
   next hour arrives in time (above). A handler that takes seconds per run was not measured.
-- **The 40% cost of coverage** (section 10) cannot be reproduced with the sample handler. JaCoCo slows only the
-  handler's own classes, and the sample handler is small next to the decoding and comparing around it: coverage
-  costs about a seventh. End-to-end test 5 therefore asserts only that a replay without coverage spends less time
+- **The cost of coverage** (section 10) is small with the sample handler. JaCoCo slows only the handler's own
+  classes, and the sample handler is small next to the decoding and comparing around it: coverage costs an eighth
+  to a quarter. End-to-end test 5 therefore asserts only that a replay without coverage spends less time
   replaying, and no ratio.
 
 The playground (section 4):
@@ -187,9 +192,6 @@ The playground (section 4):
   `registry:5000`.
 - **The registry asks for no credentials.** The tool can read one that does (`REGISTRY_USER`, `REGISTRY_PASSWORD`),
   which is tested against a real `registry:2` with a password file, not in the playground or end to end.
-- **Tags `v1` and `v2`.** The sample images are pushed as `PR-1` (v1), `PR-2` (v2) and `PR-3` (v2 with its rounding
-  rule approved), each also under a commit. No tag named `v1` or `v2` is pushed: the tool accepts a commit, a
-  `PR-<n>` tag or a pin and nothing else (section 11).
 - **"Adding an approved rule"** in end-to-end test 2 is a third image, `PR-3`. Rules are code in the image, so a
   rule changes with a new image and never in a running tool.
 
@@ -197,7 +199,7 @@ Replaying (sections 6, 7 and 10):
 
 - **The engine comes with the tool, not with the image.** The replay JVM runs the engine from the tool's own image
   and loads the handler's jars from the replay image. A tool and its engine are therefore always the same version,
-  and "a replay JVM from an older image that does not speak the protocol" cannot happen in a deployment. The check
+  and a replay JVM that does not speak the tool's version cannot happen in a deployment. The check
   exists and is tested with a fake engine that speaks version 0.
 - **Reading from a row for a count.** `RunReader.read(from, count)` is built and tested. Nothing in the tool calls
   it with anything but a whole file: a replay always reads whole hours.
@@ -228,7 +230,7 @@ Images and pages (sections 11 and 13):
   - The Queued page has no estimate of what will run: the API has nothing to make one from.
   - Dates are the browser's own date inputs, not the mock-up's fields.
   - A group's detail has no × on its Mismatch label.
-  - No sign-off and no lanes field, which the mock-ups still show: sign-off was removed, and lanes are a setting.
+  - No lanes field, which the mock-ups still show: lanes are a setting.
   - The source view tints a covered line green; the mock-up tints only the partly covered and the missed lines.
   - The switch between the light and the dark theme is a button in the top bar; the mock-ups show no control for it.
 - **Pages, known faults:**
@@ -240,9 +242,9 @@ Images and pages (sections 11 and 13):
 
 The adapter (section 5):
 
-- **Neither the contract jar nor the image-build container is published.** That needs a repository address and
-  credentials the owner has. A handler repository gets both from this one by hand (`docs/adapter.md`, steps 1
-  and 5).
+- **The contract jar, the kit and the image-build container reach no shared repository.** `sbt publishKit` writes
+  the two jars to a folder of this repository, and the container is built here. A shared repository and a registry
+  need an address and credentials the owner has (`docs/adapter.md`, steps 1 and 5).
 - **One tool deployment per handler repository.** The tool reads one registry repository, and `PR-<n>` tags are per
   repository.
 - **A rule pattern that names an id-like segment,** such as `state:/batches/ABC-123/total`, is accepted and never
@@ -260,7 +262,5 @@ Open in the code:
 - The describe JVM runs as the tool's user, with an empty environment but not as a second user.
 - While the tool answers a registry's 401, that answer's connection stays open until the request sent again is
   done. It happens once per earned authorization.
-- A stored group's reason text keeps a path segment that was stored before the rule for names was tightened; only
-  paths are generalised again when read. The playground's database has no such row.
 
 Nothing else in the requirement was knowingly left out.

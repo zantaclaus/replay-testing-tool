@@ -94,9 +94,8 @@ class ReportBuilderSpec extends PostgresSuite:
     val reasons = ReportGroups.MaxGroups + 25
     val replay = stored: replay =>
       insertHour(replay, midnight, counts = VerdictCounts(0, 0, mismatch = reasons * 2L + 1, 0, 0)) *>
-        sql"""INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs, first_file, first_row)
-              SELECT $replay, ${midnight.text}, n, 'difference', 'state:/field' || n, CASE n WHEN 0 THEN 3 ELSE 2 END,
-                     0, n
+        sql"""INSERT INTO hour_group (replay_id, hour, seq, reason_kind, reason_detail, runs)
+              SELECT $replay, ${midnight.text}, n, 'difference', 'state:/field' || n, CASE n WHEN 0 THEN 3 ELSE 2 END
               FROM generate_series(0, ${reasons - 1}) AS n""".update.run.void
 
     for report <- replay.flatMap(reportOf(_))
@@ -152,16 +151,6 @@ class ReportBuilderSpec extends PostgresSuite:
       replay.flatMap(reportOf(_)).map(_.groups.map(group => group.reason -> group.differences)),
       List(statusChanged -> Some(statusDifference), fraudScreen -> None)
     )
-
-  test(
-    "a run stored when an id still passed for a name gives its group the difference with the id read as any segment"
-  ):
-    val storedEarlier = """{"kept":[{"path":"state:/lines/ABC-123/status","kind":"changed"}],"total":1}"""
-    val replay = stored: replay =>
-      insertFinishedHour(replay, midnight, 0, statusChanged -> 1) *>
-        insertRunAsStored(replay, midnight, row = 0, statusChanged, storedEarlier)
-
-    assertIO(replay.flatMap(reportOf(_)).map(_.groups.map(_.differences)), List(Some(statusDifference)))
 
   test("the stored runs of a later hour are not read once every group has its examples"):
     val replay = stored: replay =>

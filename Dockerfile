@@ -66,7 +66,7 @@ ENV TOOL_JVM_HEAP=512m
 # A shell starts the JVM, for two things the JVM cannot do for itself: forbid core files, to itself and to the replay
 # JVM it starts, and take its heap from the environment. `exec` then puts the JVM in the shell's place, so it is
 # process 1 and SIGTERM reaches it: the instance then releases the hours it holds.
-# The core limit and the -XX flags keep recorded values off the disk (docs/architecture.md, section 15).
+# The core limit and the -XX flags keep recorded values off the disk (docs/architecture.md, section 14).
 ENTRYPOINT ["sh", "-c", "ulimit -c 0 && exec java \
   -Xmx\"$TOOL_JVM_HEAP\" \
   -XX:-HeapDumpOnOutOfMemoryError \

@@ -10,7 +10,7 @@ import {
 
 /** The one place the feel of the pages is set, so every page moves the same way. */
 export const duration = { fast: 0.12, base: 0.22, slow: 0.6, count: 0.8 } as const;
-export const easeOut = [0.22, 1, 0.36, 1] as const;
+const easeOut = [0.22, 1, 0.36, 1] as const;
 
 const STAGGER_SECONDS = 0.035;
 

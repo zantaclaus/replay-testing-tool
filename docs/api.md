@@ -22,7 +22,7 @@ drift. A test (`ApiDocumentSpec`) keeps this document in step with the samples a
 
 | Endpoint | Success | Body | Errors |
 |---|---|---|---|
-| `POST /replays` | 202 | request `contract/replays.start.request.json` (all fields) or `contract/replays.start.request.minimal.json`; lanes are not asked for: the replay runs with the `REPLAY_LANES` of the instance that starts it, and a `lanes` in the request is ignored like any field the tool does not know; response `contract/replays.start.response.json` | 400, 404 `unknown image`, 502 |
+| `POST /replays` | 202 | request `contract/replays.start.request.json` (all fields) or `contract/replays.start.request.minimal.json`; lanes are not asked for: the replay runs with the `REPLAY_LANES` of the instance that starts it; response `contract/replays.start.response.json` | 400, 404 `unknown image`, 502 |
 | `GET /replays?status=&handler=&q=` | 200 | `contract/replays.list.json`: the newest 100, without reports | 400 |
 | `GET /replays/{id}` | 200 | one of the replay samples below | 404 `unknown replay` |
 | `GET /replays/{id}/timings` | 200 | `contract/replay.timings.json`, `contract/replay.timings.in-flight.json` | 404 `unknown replay` |
@@ -56,7 +56,7 @@ In a report, `verdict` of a group and `runs` and `errorShare` of totals are work
 and written for the reader's convenience.
 
 The report gives no judgement of its own. Whether a replay is good enough is for its reader to say, from the totals,
-the hours and the coverage. A report stored before 2026-12-24 still holds a `signOff`; it is not read and not shown.
+the hours and the coverage.
 
 ## Errors
 

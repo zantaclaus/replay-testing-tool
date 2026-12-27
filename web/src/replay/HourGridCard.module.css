@@ -52,7 +52,7 @@
 .running {
   background: var(--tone-info-surface);
   box-shadow: inset 0 0 0 2px var(--tone-info-fill);
-  animation: breathe 1.6s ease-in-out infinite alternate;
+  animation: breathe var(--duration-pulse) ease-in-out infinite alternate;
 }
 
 .finished {
@@ -70,7 +70,7 @@
 
 .done {
   background: var(--hour-progress);
-  transition: width 600ms var(--ease-out);
+  transition: width var(--duration-slow) var(--ease-out);
 }
 
 .attempts {

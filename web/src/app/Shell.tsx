@@ -41,6 +41,7 @@ export function Shell() {
   return (
     <div className={styles.shell}>
       <Sidebar
+        links={paths}
         replays={replays.data && sidebarReplays(replays.data.replays)}
         replaysFailed={replays.isError}
         serviceTone={service?.tone}

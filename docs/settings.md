@@ -80,7 +80,7 @@ Only the speed test reads it.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `REPLAY_LANES` | `4` | Runs replayed at once. 1 to 64. No request can name another number, and a `lanes` an older page still sends is ignored, not refused: a replay is stored with the number of the instance that starts it and keeps it on every instance |
+| `REPLAY_LANES` | `4` | Runs replayed at once. 1 to 64. No request can name another number: a replay is stored with the number of the instance that starts it and keeps it on every instance |
 | `REPLAY_HOURS_IN_FLIGHT` | `2` | Hours one instance keeps in its replay JVM. 1 to 8 |
 | `REPLAY_RUN_TIME_LIMIT` | `30s` | A run that takes longer is a `timeout` |
 | `REPLAY_MAX_NON_MATCH_RUNS` | `10000` | Non-Match runs kept per hour; all are counted. 1 to 1000000 |
