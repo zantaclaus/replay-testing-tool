@@ -1,5 +1,16 @@
 # Replay Tool: build from scratch
 
+> **Note, 2026-12-24.** Two things below no longer hold, at the owner's request. The **sign-off** was removed: the
+> report gives the facts (totals, hours, coverage) and no "ready to sign off" verdict, and the developer decides. And
+> **lanes** are set by the backend alone (`REPLAY_LANES`): a request to start a replay cannot name them, and the pages
+> do not ask for them. The text below is left as it was written.
+
+> **Note, 2026-12-27.** A decision on section 5, at the owner's request. **Adapters are written in Scala through the
+> kit** (`kit/`, `docs/adapter.md`): a handler written in Scala 2.13 gets its fake clients derived from its client
+> traits and writes little more than a description. The Java contract is unchanged and an adapter may still be written
+> against it. **The legacy-agent adapter is on hold**, with recorded context, recorded call failures and call-order
+> checks: none is built, and `docs/architecture.md`, section 18, says why they can be added later.
+
 ## 1. What this is
 
 The Replay Tool proves that a rewritten task handler behaves like the one in production. Production recorded every run of

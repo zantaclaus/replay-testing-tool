@@ -16,8 +16,8 @@ export function CoverageMissing({ replay, status }: Props) {
     <>
       <p className={text.muted}>
         {status === 'off'
-          ? 'This replay was started with coverage off, so it only has verdicts and cannot be signed off. Replay again measures coverage.'
-          : 'Coverage is measured only when every hour finished and recorded its data, so this replay cannot be signed off. The warning of the report says what was missing.'}
+          ? 'This replay was started with coverage off, so it only has verdicts. Replay again measures coverage.'
+          : 'Coverage is measured only when every hour finished and recorded its data. The warning of the report says what was missing.'}
       </p>
       <ButtonLink variant="outline" to={replayAgainPath(replay)} className={styles.again}>
         <ReplayIcon />

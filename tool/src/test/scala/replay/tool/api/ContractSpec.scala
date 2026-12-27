@@ -32,8 +32,8 @@ class ContractSpec extends FunSuite:
     "replays.list.json" -> as[ReplayList],
     "replay.queued.json" -> as[ReplayDetail],
     "replay.running.json" -> as[ReplayDetail],
-    "replay.done-ready.json" -> as[ReplayDetail],
-    "replay.done-not-ready.coverage-off.json" -> as[ReplayDetail],
+    "replay.done.json" -> as[ReplayDetail],
+    "replay.done.coverage-off.json" -> as[ReplayDetail],
     "replay.failed.json" -> as[ReplayDetail],
     "replay.stopped.json" -> as[ReplayDetail],
     "replay.timings.json" -> as[ReplayTimings],
@@ -81,7 +81,7 @@ class ContractSpec extends FunSuite:
     assert(linesNamed.max <= source.text.linesIterator.size, s"line ${linesNamed.max} is past the end of the sample")
 
   test("a field this version does not know is ignored, so an older instance reads a report a newer one stored"):
-    val sample = read("replay.done-ready.json")
+    val sample = read("replay.done.json")
     val newer = sample.hcursor
       .downField("report")
       .withFocus(_.mapObject(_.add("reviewedBy", Json.fromString("someone"))))

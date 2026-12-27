@@ -25,6 +25,7 @@ contract
 compose
 scripts
 mock-data
+kit
 sample-handler-*
 Dockerfile
 docker-compose.yml

@@ -3,6 +3,7 @@ import sbt.*
 object Dependencies {
 
   val scala3 = "3.3.9"
+  val scala213 = "2.13.18"
 
   private object V {
     val awsSdk = "2.61.6"

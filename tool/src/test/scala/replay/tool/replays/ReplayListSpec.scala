@@ -13,7 +13,7 @@ import java.util.UUID
 
 class ReplayListSpec extends PostgresSuite:
 
-  private def replays = Replays(transactor, _ => IO.pure(Right(image())), defaultLanes = 4, supportedAdapterApi)
+  private def replays = Replays(transactor, _ => IO.pure(Right(image())), lanes = 4, supportedAdapterApi)
 
   private def inserted(rows: ReplayRow*): IO[Unit] = rows.toList.traverse_(insert(_)).transact(transactor)
 
@@ -111,20 +111,6 @@ class ReplayListSpec extends PostgresSuite:
         summaries.map(_.hours),
         List(HourStatusCounts(total = 7, queued = 2, running = 1, finished = 2, failed = 1, stopped = 1))
       )
-
-  test("a replay says whether it is ready to sign off once its report has said so"):
-    val handler = uniqueHandler()
-    val ready = ReplayRow(handler = handler, status = ReplayStatus.Done, signOffReady = Some(true))
-    val notReady = ReplayRow(handler = handler, status = ReplayStatus.Done, signOffReady = Some(false))
-    val noReportYet = ReplayRow(handler = handler, status = ReplayStatus.Running)
-
-    for
-      _ <- inserted(ready, notReady, noReportYet)
-      summaries <- listed(ReplayFilter(handler = Some(handler)))
-    yield assertEquals(
-      summaries.map(summary => summary.id -> summary.readyToSignOff).toMap,
-      Map(ready.id -> Some(true), notReady.id -> Some(false), noReportYet.id -> None)
-    )
 
   // Requested long before every other replay of this suite, so only these five are in each other's way.
   test("a queued replay's position counts the older replays that still have hours to replay"):

@@ -13,7 +13,7 @@ import {
 } from './coverage';
 
 function measured(): MeasuredCoverage {
-  const { coverage } = sampleReport('done-ready');
+  const { coverage } = sampleReport('done');
   if (coverage.status !== 'measured') throw new Error('the sample must have measured coverage');
   return coverage;
 }

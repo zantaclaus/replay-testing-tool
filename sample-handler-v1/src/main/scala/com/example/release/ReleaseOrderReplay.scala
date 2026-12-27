@@ -1,22 +1,32 @@
 package com.example.release
 
-import io.circe.parser.decode
-import io.circe.syntax.*
-import replay.adapter.{RecordedCalls, ReplayAdapter, Rule}
+import com.example.json.Circe
+import replay.adapter.Rule
+import replay.kit.{Description, HandlerReplay, JsonCodec, Recorded}
 
-final class ReleaseOrderReplay extends ReplayAdapter[ReleaseOrder]:
+import scala.concurrent.Future
 
-  def handler: String = "release-order"
+final class ReleaseOrderReplay
+    extends HandlerReplay[ReleaseOrder, OrderRelease](ReleaseOrderReplay.description, ReleaseOrderReplay.codec) {
 
-  def states: java.util.Set[String] = java.util.Set.of("RELEASED", "PARTIALLY_RELEASED")
+  private val stock = fake[StockReleaseClient]("inventory")
 
-  def input(recordedInput: String): ReleaseOrder = decode[ReleaseOrder](recordedInput).toTry.get
+  protected def handle(order: ReleaseOrder, recorded: Recorded): Future[OrderRelease] =
+    Future.successful(new ReleaseOrderHandler(recorded(stock)).handle(order))
+}
 
-  def replay(order: ReleaseOrder, calls: RecordedCalls): String =
-    ReleaseOrderHandler(request =>
-      decode[ReleaseReceipt](calls.answer("inventory", "release", request.asJson.noSpaces)).toTry.get
-    ).handle(order).asJson.noSpaces
+object ReleaseOrderReplay {
 
-  override def rules: java.util.List[Rule] = java.util.List.of(
-    Rule.ignore("call:inventory.release:request/traceId").approved("a trace id is generated per call")
+  private val description = Description(
+    handler = "release-order",
+    states = Set("RELEASED", "PARTIALLY_RELEASED"),
+    rules = List(Rule.ignore("call:inventory.release:request/traceId").approved("a trace id is generated per call"))
   )
+
+  private val codec = JsonCodec.of(
+    Circe.entry[ReleaseOrder],
+    Circe.entry[OrderRelease],
+    Circe.entry[StockRelease],
+    Circe.entry[ReleaseReceipt]
+  )
+}

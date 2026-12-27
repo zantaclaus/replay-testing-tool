@@ -1,4 +1,6 @@
 :root {
+  color-scheme: light;
+
   --font-sans: 'Public Sans', Inter, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
@@ -9,10 +11,18 @@
   --color-text-faint: #919eab;
   --color-line: rgba(145, 158, 171, 0.3);
   --color-line-soft: rgba(145, 158, 171, 0.12);
+  --color-line-strong: rgba(145, 158, 171, 0.4);
   --color-field-line: #848f9b;
-  --color-table-head: #f4f6f8;
+  --color-neutral: #f4f6f8;
+  --color-neutral-strong: #e4e8ec;
   --color-hover: rgba(145, 158, 171, 0.08);
+  --color-highlight: rgba(145, 158, 171, 0.12);
   --color-active: rgba(145, 158, 171, 0.16);
+  --color-inverse: #1c252e;
+  --color-inverse-hover: #454f5b;
+  --color-on-inverse: #ffffff;
+  --color-on-fill: #ffffff;
+  --color-scrim: rgba(28, 37, 46, 0.32);
 
   --accent-fill: #020617;
   --accent-text: #020617;
@@ -29,12 +39,20 @@
   --tone-info-tint: rgba(0, 184, 217, 0.16);
   --tone-info-text: #005f5a;
   --tone-info-fill: #009689;
+  --tone-info-surface: #e6f8fc;
+  --tone-info-on-surface: #022f2e;
   --tone-warn-tint: rgba(255, 171, 0, 0.16);
   --tone-warn-text: #973c00;
   --tone-warn-fill: #e17100;
+  --tone-warn-surface: #fff5e0;
+  --tone-warn-on-surface: #7a2e00;
   --tone-red-tint: rgba(255, 86, 48, 0.16);
   --tone-red-text: #c10007;
   --tone-red-fill: #fb2c36;
+  --tone-red-line: rgba(255, 86, 48, 0.56);
+  --tone-red-mark: #e7000b;
+  --tone-red-surface: #ffede8;
+  --tone-red-on-surface: #82181a;
   --tone-purple-tint: rgba(142, 51, 255, 0.16);
   --tone-purple-text: #7008e7;
   --tone-purple-fill: #8e51ff;
@@ -43,6 +61,16 @@
   --verdict-expected-mismatch: #8e51ff;
   --verdict-mismatch: #fb2c36;
   --verdict-could-not-replay: #e17100;
+
+  --hour-finished: #454f5b;
+  --hour-progress: rgba(0, 150, 191, 0.32);
+
+  --step-claim: #c4cdd5;
+  --step-image: #919eab;
+  --step-jvm-start: #637381;
+  --step-wait: #46ecd5;
+  --step-replay: #009689;
+  --step-save: #005f5a;
 
   --radius-small: 6px;
   --radius-medium: 8px;
@@ -54,6 +82,7 @@
   --shadow-popover:
     0 0 2px 0 rgba(145, 158, 171, 0.24), -20px 20px 40px -4px rgba(145, 158, 171, 0.24);
   --shadow-key: 0 1px 2px rgba(145, 158, 171, 0.32);
+  --shadow-raised: 0 8px 16px -4px rgba(28, 37, 46, 0.24);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -70,4 +99,49 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-fast: 120ms;
   --duration-base: 220ms;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-page: #141a21;
+  --color-surface: #1c252e;
+  --color-text: #ffffff;
+  /* The design has #919eab here, which is 4.3:1 on a row filled with --color-active; this grey reaches 4.5:1. */
+  --color-text-muted: #95a2ae;
+  /* The design has #637381 here, which is 3.2:1 on a card; this is the nearest grey that reaches 4.5:1. */
+  --color-text-faint: #8492a0;
+  --color-field-line: #6c7a89;
+  --color-neutral: #28323d;
+  /* The design has #28323d here too, which leaves a striped bar with no stripes. */
+  --color-neutral-strong: #454f5b;
+  --color-inverse: #ffffff;
+  --color-inverse-hover: #c4cdd5;
+  --color-on-inverse: #1c252e;
+  --color-scrim: rgba(0, 0, 0, 0.56);
+
+  --accent-fill: #62748e;
+  --accent-text: #cbd5e1;
+  --accent-soft: rgba(145, 158, 171, 0.16);
+  --accent-tint: rgba(145, 158, 171, 0.24);
+
+  --tone-grey-text: #c4cdd5;
+  --tone-green-text: #5ee9b5;
+  --tone-info-text: #46ecd5;
+  --tone-info-surface: rgba(0, 184, 217, 0.12);
+  --tone-info-on-surface: #cbfbf1;
+  --tone-warn-text: #ffd230;
+  --tone-warn-surface: rgba(255, 171, 0, 0.12);
+  --tone-warn-on-surface: #fee685;
+  --tone-red-text: #ffa2a2;
+  --tone-red-surface: rgba(255, 86, 48, 0.12);
+  --tone-red-on-surface: #ffc9c9;
+  --tone-purple-text: #c4b4ff;
+
+  --hour-finished: #637381;
+
+  /* The design's dark greys for the first steps and its light teal for the last are under 3:1 on a card. */
+  --step-save: #cbfbf1;
+
+  --shadow-raised: 0 8px 16px -4px rgba(0, 0, 0, 0.24);
 }

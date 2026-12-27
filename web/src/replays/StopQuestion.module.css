@@ -6,7 +6,7 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
-  background: rgba(28, 37, 46, 0.32);
+  background: var(--color-scrim);
   animation: dim var(--duration-fast) var(--ease-out);
 }
 

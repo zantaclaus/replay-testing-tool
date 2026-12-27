@@ -6,7 +6,7 @@ type Props = {
   label: string;
   /** The id of the control inside, which the label names. */
   htmlFor: string;
-  /** The line under the field; turns red with `invalid`. */
+  /** The line under the field; with `invalid` it turns red and is announced at once. */
   hint?: ReactNode;
   invalid?: boolean;
   className?: string;
@@ -24,7 +24,7 @@ export function Field({ label, htmlFor, hint, invalid = false, className, childr
         {children}
       </div>
       {hint && (
-        <span id={`${htmlFor}-hint`} className={styles.hint}>
+        <span id={`${htmlFor}-hint`} role={invalid ? 'alert' : undefined} className={styles.hint}>
           {hint}
         </span>
       )}

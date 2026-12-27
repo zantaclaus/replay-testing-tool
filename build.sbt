@@ -120,14 +120,34 @@ lazy val tool = project
     )
   )
 
-lazy val sampleHandler = scalaModule ++ Seq(libraryDependencies ++= Seq(circeCore, circeParser))
+// The kit and the sample handlers are compiled with the Scala of the handlers the kit serves, not with the Scala of
+// the tool.
+lazy val scala2Module = Seq(
+  scalaVersion := scala213,
+  scalacOptions ++= Seq("-Wunused", "-Wvalue-discard", "-deprecation", "-feature", "-Werror", "-release", "17"),
+  libraryDependencies += munit % Test,
+  Test / fork := true
+)
 
-lazy val `sample-handler-v1` = project.dependsOn(`adapter-api` % Provided).settings(sampleHandler)
-lazy val `sample-handler-v2` = project.dependsOn(`adapter-api` % Provided).settings(sampleHandler)
+lazy val kit = project
+  .dependsOn(`adapter-api` % Provided)
+  .settings(
+    scala2Module,
+    name := "replay-kit",
+    description := "Writes the replay adapter of a Scala handler: derived fakes and a deterministic run loop"
+  )
+
+lazy val sampleHandler = scala2Module ++ Seq(
+  publish / skip := true,
+  libraryDependencies ++= Seq(circeGeneric, circeParser)
+)
+
+lazy val `sample-handler-v1` = project.dependsOn(kit, `adapter-api` % Provided).settings(sampleHandler)
+lazy val `sample-handler-v2` = project.dependsOn(kit, `adapter-api` % Provided).settings(sampleHandler)
 
 // The code of v2 with other rules: it compiles v2's sources, all but the rules file, next to a rules file of its own.
 lazy val `sample-handler-v2-approved` = project
-  .dependsOn(`adapter-api` % Provided)
+  .dependsOn(kit, `adapter-api` % Provided)
   .settings(
     sampleHandler,
     Compile / unmanagedSourceDirectories += (`sample-handler-v2` / Compile / scalaSource).value,
@@ -140,20 +160,30 @@ lazy val `sample-handler-v2-approved` = project
     }
   )
 
+/** The run-time class path of a sample handler, for a JVM that loads it in a class loader of its own. */
+def sampleClassPath(property: String, handler: Project) = Def.task {
+  val classPath = (handler / Runtime / fullClasspath).value.map(_.data)
+  s"-D$property=${classPath.mkString(java.io.File.pathSeparator)}"
+}
+
+// The sample handlers are built with another Scala than the generator, so it has none of them on its class path: it
+// loads v1 from the class path named here and runs it through its adapters.
 lazy val `mock-data` = project
-  .dependsOn(`sample-handler-v1`, recording % "compile->compile;test->test", `adapter-api` % Test)
+  .dependsOn(recording % "compile->compile;test->test", `adapter-api`)
   .settings(
     scalaModule,
-    libraryDependencies ++= (mysql +: hadoopForParquetWriter) ++
+    libraryDependencies ++= (circeParser +: mysql +: hadoopForParquetWriter) ++
       (testcontainers ++ mysqlContainer ++ minioContainer).map(_ % Test),
     // The loader runs in a JVM of its own, small enough to show that its memory does not grow with an hour, and
     // from the repository root, so a relative --planted path lands where the caller expects.
     run / fork := true,
-    run / javaOptions += "-Xmx768m",
+    run / javaOptions ++= Seq("-Xmx768m", sampleClassPath("replay.sampleHandlerV1", `sample-handler-v1`).value),
     run / baseDirectory := (ThisBuild / baseDirectory).value,
-    // One test holds the oracle's triggers against v2 itself. v2 shares its class names with v1, so it cannot be on
-    // the class path and is loaded from its folder.
-    Test / javaOptions += s"-Dreplay.sampleHandlerV2=${(`sample-handler-v2` / Compile / products).value.head}"
+    // One test holds the oracle's triggers against v2 itself.
+    Test / javaOptions ++= Seq(
+      sampleClassPath("replay.sampleHandlerV1", `sample-handler-v1`).value,
+      sampleClassPath("replay.sampleHandlerV2", `sample-handler-v2`).value
+    )
   )
 
 lazy val JacocoAgent = config("jacocoAgent").hide
@@ -173,6 +203,7 @@ lazy val root = project
     engine,
     `image-build`,
     tool,
+    kit,
     `sample-handler-v1`,
     `sample-handler-v2`,
     `sample-handler-v2-approved`,

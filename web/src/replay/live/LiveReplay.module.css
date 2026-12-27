@@ -48,18 +48,18 @@
 
 .done .number {
   background: var(--accent-fill);
-  color: #ffffff;
+  color: var(--color-on-fill);
 }
 
 .current .number {
   background: var(--tone-info-fill);
-  color: #ffffff;
+  color: var(--color-on-fill);
   box-shadow: 0 0 0 5px var(--tone-info-tint);
 }
 
 .waiting .number {
-  background: var(--color-text);
-  color: #ffffff;
+  background: var(--color-inverse);
+  color: var(--color-on-inverse);
 }
 
 .stepWords {
@@ -231,7 +231,7 @@
 
 .mine {
   background: var(--accent-fill);
-  color: #ffffff;
+  color: var(--color-on-fill);
 }
 
 .runsDone {
@@ -252,7 +252,11 @@
   display: block;
   height: 8px;
   border-radius: var(--radius-pill);
-  background: repeating-linear-gradient(135deg, #f4f6f8 0 6px, #e4e8ec 6px 12px);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--color-neutral) 0 6px,
+    var(--color-neutral-strong) 6px 12px
+  );
 }
 
 .head {

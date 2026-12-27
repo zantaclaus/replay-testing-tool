@@ -48,7 +48,7 @@ trait QueueSuite extends EmptyDatabase:
 
   /** Stop, as the API does it. */
   def stop(replay: UUID): IO[Unit] =
-    Replays(transactor, _ => IO.pure(Left(ImageProblem.UnknownImage)), defaultLanes = 4, supportedAdapterApi = 1)
+    Replays(transactor, _ => IO.pure(Left(ImageProblem.UnknownImage)), lanes = 4, supportedAdapterApi = 1)
       .stop(replay)
       .map(stopped => assertEquals(stopped, Right(())))
 

@@ -13,7 +13,7 @@ it('a queued replay waits at the first step, with its place in the queue', () =>
     'Queued: Position 3 (waiting)',
     'Running: 3 hours (next)',
     'Finalizing: Builds the report (next)',
-    'Done: Sign-off answer (next)',
+    'Done: The report (next)',
   ]);
 });
 
@@ -40,7 +40,7 @@ it('a finalizing replay has replayed its hours and is building the report', () =
   expect(told(finalizing).slice(1)).toEqual([
     'Running: 4 hours (done)',
     'Finalizing: Building the report (current)',
-    'Done: Sign-off answer (next)',
+    'Done: The report (next)',
   ]);
 });
 

@@ -1,8 +1,9 @@
 # mock-data
 
-Generates the recorded runs of the playground. It runs the real `sample-handler-v1` handlers over generated orders
-with simulated services, records every run as production would, and writes the export to the bucket and the same rows
-to the warehouse table `task_runs`. Everything is a function of the seed, the hour, the peak and the rates.
+Generates the recorded runs of the playground. It loads the real `sample-handler-v1`, runs its handlers through their
+replay adapters over generated orders with simulated services, records every run as production would, and writes the
+export to the bucket and the same rows to the warehouse table `task_runs`. Everything is a function of the seed, the
+hour, the peak and the rates.
 
 ```
 scripts/load-mock-data.sh                                   # 3 days into the compose playground

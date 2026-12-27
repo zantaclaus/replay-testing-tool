@@ -3,6 +3,5 @@
   "handler" : "allocate-order",
   "from" : "2026120800",
   "to" : "2026120802",
-  "lanes" : 8,
   "coverage" : true
 }

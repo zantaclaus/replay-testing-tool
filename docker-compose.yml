@@ -27,9 +27,6 @@ x-tool: &tool
     WAREHOUSE_URL: jdbc:mysql://mysql:3306/warehouse
     WAREHOUSE_USER: replay-tool
     WAREHOUSE_PASSWORD: replay-tool-secret
-    # The default asks for 3 full days before a replay is ready to sign off. The playground asks for none, so the
-    # 3-hour replay of the end-to-end tests can be ready.
-    SIGN_OFF_MIN_FULL_DAYS: 0
   depends_on:
     postgres:
       condition: service_healthy

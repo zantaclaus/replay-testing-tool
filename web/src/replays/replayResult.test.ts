@@ -12,16 +12,14 @@ it('a replay that ended without a single run has nothing to report', () => {
   expect(replayResult(failed)).toEqual({ reported: false, text: 'No runs replayed' });
 });
 
-it('a replay that is ready to sign off has no Mismatch', () => {
-  const ready = aReplay('done', {
-    readyToSignOff: true,
+it('a replay whose runs all match has no Mismatch', () => {
+  const clean = aReplay('done', {
     hours: hourCounts({ total: 3, finished: 3 }),
     totals: totals({ matched: 116791 }),
   });
 
-  expect(replayResult(ready)).toMatchObject({
+  expect(replayResult(clean)).toMatchObject({
     reported: true,
-    ready: true,
     text: 'No Mismatch',
     hasMismatch: false,
     summary: '116,791 Match',
@@ -29,14 +27,12 @@ it('a replay that is ready to sign off has no Mismatch', () => {
 });
 
 it('a replay with Mismatch runs counts them', () => {
-  const notReady = aReplay('done', {
-    readyToSignOff: false,
+  const withMismatch = aReplay('done', {
     hours: hourCounts({ total: 24, finished: 24 }),
     totals: totals({ matched: 9000, mismatch: 1352 }),
   });
 
-  expect(replayResult(notReady)).toMatchObject({
-    ready: false,
+  expect(replayResult(withMismatch)).toMatchObject({
     text: '1,352 Mismatch',
     hasMismatch: true,
   });
@@ -48,5 +44,5 @@ it('a replay whose hours did not all finish has a partial result', () => {
     totals: totals({ matched: 500, mismatch: 2240 }),
   });
 
-  expect(replayResult(stopped)).toMatchObject({ ready: false, text: 'Partial, 2,240 Mismatch' });
+  expect(replayResult(stopped)).toMatchObject({ text: 'Partial, 2,240 Mismatch' });
 });

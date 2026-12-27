@@ -4,7 +4,7 @@ import io.circe.Codec
 import replay.tool.replays.Totals
 
 /** What a replay found, built once when all its hours have ended and stored with the replay. It speaks for the hours
-  * that finished; the sign-off says whether that is all of them.
+  * that finished; `hours` says which those are.
   *
   * @param groups
   *   by run count, largest first, then by reason
@@ -19,6 +19,5 @@ final case class Report(
     rules: List[RuleRuns],
     hours: List[ReportHour],
     coverage: Coverage,
-    signOff: SignOff,
     warnings: List[ReportWarning]
 ) derives Codec.AsObject

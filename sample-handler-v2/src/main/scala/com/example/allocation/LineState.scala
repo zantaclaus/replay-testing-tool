@@ -1,6 +1,7 @@
 package com.example.allocation
 
-import io.circe.{Codec, Decoder, Encoder}
+import io.circe.Codec
+import io.circe.generic.semiauto.{deriveDecoder, deriveEncoder}
 
 final case class LineState(
     sku: String,
@@ -13,9 +14,10 @@ final case class LineState(
     total: BigDecimal
 )
 
-object LineState:
+object LineState {
   // A line that got nothing has no warehouse id, and says so by leaving the field out.
-  given Codec.AsObject[LineState] = Codec.AsObject.from(
-    Decoder.derived[LineState],
-    Encoder.AsObject.derived[LineState].mapJsonObject(_.filter((_, value) => !value.isNull))
+  implicit val codec: Codec.AsObject[LineState] = Codec.AsObject.from(
+    deriveDecoder[LineState],
+    deriveEncoder[LineState].mapJsonObject(_.filter { case (_, value) => !value.isNull })
   )
+}

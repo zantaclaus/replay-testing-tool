@@ -5,7 +5,6 @@ export type ReplayResult =
   | { reported: false; text: string }
   | {
       reported: true;
-      ready: boolean;
       /** `No Mismatch`, `96 Mismatch` or, when not every hour finished, `Partial, 96 Mismatch`. */
       text: string;
       hasMismatch: boolean;
@@ -26,7 +25,6 @@ export function replayResult(replay: ReplaySummary): ReplayResult {
   const shares = verdictShares(replay.totals);
   return {
     reported: true,
-    ready: replay.readyToSignOff === true,
     text: partial ? `Partial, ${mismatches}` : mismatches,
     hasMismatch: mismatch > 0,
     shares,

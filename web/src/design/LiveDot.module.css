@@ -29,5 +29,5 @@
 }
 
 .white {
-  --fill: #ffffff;
+  --fill: var(--color-on-fill);
 }

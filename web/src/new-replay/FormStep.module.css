@@ -38,7 +38,7 @@
 
 .done {
   background: var(--accent-fill);
-  color: #ffffff;
+  color: var(--color-on-fill);
   box-shadow: none;
 }
 

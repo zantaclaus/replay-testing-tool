@@ -2,7 +2,7 @@ import type { Group } from '../../api/report';
 import { sampleReport } from '../../test/replays';
 import { filterGroups, groupKey, groupSpan, sortGroups, verdictChips } from './groups';
 
-const groups = () => sampleReport('done-not-ready.coverage-off').groups;
+const groups = () => sampleReport('done.coverage-off').groups;
 
 const told = (list: Group[]) => list.map((group) => `${group.runs} ${group.reason.detail}`);
 

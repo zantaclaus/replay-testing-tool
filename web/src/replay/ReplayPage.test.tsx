@@ -12,7 +12,7 @@ function open(name: string, tab = 'overview', changes: Record<string, unknown> =
 }
 
 it('says the replay is loading until the tool answers', () => {
-  open('done-ready');
+  open('done');
 
   expect(screen.getByRole('status', { name: 'Loading the replay' })).toBeVisible();
 });
@@ -29,7 +29,7 @@ it('says so when the replay is not known', async () => {
 });
 
 it('asks for the replay again on "Try again" after it could not be loaded', async () => {
-  const { id, routes } = replayRoutes('done-ready');
+  const { id, routes } = replayRoutes('done');
   const detail = routes[`GET /replays/${id}`];
   routes[`GET /replays/${id}`] = answer(500, { error: 'internal error' });
   fakeApi(routes);
@@ -45,7 +45,7 @@ it('asks for the replay again on "Try again" after it could not be loaded', asyn
 });
 
 it('a tab the page does not have is not found', async () => {
-  const { id, routes } = replayRoutes('done-ready');
+  const { id, routes } = replayRoutes('done');
   fakeApi(routes);
 
   renderApp(`/replays/${id}/latency`);
@@ -192,7 +192,7 @@ it('says so when the replay could not be stopped', async () => {
 });
 
 it('a replay that has ended cannot be stopped and can be replayed again with coverage on', async () => {
-  open('done-not-ready.coverage-off');
+  open('done.coverage-off');
 
   const again = await screen.findByRole('link', { name: 'Replay again' });
   const query = new URLSearchParams(again.getAttribute('href')?.split('?')[1]);
@@ -200,14 +200,13 @@ it('a replay that has ended cannot be stopped and can be replayed again with cov
     handler: 'allocate-order',
     from: '2026120800',
     to: '2026120802',
-    lanes: '8',
   });
   expect(query.has('coverage')).toBe(false);
   expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
 });
 
 it('Copy link puts the address of the page on the clipboard and says so', async () => {
-  const { user } = open('done-ready');
+  const { user } = open('done');
 
   await user.click(await screen.findByRole('button', { name: 'Copy link' }));
 
@@ -216,31 +215,22 @@ it('Copy link puts the address of the page on the clipboard and says so', async 
   expect(await navigator.clipboard.readText()).toBe(window.location.href);
 });
 
-it('a replay that is ready shows every check passing and no banner', async () => {
-  open('done-ready');
+it('a replay whose every hour finished shows its report without a banner', async () => {
+  open('done');
 
-  expect(await screen.findByRole('heading', { name: 'Ready to sign off' })).toBeVisible();
-  expect(screen.getByText('All 5 checks pass.')).toBeVisible();
-  expect(list('Sign-off checks').getAllByRole('listitem')).toHaveLength(5);
-  expect(screen.getByRole('heading', { name: '100% Match' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: '100% Match' })).toBeVisible();
+  expect(screen.getByText('Every run is a Match')).toBeVisible();
   expect(screen.queryByText(/^Partial report/)).not.toBeInTheDocument();
 });
 
-it('a replay that is not ready shows each check with its threshold and what it got', async () => {
-  open('done-not-ready.coverage-off');
+it('a done replay with a failed hour says its report is partial', async () => {
+  open('done.coverage-off');
 
-  expect(await screen.findByRole('heading', { name: 'Not ready to sign off' })).toBeVisible();
-  const [everyHour, errorShare, fullDays] = list('Sign-off checks').getAllByRole('listitem');
-  expect(everyHour).toHaveTextContent('Every hour finished');
-  expect(everyHour).toHaveTextContent('2 of 3 finished');
-  expect(errorShare).toHaveTextContent('Error share at most 1%');
-  expect(errorShare).toHaveTextContent('0.013%');
-  expect(fullDays).toHaveTextContent('At least 3 full days replayed');
-  expect(screen.getByText('Partial report: 1 of 3 hours failed')).toBeVisible();
+  expect(await screen.findByText('Partial report: 1 of 3 hours failed')).toBeVisible();
 });
 
 it('the overview shows the Match share and the runs of each other verdict', async () => {
-  open('done-not-ready.coverage-off');
+  open('done.coverage-off');
 
   const verdicts = await card('98.90% Match');
   expect(verdicts.getByText(/of 79,841 runs$/)).toHaveTextContent('78,970 of 79,841 runs');
@@ -254,17 +244,16 @@ it('the overview shows the Match share and the runs of each other verdict', asyn
   expect(verdicts.getByText(/623 runs · 0\.78% · 1 group/)).toBeVisible();
 });
 
-it('a check leads to the tab that explains it', async () => {
-  const { id, user, address } = open('done-not-ready.coverage-off');
+it('a verdict of the overview leads to its groups', async () => {
+  const { id, user, address } = open('done.coverage-off');
 
-  await user.click(await screen.findByRole('link', { name: /Coverage measured/ }));
+  await user.click((await card('98.90% Match')).getByRole('link', { name: /^Mismatch/ }));
 
-  expect(address()).toBe(`/replays/${id}/coverage`);
-  expect(await screen.findByRole('heading', { name: 'Coverage off' })).toBeVisible();
+  expect(address()).toBe(`/replays/${id}/not-a-match?verdict=mismatch`);
 });
 
 it('the overview charts the runs that are not a Match per hour', async () => {
-  open('done-not-ready.coverage-off');
+  open('done.coverage-off');
 
   expect(await screen.findByRole('heading', { name: 'Not a Match per hour' })).toBeVisible();
   expect(
@@ -275,7 +264,7 @@ it('the overview charts the runs that are not a Match per hour', async () => {
 });
 
 it('a replay with coverage off offers to replay again with coverage', async () => {
-  open('done-not-ready.coverage-off');
+  open('done.coverage-off');
 
   const coverage = await card('Coverage');
   expect(await coverage.findByText('Off')).toBeVisible();
@@ -283,7 +272,7 @@ it('a replay with coverage off offers to replay again with coverage', async () =
 });
 
 it('the overview sums up measured coverage and names the files with gaps', async () => {
-  open('done-ready');
+  open('done');
 
   const coverage = await card('Coverage');
   expect(await coverage.findByText('97.76%')).toBeVisible();
@@ -304,7 +293,7 @@ it('a failed replay names its failure above a report without runs', async () => 
 });
 
 it('the overview of a replay with a failed hour names the hour, why it failed and its attempts', async () => {
-  const { id } = open('done-not-ready.coverage-off');
+  const { id } = open('done.coverage-off');
 
   const [failed] = (await card('Failed hours')).getAllByRole('row').slice(1);
   expect(failed).toHaveTextContent('8 Dec 02:00');
@@ -342,7 +331,7 @@ it('a stopped replay says how far it got and reports the hours that finished', a
 });
 
 it('the tabs carry what each holds, and the open one is marked', async () => {
-  open('done-not-ready.coverage-off', 'rules');
+  open('done.coverage-off', 'rules');
 
   const tabs = within(await screen.findByRole('navigation', { name: 'Report' }));
   expect(tabs.getByRole('link', { name: /^Rules/ })).toHaveAttribute('aria-current', 'page');
@@ -352,7 +341,7 @@ it('the tabs carry what each holds, and the open one is marked', async () => {
 });
 
 it('a tab opens at an address of its own', async () => {
-  const { id, user, address } = open('done-not-ready.coverage-off');
+  const { id, user, address } = open('done.coverage-off');
 
   await user.click(await screen.findByRole('link', { name: 'Hours 1 failed' }));
 

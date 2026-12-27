@@ -4,15 +4,17 @@ The Replay Tool proves that a rewritten task handler behaves like the one in pro
 through the new code, answers the new code's calls from the recording, compares what the new code produced with what
 production produced, and reports which runs match, which do not and why, and how much of the new code the replay ran.
 
-This repository holds the tool, a sample handler in two versions, a generator of mock recorded runs, and a playground
-that runs all of it on a laptop with `docker compose`. Nothing reaches outside the laptop at run time.
+This repository holds the tool, a kit for writing a handler's adapter in Scala, a sample handler in two versions, a
+generator of mock recorded runs, and a playground that runs all of it on a laptop with `docker compose`. Nothing
+reaches outside the laptop at run time.
 
 - What it must do: [docs/requirement.md](docs/requirement.md)
 - How it is built and why: [docs/architecture.md](docs/architecture.md)
-- The handler contract, and how to add a handler: [docs/adapter.md](docs/adapter.md)
+- The Scala kit, the handler contract, and how to add a handler: [docs/adapter.md](docs/adapter.md)
 - The HTTP API: [docs/api.md](docs/api.md)
 - Every setting: [docs/settings.md](docs/settings.md)
 - Measurements, and what was not done or done differently: [docs/measurements.md](docs/measurements.md)
+- How code is written here, for the next change: [docs/conventions.md](docs/conventions.md)
 
 ## From clone to a finished replay
 
@@ -70,8 +72,7 @@ The mock data loader has users of its own, `mock-data-loader` in the bucket and 
 The tool never gets them. All credentials are playground values and are written out in `docker-compose.yml` and
 `compose/`.
 
-The playground starts each instance with `SIGN_OFF_MIN_FULL_DAYS=0`, so a replay of a few hours can be ready to sign
-off. Every other setting keeps its default.
+Every setting that has a default keeps it.
 
 `make up` over a running playground builds the image again from the cache and recreates a container only when the
 image or the compose file changed.
@@ -126,6 +127,7 @@ figures are then for that many.
 To run one Scala module or one suite:
 
 ```
+sbt kit/test
 sbt tool/test
 sbt "tool/testOnly replay.tool.queue.*"
 npm --prefix web test
@@ -134,16 +136,19 @@ npm --prefix web test
 ## Add a handler
 
 A handler is connected by one adapter class next to it, registered in
-`META-INF/services/replay.adapter.ReplayAdapter`, plus its rules. The guide is "Add a handler" in
+`META-INF/services/replay.adapter.ReplayAdapter`, plus its rules. A handler written in Scala 2.13 writes that class
+with the kit: a description, the codecs of its own JSON library, one line per client trait and one method. A handler
+in another language implements the Java contract directly. The guide is "Add a handler" in
 [docs/adapter.md](docs/adapter.md); `sample-handler-v1` is a handler that followed it.
 
-A handler repository needs two things from this one. Neither is published by this build: a shared repository and a
+A handler repository needs three things from this one. None is published by this build: a shared repository and a
 registry for them need an address and credentials that are the owner's to give.
 
-- **The contract jar**, `io.replay:replay-adapter-api`, to compile the adapter against. `sbt
-  adapter-api/publishLocal` puts
-  it in the local Ivy repository. Publishing it to a shared repository needs a `publishTo`, which this build does not
-  set.
+- **The contract jar**, `io.replay:replay-adapter-api`, to compile the adapter against, as `provided`. `sbt
+  adapter-api/publishLocal` puts it in the local Ivy repository. Publishing it to a shared repository needs a
+  `publishTo`, which this build does not set.
+- **The kit**, `io.replay:replay-kit` for Scala 2.13, as a normal dependency that goes into the image. `sbt
+  kit/publishLocal` puts it in the local Ivy repository. An adapter written against the contract does not need it.
 - **The image-build command**, which its CI job runs after the jars are built. As a container:
 
   ```
@@ -173,6 +178,7 @@ registry that asks who is reading, give the tool its own `REGISTRY_USER` and `RE
 | Path | Holds |
 |---|---|
 | `adapter-api/` | the handler contract. Java 17, no dependencies |
+| `kit/` | the Scala kit a handler's adapter is written with: derived fakes, a run loop, a recording for unit tests. Scala 2.13 |
 | `domain/` | the shared vocabulary: hour, verdict, reason, difference, rule pattern |
 | `protocol/` | the frames between the tool and the replay JVM |
 | `recording/` | reading the export: hour folders, the Parquet schema, row groups in ranges from S3, runs in batches |
@@ -181,15 +187,15 @@ registry that asks who is reading, give the tool its own `REGISTRY_USER` and `RE
 | `image-build/` | the CLI that builds a replay image and pushes it |
 | `tool/` | the service: API, queue, replay JVM supervisor, images, coverage, report, speed test |
 | `web/` | the pages (React, TypeScript) |
-| `e2e/` | end-to-end tests against the playground (Playwright) |
-| `sample-handler-v1/`, `-v2/`, `-v2-approved/` | the handler under test with its adapter; stands in for another repository |
+| `e2e/` | end-to-end tests against a compose stack of their own (Playwright) |
+| `sample-handler-v1/`, `-v2/`, `-v2-approved/` | the handler under test with its adapter, written with the kit in Scala 2.13; stands in for another repository |
 | `mock-data/` | the generator of mock recorded runs |
 | `contract/` | one sample per API body, checked by the Scala codecs and by the pages |
 | `design/` | the design the pages follow |
 | `Dockerfile` | the tool's image, and the image-build command's |
 | `docker-compose.yml`, `compose/` | the playground, and what its services start with |
 | `scripts/` | what the `make` targets run |
-| `docs/` | requirement, architecture, adapter, API, settings, measurements |
+| `docs/` | requirement, architecture, adapter, API, settings, measurements, conventions |
 
 `sbt stage` lays out what the images copy: `target/stage/tool/`, `target/stage/engine/`,
 `target/stage/image-build/` and `target/stage/jacocoagent.jar`.

@@ -23,7 +23,7 @@ it('the list of replays is asked again every 30 s once every replay has ended, f
 it('a replay is asked again every 3 s while it is queued or running, and not once it has ended', () => {
   expect(pollOf.replay(detail('replay.queued'))).toBe(3_000);
   expect(pollOf.replay(detail('replay.running'))).toBe(3_000);
-  expect(pollOf.replay(detail('replay.done-ready'))).toBe(false);
+  expect(pollOf.replay(detail('replay.done'))).toBe(false);
   expect(pollOf.replay(detail('replay.failed'))).toBe(false);
   expect(pollOf.replay(detail('replay.stopped'))).toBe(false);
 });

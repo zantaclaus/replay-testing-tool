@@ -13,7 +13,6 @@ import { isImageReference, pinReference } from './imageReference';
 import type { Prefill } from './prefill';
 
 export const MAX_HOURS = 744;
-export const MAX_LANES = 64;
 
 /** The New replay form as its fields hold it. The end is the hour after the last one replayed. */
 export type ReplayForm = {
@@ -23,8 +22,6 @@ export type ReplayForm = {
   fromHour: number;
   endDate: string;
   endHour: number;
-  /** Empty for the instance's own number of lanes. */
-  lanes: string;
   coverage: boolean;
 };
 
@@ -42,7 +39,6 @@ export function initialForm(prefill: Prefill, now: Date): ReplayForm {
     fromHour: hourOfDay(from),
     endDate: dateOf(end),
     endHour: hourOfDay(end),
-    lanes: prefill.lanes ?? '',
     coverage: true,
   };
 }
@@ -62,13 +58,7 @@ export function rangeOf(form: ReplayForm): HourRange | undefined {
 export const handlerOf = (form: ReplayForm, image: Image | undefined) =>
   image?.handlers.includes(form.handler) ? form.handler : undefined;
 
-function lanesOf(form: ReplayForm): number | undefined | 'invalid' {
-  if (form.lanes.trim() === '') return undefined;
-  const lanes = Number(form.lanes);
-  return Number.isInteger(lanes) && lanes >= 1 && lanes <= MAX_LANES ? lanes : 'invalid';
-}
-
-const STEPS = ['image', 'handler', 'hours', 'lanes'] as const;
+const STEPS = ['image', 'handler', 'hours'] as const;
 
 export type Step = (typeof STEPS)[number];
 
@@ -83,14 +73,12 @@ export type FormCheck = {
 export function checkForm(form: ReplayForm, image: Image | undefined): FormCheck {
   const range = rangeOf(form);
   const handler = handlerOf(form, image);
-  const lanes = lanesOf(form);
   const problems = {
     image: imageProblem(form.image.trim(), image),
     handler: handler ? undefined : 'Pick a handler.',
     hours: hoursProblem(range),
-    lanes: lanes === 'invalid' ? `Lanes must be a whole number from 1 to ${MAX_LANES}.` : undefined,
   };
-  const ready = image && handler && range && lanes !== 'invalid' && !firstProblem({ problems });
+  const ready = image && handler && range && !firstProblem({ problems });
   return {
     problems,
     request: ready
@@ -99,7 +87,6 @@ export function checkForm(form: ReplayForm, image: Image | undefined): FormCheck
           handler,
           from: range.from,
           to: range.to,
-          lanes,
           coverage: form.coverage,
         }
       : undefined,

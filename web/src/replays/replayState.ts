@@ -75,9 +75,9 @@ export function replayStateInShort(replay: ReplaySummary): { label: string; tone
     case 'finalizing':
       return { label: 'Finalizing', tone: 'purple' };
     case 'done':
-      return replay.readyToSignOff
-        ? { label: 'Ready', tone: 'green' }
-        : { label: 'Not ready', tone: 'red' };
+      return replay.totals.mismatch > 0
+        ? { label: `${replay.totals.mismatch.toLocaleString('en-US')} Mismatch`, tone: 'red' }
+        : { label: 'Done', tone: 'grey' };
     case 'failed':
       return { label: 'Failed', tone: 'red' };
     case 'stopped':

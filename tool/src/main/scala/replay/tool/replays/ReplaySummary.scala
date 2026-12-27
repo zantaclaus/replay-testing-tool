@@ -19,8 +19,6 @@ import java.util.UUID
   *   only while `queued`: 1 is next in line
   * @param totals
   *   of the hours that have finished so far
-  * @param readyToSignOff
-  *   the report's sign-off answer, once there is a report
   */
 final case class ReplaySummary(
     id: UUID,
@@ -37,6 +35,5 @@ final case class ReplaySummary(
     finishedAt: Option[Instant],
     queuePosition: Option[Int],
     hours: HourStatusCounts,
-    totals: Totals,
-    readyToSignOff: Option[Boolean]
+    totals: Totals
 ) derives Codec.AsObject

@@ -2,7 +2,6 @@ package replay.tool.replays
 
 import replay.domain.Hour
 import replay.tool.images.Image
-import replay.tool.settings.ReplaySettings
 
 import java.time.Duration
 
@@ -16,11 +15,6 @@ private[replays] object StartChecks:
     if hours < 1 then Left(StartRefusal.FromAfterTo)
     else if hours > MaxHours then Left(StartRefusal.TooManyHours)
     else Right(())
-
-  /** The lanes the replay runs with: the request's, or `default` when it names none. */
-  def lanes(request: StartReplay, default: Int): Either[StartRefusal, Int] =
-    val lanes = request.lanes.getOrElse(default)
-    Either.cond(1 <= lanes && lanes <= ReplaySettings.MaxLanes, lanes, StartRefusal.InvalidLanes)
 
   def image(request: StartReplay, image: Image, supportedAdapterApi: Int): Either[StartRefusal, Unit] =
     if image.adapterApi > supportedAdapterApi then Left(StartRefusal.AdapterApiUnsupported)

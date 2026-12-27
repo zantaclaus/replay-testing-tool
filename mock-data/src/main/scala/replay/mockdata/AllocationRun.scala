@@ -1,7 +1,7 @@
 package replay.mockdata
 
-import com.example.allocation.*
 import io.circe.Json
+import io.circe.parser.parse
 import io.circe.syntax.*
 
 import java.util.SplittableRandom
@@ -10,18 +10,16 @@ import java.util.SplittableRandom
 private[mockdata] final case class AllocationRun(
     input: Json,
     calls: Vector[RecordedCall],
-    allocation: OrderAllocation,
+    output: Json,
     changes: Set[PlantedChange]
 ):
-  def recording: Recording =
-    Recording.of(AllocationRun.TaskType, allocation.state, input, calls, allocation.asJson)
+  def recording: Recording = Recording.of(AllocationRun.TaskType, input, calls, output)
 
 private[mockdata] object AllocationRun:
 
   val TaskType = "allocate-order"
 
-  private val tiers = Vector.fill(5)(MemberTier.Standard) ++ Vector.fill(3)(MemberTier.Silver) ++
-    Vector.fill(2)(MemberTier.Gold)
+  private val tiers = Vector.fill(5)("STANDARD") ++ Vector.fill(3)("SILVER") ++ Vector.fill(2)("GOLD")
   private val lineCounts = Vector(1, 1, 1, 1, 2, 2, 2, 3, 3, 4)
   private val deliveryNotes = Vector(
     "leave with the guard at gate 2",
@@ -35,30 +33,24 @@ private[mockdata] object AllocationRun:
 
   /** Draws an order and the shop that serves it, and has v1's handler allocate it with every call recorded. */
   def drawn(random: SplittableRandom, memberId: String): AllocationRun =
-    val order = Order(
-      orderId = s"ORD-${random.nextInt(100_000_000, 1_000_000_000)}",
-      member = Member(memberId, random.pick(tiers)),
-      shippingRegion = random.pick(Catalogue.regions),
-      lines = lines(random)
+    val orderId = s"ORD-${random.nextInt(100_000_000, 1_000_000_000)}"
+    val member = Json.obj("id" -> memberId.asJson, "tier" -> random.pick(tiers).asJson)
+    val region = random.pick(Catalogue.regions)
+    val asked = lines(random)
+    val order = Json.obj(
+      "orderId" -> orderId.asJson,
+      "member" -> member,
+      "shippingRegion" -> region.asJson,
+      "lines" -> asked.map(line => Json.obj("sku" -> line.sku.asJson, "quantity" -> line.quantity.asJson)).asJson
     )
-    val shop = Shop.serving(order, random)
-    val recorder = new CallRecorder(() => random.uuid())
-    val handler = AllocateOrderHandler(
-      recorder.inventory(shop.inventory),
-      recorder.quota(shop.quota),
-      recorder.pricing(shop.pricing)
-    )
-    val allocation = handler.handle(order)
-    AllocationRun(
-      input(order, random),
-      recorder.calls,
-      allocation,
-      PlantedChange.triggered(order, shop.stock, allocation)
-    )
+    val shop = Shop.serving(region, asked, random)
+    val recorder = new CallRecorder(shop.answer, () => random.uuid())
+    val output = parse(SampleBuild.v1.replay(SampleHandler.AllocateOrder, order.noSpaces, recorder)).toTry.get
+    AllocationRun(input(order, random), recorder.calls, output, PlantedChange.triggered(asked, shop.stock, output))
 
-  private def lines(random: SplittableRandom): List[OrderLine] =
+  private def lines(random: SplittableRandom): List[AskedLine] =
     val skus = Iterator.continually(random.pick(Catalogue.skus)).distinct.take(random.pick(lineCounts)).toList
-    skus.map(OrderLine(_, quantity(random)))
+    skus.map(AskedLine(_, quantity(random)))
 
   /** Under 10 units, 10 to 24 and 25 or more each have their own volume discount. */
   private def quantity(random: SplittableRandom): Int =
@@ -68,7 +60,7 @@ private[mockdata] object AllocationRun:
     else random.nextInt(25, 41)
 
   // Free text inside an input: the adapter ignores the field, and a leak test has a canary to look for.
-  private def input(order: Order, random: SplittableRandom): Json =
+  private def input(order: Json, random: SplittableRandom): Json =
     if random.chance(WithDeliveryNote) then
-      order.asJsonObject.add("deliveryNote", Canary.mark(random.pick(deliveryNotes)).asJson).asJson
-    else order.asJson
+      order.mapObject(_.add("deliveryNote", Canary.mark(random.pick(deliveryNotes)).asJson))
+    else order

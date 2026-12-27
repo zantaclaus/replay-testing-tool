@@ -15,7 +15,7 @@ const hoursOf = (count: number, counts: Parameters<typeof totals>[0]): ReportHou
   }));
 
 it('a short replay has a column per hour, stacked by verdict', () => {
-  const series = notAMatchSeries(sampleReport('done-not-ready.coverage-off').hours);
+  const series = notAMatchSeries(sampleReport('done.coverage-off').hours);
 
   expect(series.per).toBe('hour');
   expect(series.columns.map(({ name, total }) => [name, total])).toEqual([

@@ -15,7 +15,7 @@ import java.util.UUID
 
 class StopReplaySpec extends PostgresSuite:
 
-  private def replays = Replays(transactor, _ => IO.pure(Right(image())), defaultLanes = 4, supportedAdapterApi)
+  private def replays = Replays(transactor, _ => IO.pure(Right(image())), lanes = 4, supportedAdapterApi)
 
   private def stopped(rows: ConnectionIO[UUID]): IO[(Either[StopRefusal, Unit], ReplayDetail)] =
     for

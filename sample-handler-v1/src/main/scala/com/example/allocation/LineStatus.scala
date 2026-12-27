@@ -1,6 +1,13 @@
 package com.example.allocation
 
-import io.circe.derivation.ConfiguredEnumCodec
+import io.circe.Codec
 
-enum LineStatus derives ConfiguredEnumCodec:
-  case Allocated, Backordered, Rejected
+sealed trait LineStatus
+
+object LineStatus {
+  case object Allocated extends LineStatus
+  case object Backordered extends LineStatus
+  case object Rejected extends LineStatus
+
+  implicit val codec: Codec[LineStatus] = EnumNames.codec(Allocated, Backordered, Rejected)
+}

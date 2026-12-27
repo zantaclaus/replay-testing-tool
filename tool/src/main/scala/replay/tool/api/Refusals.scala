@@ -14,7 +14,6 @@ private[api] object Refusals:
   def error(refusal: StartRefusal): ErrorWord = refusal match
     case StartRefusal.FromAfterTo => ErrorWord.FromAfterTo
     case StartRefusal.TooManyHours => ErrorWord.TooManyHours
-    case StartRefusal.InvalidLanes => ErrorWord.InvalidLanes
     case StartRefusal.NoImage(problem) => error(problem)
     case StartRefusal.AdapterApiUnsupported => ErrorWord.AdapterApiUnsupported
     case StartRefusal.HandlerNotInImage => ErrorWord.HandlerNotInImage

@@ -17,15 +17,15 @@ import java.util.UUID
   *
   * @param resolveImage
   *   from an image reference (a commit, a `PR-<n>` tag or a pin) to the image it names now
-  * @param defaultLanes
-  *   for a replay that does not say
+  * @param lanes
+  *   runs replayed at once, kept with every replay this instance starts
   * @param supportedAdapterApi
   *   the newest adapter-api version this tool's engine speaks
   */
 final class Replays(
     transactor: Transactor[IO],
     resolveImage: String => IO[Either[ImageProblem, Image]],
-    defaultLanes: Int,
+    lanes: Int,
     supportedAdapterApi: Int
 ):
 
@@ -33,7 +33,7 @@ final class Replays(
   def start(request: StartReplay): IO[Either[StartRefusal, ReplayStarted]] =
     val started =
       for
-        lanes <- EitherT.fromEither[IO](StartChecks.range(request) *> StartChecks.lanes(request, defaultLanes))
+        _ <- EitherT.fromEither[IO](StartChecks.range(request))
         image <- EitherT(resolveImage(request.image)).leftMap(StartRefusal.NoImage(_))
         _ <- EitherT.fromEither[IO](StartChecks.image(request, image, supportedAdapterApi))
         id <- EitherT.liftF(IO.randomUUID)

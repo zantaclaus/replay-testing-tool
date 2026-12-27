@@ -1,75 +1,78 @@
 package com.example.allocation
 
-import java.util.ServiceLoader
-
-import scala.jdk.CollectionConverters.*
-
 import munit.FunSuite
 import replay.adapter.{ReplayAdapter, Rule}
+import replay.kit.RecordedCallList
+import replay.kit.RecordedCallList.Call
 
-class AllocateOrderReplaySpec extends FunSuite:
+import java.util.ServiceLoader
+import scala.jdk.CollectionConverters._
+
+class AllocateOrderReplaySpec extends FunSuite {
 
   private val recordedInput =
     """{"orderId":"order-1","member":{"id":"member-1","tier":"GOLD"},"shippingRegion":"TH-CENTRAL",""" +
       """"lines":[{"sku":"TEA","quantity":3}]}"""
 
-  private val recordedAnswers = Map(
-    "inventory.lookup" -> """{"warehouse":"BKK-1","available":8}""",
-    "quota.reserve" -> """{"decision":"GRANTED","units":3}""",
-    "pricing.quote" -> """{"prices":[{"sku":"TEA","unitPrice":12.50}]}"""
-  )
+  private val inStock = Call("inventory", "lookup", """{"warehouse":"BKK-1","available":8}""")
+  private val granted = Call("quota", "reserve", """{"decision":"GRANTED","units":3}""")
+  private val priced = Call("pricing", "quote", """{"prices":[{"sku":"TEA","unitPrice":12.50}]}""")
 
   private val recordedOutput =
     """{"orderId":"order-1","state":"ALLOCATED","lines":[{"sku":"TEA","status":"ALLOCATED","warehouse":"BKK-1",""" +
       """"quantity":3,"backordered":0,"unitPrice":12.50,"discount":0.05,"total":35.63}],""" +
       """"summary":{"unitsAsked":3,"unitsAllocated":3,"unitsBackordered":0}}"""
 
-  private val adapter = AllocateOrderReplay()
+  private val adapter = new AllocateOrderReplay
 
-  test("an order with stock, quota and a price is allocated"):
-    val order = adapter.input(recordedInput)
+  test("an order with stock, quota and a price is allocated, and every listed call is asked") {
+    val calls = RecordedCallList.of(inStock, granted, priced)
 
-    val output = adapter.replay(order, (service, operation, _) => recordedAnswers(s"$service.$operation"))
+    val output = adapter.replay(adapter.input(recordedInput), calls)
 
-    assertEquals(output, recordedOutput)
+    assertEquals((output, calls.neverAsked), (recordedOutput, Nil))
+  }
 
-  test("each request reaches the recording as JSON, under the names production recorded"):
-    val asked = scala.collection.mutable.ListBuffer.empty[(String, String)]
+  test("each request reaches the recording as JSON, under the names production recorded") {
+    val calls = RecordedCallList.of(inStock, granted, priced)
 
-    adapter.replay(
-      adapter.input(recordedInput),
-      (service, operation, request) =>
-        asked += s"$service.$operation" -> request.replaceAll(""""traceId":"[^"]+"""", """"traceId":"<generated>"""")
-        recordedAnswers(s"$service.$operation")
-    )
+    adapter.replay(adapter.input(recordedInput), calls)
 
     assertEquals(
-      asked.toList,
+      calls.asked.map { asked =>
+        val request = asked.request.replaceAll(""""traceId":"[^"]+"""", """"traceId":"<generated>"""")
+        s"${asked.service}.${asked.operation}" -> request
+      },
       List(
         "inventory.lookup" -> """{"traceId":"<generated>","sku":"TEA","region":"TH-CENTRAL"}""",
         "quota.reserve" -> """{"traceId":"<generated>","memberId":"member-1","units":3}""",
         "pricing.quote" -> """{"traceId":"<generated>","region":"TH-CENTRAL","skus":["TEA"]}"""
       )
     )
+  }
 
-  test("a line that got nothing is written without a warehouse"):
-    val nothingInStock = recordedAnswers + ("inventory.lookup" -> """{"warehouse":"BKK-1","available":0}""")
+  test("a line that got nothing is written without a warehouse") {
+    val nothingInStock = inStock.copy(response = """{"warehouse":"BKK-1","available":0}""")
 
-    val output =
-      adapter.replay(adapter.input(recordedInput), (service, operation, _) => nothingInStock(s"$service.$operation"))
+    val output = adapter.replay(adapter.input(recordedInput), RecordedCallList.of(nothingInStock, granted, priced))
 
     assert(!output.contains("warehouse"))
+  }
 
-  test("an input that is not an order is refused"):
+  test("an input that is not an order is refused") {
     intercept[io.circe.Error](adapter.input("""{"orderId":"order-1","lines":"none"}"""))
+  }
 
-  test("the only rule ignores the trace id of every request"):
+  test("the only rule ignores the trace id of every request") {
     assertEquals(
-      adapter.rules.asScala.toList,
+      adapter.rules().asScala.toList,
       List(Rule.ignore("call:*.*:request/traceId").approved("a trace id is generated per call"))
     )
+  }
 
-  test("the image registers both of its handlers"):
-    val handlers = ServiceLoader.load(classOf[ReplayAdapter[?]]).asScala.map(_.handler).toList
+  test("the image registers both of its handlers") {
+    val handlers = ServiceLoader.load(classOf[ReplayAdapter[_]]).asScala.map(_.handler()).toList
 
     assertEquals(handlers, List("allocate-order", "release-order"))
+  }
+}

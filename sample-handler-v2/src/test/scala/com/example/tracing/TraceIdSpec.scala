@@ -5,14 +5,15 @@ import munit.FunSuite
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-class TraceIdSpec extends FunSuite:
+class TraceIdSpec extends FunSuite {
 
-  test("a trace id reads as a UUID"):
+  test("a trace id reads as a UUID") {
     val id = TraceId.next()
 
     assertEquals(UUID.fromString(id).toString, id)
+  }
 
-  test("threads that ask at the same time each get ids of their own"):
+  test("threads that ask at the same time each get ids of their own") {
     val idsPerThread = 10_000
     val ids = ConcurrentHashMap.newKeySet[String]()
     val threads = List.fill(8)(new Thread(() => (1 to idsPerThread).foreach(_ => ids.add(TraceId.next()))))
@@ -21,3 +22,5 @@ class TraceIdSpec extends FunSuite:
     threads.foreach(_.join())
 
     assertEquals(ids.size, 8 * idsPerThread)
+  }
+}

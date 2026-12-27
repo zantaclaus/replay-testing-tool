@@ -15,16 +15,15 @@ it('lists every replay with its hours, its status and its result', async () => {
 
   renderApp('/replays');
 
-  const notReady = within(await rowOf('3f9c2a71'));
-  expect(notReady.getByRole('link', { name: 'allocate-order' })).toHaveAttribute(
+  const partial = within(await rowOf('3f9c2a71'));
+  expect(partial.getByRole('link', { name: 'allocate-order' })).toHaveAttribute(
     'href',
     '/replays/3f9c2a71-6b1d-4e0a-9c57-2d8e4f6a1b03/overview',
   );
-  expect(notReady.getByText('8 Dec 00:00 - 8 Dec 03:00')).toBeVisible();
-  expect(notReady.getByText('Done')).toBeVisible();
-  expect(notReady.getByText('1 hour failed')).toBeVisible();
-  expect(notReady.getByText('Not ready')).toBeVisible();
-  expect(notReady.getByText('Partial, 96 Mismatch')).toBeVisible();
+  expect(partial.getByText('8 Dec 00:00 - 8 Dec 03:00')).toBeVisible();
+  expect(partial.getByText('Done')).toBeVisible();
+  expect(partial.getByText('1 hour failed')).toBeVisible();
+  expect(partial.getByText('Partial, 96 Mismatch')).toBeVisible();
   expect(replayRows()).toHaveLength(6);
 });
 
@@ -48,9 +47,9 @@ it('draws the verdicts of a finished replay as a bar that can be read aloud', as
 
   renderApp('/replays');
 
-  const ready = within(await rowOf('d4e8f1a3'));
-  expect(ready.getByRole('img', { name: '116,791 Match' })).toBeVisible();
-  expect(ready.getByText('No Mismatch')).toBeVisible();
+  const done = within(await rowOf('d4e8f1a3'));
+  expect(done.getByRole('img', { name: '116,791 Match' })).toBeVisible();
+  expect(done.getByText('No Mismatch')).toBeVisible();
 });
 
 it('says the list is loading until the tool answers', () => {
@@ -238,6 +237,6 @@ it('opens the New replay form filled from a replay on "Replay again"', async () 
   expect(screen.getByRole('heading', { name: 'Replay again' })).toBeVisible();
   expect(address()).toBe(
     '/replays/new?image=81c4a9d2e07b5f3a6c1d9e4b2a7f0c8d5e3b1a69&handler=allocate-order' +
-      '&from=2026120800&to=2026120802&lanes=8&again=d4e8f1a3-2b5c-4d6e-8f70-1a2b3c4d5e6f',
+      '&from=2026120800&to=2026120802&again=d4e8f1a3-2b5c-4d6e-8f70-1a2b3c4d5e6f',
   );
 });

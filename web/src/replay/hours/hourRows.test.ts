@@ -1,7 +1,7 @@
 import { sampleReport } from '../../test/replays';
 import { filterHours, hourChips, hourRow, hoursSum, isHourFilter } from './hourRows';
 
-const hours = () => sampleReport('done-not-ready.coverage-off').hours;
+const hours = () => sampleReport('done.coverage-off').hours;
 const hourAt = (index: number) => {
   const hour = hours()[index];
   if (!hour) throw new Error(`the sample has no hour ${index}`);

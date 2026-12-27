@@ -11,16 +11,13 @@ const roundingAlone = 'state:/lines/*/total';
 const renameAndRounding =
   'state:/lines/*/total, state:/lines/*/warehouse, state:/lines/*/warehouseId';
 
-test('a replay of v1 over three clean hours matches every run, measures coverage and is ready to sign off', async () => {
+test('a replay of v1 over three clean hours matches every run and measures coverage', async () => {
   const { replay, report } = await replayed(tool1, { image: tags.v1, handler, ...cleanHours });
 
   expect(replay.status).toBe('done');
   expect(report.totals).toMatchObject({ runs, matched: runs });
   expect(report.groups).toEqual([]);
   expect(report.coverage.status).toBe('measured');
-  expect(report.signOff.checks.filter((check) => !check.passed)).toEqual([]);
-  expect(report.signOff.ready).toBe(true);
-  expect(replay.readyToSignOff).toBe(true);
 });
 
 test('a replay of v2 over the same hours reports exactly the groups the loader planted', async () => {

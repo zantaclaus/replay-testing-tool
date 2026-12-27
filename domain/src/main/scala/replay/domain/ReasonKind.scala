@@ -14,7 +14,7 @@ enum ReasonKind(val word: String, val verdict: Verdict):
   case Difference extends ReasonKind("difference", Verdict.Mismatch)
   case ApprovedRules extends ReasonKind("approved rules", Verdict.ExpectedMismatch)
 
-  /** Replay errors count towards the error share of the sign-off. */
+  /** Replay errors are counted apart, as the error share of all runs. */
   def isReplayError: Boolean = this match
     case BadInput | Timeout | UnitFailed => true
     case _ => false

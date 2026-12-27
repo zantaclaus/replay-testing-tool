@@ -9,7 +9,6 @@ import replay.domain.{Description, Differences, Hour, Position, RuleHits, Verdic
 import replay.tool.images.Digest
 import replay.tool.queue.HourStatus
 import replay.tool.replays.Totals
-import replay.tool.settings.SignOffSettings
 
 import java.util.UUID
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
@@ -21,7 +20,6 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
   */
 private[report] final class ReportBuilder(
     transactor: Transactor[IO],
-    signOff: SignOffSettings,
     examplesPerGroup: Int,
     description: (Digest, String) => IO[Option[Description]],
     coverage: UUID => IO[CoverageOutcome]
@@ -48,7 +46,6 @@ private[report] final class ReportBuilder(
         described.toList.flatMap(_.rules).map(rule => RuleRuns(rule, ruleHits.of(rule))),
         hours,
         measured.coverage,
-        SignOff.of(hours, totals, measured.coverage, signOff),
         measured.warnings.distinct
       )
 

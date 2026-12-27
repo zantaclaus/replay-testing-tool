@@ -38,17 +38,29 @@ class ApiRoutesSpec extends CatsEffectSuite:
       assertEquals((answer.status, answer.body), (Status.Accepted, Some(sample("replays.start.response.json"))))
       assertEquals(requests, List(sampleAs[StartReplay]("replays.start.request.json")))
 
-  test("POST /replays takes a request that leaves lanes and coverage out"):
+  test("POST /replays takes a request that leaves coverage out"):
     val started = sampleAs[ReplayStarted]("replays.start.response.json")
     val api = unused.copy(startReplay = _ => IO.pure(Right(started)))
 
     asked(api, POST, uri"/replays", sampleText("replays.start.request.minimal.json")).map: answer =>
       assertEquals(answer.status, Status.Accepted)
 
+  test("POST /replays ignores lanes in a request: an older page still names them, and the instance sets them"):
+    val withLanes = sample("replays.start.request.json").mapObject(_.add("lanes", 65.asJson)).noSpaces
+    for
+      requests <- IO.ref(List.empty[StartReplay])
+      api = unused.copy(startReplay =
+        request => requests.update(_ :+ request).as(Right(sampleAs[ReplayStarted]("replays.start.response.json")))
+      )
+      answer <- asked(api, POST, uri"/replays", withLanes)
+      requests <- requests.get
+    yield
+      assertEquals(answer.status, Status.Accepted)
+      assertEquals(requests, List(sampleAs[StartReplay]("replays.start.request.json")))
+
   private val refusals = List(
     StartRefusal.FromAfterTo -> (Status.BadRequest, "from after to", "from"),
     StartRefusal.TooManyHours -> (Status.BadRequest, "more than 31 days", "to"),
-    StartRefusal.InvalidLanes -> (Status.BadRequest, "lanes not 1 to 64", "lanes"),
     StartRefusal.HandlerNotInImage -> (Status.BadRequest, "handler not in image", "handler"),
     StartRefusal.AdapterApiUnsupported -> (Status.BadRequest, "adapter-api unsupported", "image"),
     StartRefusal.NoImage(ImageProblem.InvalidReference) -> (Status.BadRequest, "invalid image reference", "image"),
@@ -122,8 +134,8 @@ class ApiRoutesSpec extends CatsEffectSuite:
   private val replaySamples = List(
     "replay.queued.json",
     "replay.running.json",
-    "replay.done-ready.json",
-    "replay.done-not-ready.coverage-off.json",
+    "replay.done.json",
+    "replay.done.coverage-off.json",
     "replay.failed.json",
     "replay.stopped.json"
   )

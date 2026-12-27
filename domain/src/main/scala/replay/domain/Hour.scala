@@ -38,10 +38,6 @@ object Hour:
       .flatMap(valid => Try(LocalDateTime.parse(valid, digits)).toOption)
       .map(of)
 
-  /** The dates of which all 24 hours are among `hours`. */
-  def fullDays(hours: Iterable[Hour]): Set[LocalDate] =
-    hours.toSet.groupBy(_.date).collect { case (date, ofDate) if ofDate.size == HoursPerDay => date }.toSet
-
   private def of(time: LocalDateTime): Hour = Hour(time.toLocalDate, time.getHour)
 
   given Ordering[Hour] = Ordering.by(_.text)

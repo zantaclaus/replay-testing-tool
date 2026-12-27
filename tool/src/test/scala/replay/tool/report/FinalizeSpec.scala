@@ -21,11 +21,11 @@ class FinalizeSpec extends EmptyDatabase:
   private val oneHourReport =
     val totals = Totals(VerdictCounts.oneMatch)
     val hours = List(ReportHour(midnight, HourStatus.Finished, None, attempts = 1, totals, None, None, None))
-    Report(totals, Nil, Nil, hours, Coverage.Off, SignOff.of(hours, totals, Coverage.Off, thresholds), Nil)
+    Report(totals, Nil, Nil, hours, Coverage.Off, Nil)
 
   /** A finalizer of a new instance that builds real reports. */
   private def finalizer(coverage: IO[CoverageOutcome] = IO.pure(CoverageOutcome(noGaps, Nil))): Finalize =
-    Finalize(transactor, UUID.randomUUID, queue, thresholds, examplesPerGroup = 3, (_, _) => IO.none, _ => coverage)
+    Finalize(transactor, UUID.randomUUID, queue, examplesPerGroup = 3, (_, _) => IO.none, _ => coverage)
 
   /** A finalizer of a new instance whose report is whatever `build` says. */
   private def finalizerThat(build: FinalizeClaim => IO[Report], heartbeat: FiniteDuration = queue.heartbeat): Finalize =
@@ -48,7 +48,7 @@ class FinalizeSpec extends EmptyDatabase:
   private def heartbeatOf(replay: UUID): IO[Option[java.time.Instant]] =
     run(sql"SELECT finalize_heartbeat_at FROM replay WHERE id = $replay".query[Option[java.time.Instant]].unique)
 
-  test("a replay whose hours have all ended is finalized: done, with its report, ended, and ready or not"):
+  test("a replay whose hours have all ended is finalized: done, with its report, and ended"):
     for
       replay <- allHoursEnded()
       didSomething <- finalizer().finalizeOne
@@ -57,18 +57,6 @@ class FinalizeSpec extends EmptyDatabase:
       assert(didSomething)
       assertEquals((ended.status, ended.failure, ended.finished), ("done", None, true))
       assertEquals(ended.report.map(_.groups.map(_.runs)), Some(List(1L)))
-      assertEquals(ended.signOffReady, ended.report.map(_.signOff.ready))
-
-  test("a replay that is ready to sign off is stored as ready"):
-    val noDaysAsked = thresholds.copy(minFullDays = 0)
-    val measured = (_: UUID) => IO.pure(CoverageOutcome(noGaps, Nil))
-    val finalize = Finalize(transactor, UUID.randomUUID, queue, noDaysAsked, 3, (_, _) => IO.none, measured)
-
-    for
-      replay <- allHoursEnded(coverage = true)
-      _ <- finalize.finalizeOne
-      ended <- run(ended(replay))
-    yield assertEquals(ended.signOffReady, Some(true))
 
   test("the stored report leaves out a field that has no value"):
     for

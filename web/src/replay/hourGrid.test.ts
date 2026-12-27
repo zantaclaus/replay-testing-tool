@@ -42,7 +42,7 @@ it('a running hour tells how far it is once its runs are counted', () => {
 });
 
 it('a failed hour names its failure and its attempts', () => {
-  const [day] = hourGrid(sampleReplay('done-not-ready.coverage-off').hours);
+  const [day] = hourGrid(sampleReplay('done.coverage-off').hours);
 
   expect(day?.cells[0]?.title).toBe('8 Dec 00:00, finished, 41,627 runs');
   expect(day?.cells[2]).toMatchObject({

@@ -27,8 +27,8 @@ it('lists the latest replays in the sidebar, each with where it stands', async (
 
   expect(await navigation().findByText('Queued, 3rd')).toBeVisible();
   expect(navigation().getByText('1/4 h')).toBeVisible();
-  expect(navigation().getByText('Ready')).toBeVisible();
-  expect(navigation().getByText('Not ready')).toBeVisible();
+  expect(navigation().getByText('Done')).toBeVisible();
+  expect(navigation().getByText('96 Mismatch')).toBeVisible();
   expect(navigation().getByRole('link', { name: 'All 6 replays' })).toHaveAttribute(
     'href',
     '/replays',
@@ -49,8 +49,19 @@ it('marks the replay on screen in the sidebar', async () => {
 
   renderApp('/replays/d4e8f1a3-2b5c-4d6e-8f70-1a2b3c4d5e6f/overview');
 
-  const ready = (await navigation().findByText('Ready')).closest('a');
-  expect(ready).toHaveAttribute('aria-current', 'page');
+  const done = (await navigation().findByText('Done')).closest('a');
+  expect(done).toHaveAttribute('aria-current', 'page');
+});
+
+it('switches between the light and the dark theme from the top bar', async () => {
+  fakeApi();
+  const { user } = renderApp('/service');
+
+  await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }));
+
+  expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+  await user.click(screen.getByRole('button', { name: 'Switch to light theme' }));
+  expect(document.documentElement).toHaveAttribute('data-theme', 'light');
 });
 
 it('opens the Overview tab for a replay address without a tab', async () => {

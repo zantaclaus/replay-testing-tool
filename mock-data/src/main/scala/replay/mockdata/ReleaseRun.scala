@@ -1,6 +1,7 @@
 package replay.mockdata
 
-import com.example.release.*
+import io.circe.Json
+import io.circe.parser.parse
 import io.circe.syntax.*
 
 import java.util.SplittableRandom
@@ -15,12 +16,21 @@ private[mockdata] object ReleaseRun:
   def drawn(random: SplittableRandom): Recording =
     val region = random.pick(Catalogue.regions)
     val skus = Iterator.continually(random.pick(Catalogue.skus)).distinct.take(random.nextInt(1, 4)).toList
-    val order = ReleaseOrder(
-      orderId = s"ORD-${random.nextInt(100_000_000, 1_000_000_000)}",
-      lines = skus.map(HeldLine(_, random.pick(Catalogue.warehouses(region)), random.nextInt(1, 25)))
+    val orderId = s"ORD-${random.nextInt(100_000_000, 1_000_000_000)}"
+    val lines = skus.map: sku =>
+      Json.obj(
+        "sku" -> sku.asJson,
+        "warehouse" -> random.pick(Catalogue.warehouses(region)).asJson,
+        "quantity" -> random.nextInt(1, 25).asJson
+      )
+    val order = Json.obj("orderId" -> orderId.asJson, "lines" -> lines.asJson)
+    // The warehouse behind `inventory.release`: it takes back all of a line, or less.
+    val recorder = new CallRecorder(
+      (_, request) =>
+        val quantity = request.hcursor.get[Int]("quantity").toTry.get
+        Json.obj("released" -> (if random.chance(TakenBackWhole) then quantity else random.nextInt(quantity)).asJson)
+      ,
+      () => random.uuid()
     )
-    val warehouse: StockReleaseClient = request =>
-      ReleaseReceipt(if random.chance(TakenBackWhole) then request.quantity else random.nextInt(request.quantity))
-    val recorder = new CallRecorder(() => random.uuid())
-    val release = ReleaseOrderHandler(recorder.stockRelease(warehouse)).handle(order)
-    Recording.of(TaskType, release.state, order.asJson, recorder.calls, release.asJson)
+    val output = parse(SampleBuild.v1.replay(SampleHandler.ReleaseOrder, order.noSpaces, recorder)).toTry.get
+    Recording.of(TaskType, order, recorder.calls, output)

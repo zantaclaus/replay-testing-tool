@@ -2,7 +2,7 @@ package replay.mockdata
 
 import io.circe.parser.parse
 import io.circe.{Decoder, Json}
-import replay.adapter.{RecordedCalls, ReplayAdapter}
+import replay.adapter.RecordedCalls
 import replay.domain.Hour
 import replay.recording.RecordedRun
 
@@ -36,9 +36,9 @@ object Fixtures:
     def payload(bytes: Option[Array[Byte]]) = bytes.map(new String(_, UTF_8))
     s"${run.runId} ${run.taskType} ${run.state} ${run.recordedAt} ${payload(run.input)} ${payload(run.calls)} ${payload(run.output)}"
 
-  /** Hands a recorded run to an adapter, as the engine does. */
-  def replayThrough(adapter: ReplayAdapter[?], run: RecordedRun): String = adapter match
-    case typed: ReplayAdapter[input] => typed.replay(typed.input(text(run.input)), new FromRecording(text(run.calls)))
+  /** Hands a recorded run to a handler of a build of the sample handler, as the engine does. */
+  def replayThrough(build: SampleBuild, handler: SampleHandler, run: RecordedRun): String =
+    build.replay(handler, text(run.input), new FromRecording(text(run.calls)))
 
   final class Unrecorded(val call: String) extends RuntimeException
 

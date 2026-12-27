@@ -26,27 +26,27 @@
 }
 
 :is(.stepPart, .swatch)[data-step='claimMillis'] {
-  background: #c4cdd5;
+  background: var(--step-claim);
 }
 
 :is(.stepPart, .swatch)[data-step='imageMillis'] {
-  background: #919eab;
+  background: var(--step-image);
 }
 
 :is(.stepPart, .swatch)[data-step='jvmStartMillis'] {
-  background: #637381;
+  background: var(--step-jvm-start);
 }
 
 :is(.stepPart, .swatch)[data-step='waitMillis'] {
-  background: #46ecd5;
+  background: var(--step-wait);
 }
 
 :is(.stepPart, .swatch)[data-step='replayMillis'] {
-  background: #009689;
+  background: var(--step-replay);
 }
 
 :is(.stepPart, .swatch)[data-step='saveMillis'] {
-  background: #005f5a;
+  background: var(--step-save);
 }
 
 .swatch {
@@ -92,7 +92,7 @@
   bottom: 0;
   z-index: 1;
   height: 56px;
-  background: var(--color-table-head);
+  background: var(--color-neutral);
   border-bottom: 0;
   box-shadow: 0 -1px 0 var(--color-line);
   font-weight: 600;

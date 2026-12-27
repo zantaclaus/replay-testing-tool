@@ -3,13 +3,28 @@ import { run, stream } from './command';
 import { stack } from './stack';
 
 const composeArgs = (args: string[]) => ['compose', '--project-name', stack.project, ...args];
-const limits = (withinMillis: number) => ({ withinMillis, environment: stack.environment });
+const limits = (withinMillis: number, environment: Record<string, string> = {}) => ({
+  withinMillis,
+  environment: { ...stack.environment, ...environment },
+});
 
 export type ToolService = 'tool-1' | 'tool-2';
 export const toolServices: ToolService[] = ['tool-1', 'tool-2'];
 
-export function compose(args: string[], withinMillis = 60_000): Promise<string> {
-  return run('docker', composeArgs(args), limits(withinMillis));
+export function compose(
+  args: string[],
+  withinMillis = 60_000,
+  environment?: Record<string, string>,
+): Promise<string> {
+  return run('docker', composeArgs(args), limits(withinMillis, environment));
+}
+
+/**
+ * Creates tool-1 again with a lane count. A replay takes the lanes of the instance that starts it, and an instance
+ * reads REPLAY_LANES once, when it starts.
+ */
+export async function startTool1WithLanes(lanes: number): Promise<void> {
+  await compose(['up', '--detach', '--wait', 'tool-1'], 120_000, { TOOL_1_LANES: `${lanes}` });
 }
 
 /** Runs a command inside a service's container, as the user its image runs as or as another, and gives what it printed. */

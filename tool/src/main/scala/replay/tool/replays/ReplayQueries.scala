@@ -44,10 +44,9 @@ private[replays] object ReplayQueries:
                                    AND status IN (${HourStatus.Queued}, ${HourStatus.Running})))
                  END,
                  h.total, h.queued, h.running, h.finished, h.failed, h.stopped,
-                 h.matched, h.expected_mismatch, h.mismatch, h.could_not_replay, h.replay_errors,
-                 r.sign_off_ready
+                 h.matched, h.expected_mismatch, h.mismatch, h.could_not_replay, h.replay_errors
           FROM (SELECT id, handler, image_commit, image_digest, from_hour, to_hour, lanes, coverage, status, failure,
-                       requested_at, started_at, finished_at, sign_off_ready
+                       requested_at, started_at, finished_at
                 FROM replay""" ++ chosen ++ fr""") r
           CROSS JOIN LATERAL (
             SELECT count(*)::int AS total,

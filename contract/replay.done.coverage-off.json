@@ -30,8 +30,7 @@
       "replayErrors" : 10,
       "runs" : 79841,
       "errorShare" : 1.2524893225285256E-4
-    },
-    "readyToSignOff" : false
+    }
   },
   "hours" : [
     {
@@ -343,39 +342,6 @@
     ],
     "coverage" : {
       "status" : "off"
-    },
-    "signOff" : {
-      "checks" : [
-        {
-          "finished" : 2,
-          "total" : 3,
-          "check" : "every hour finished",
-          "passed" : false
-        },
-        {
-          "share" : 1.2524893225285256E-4,
-          "atMost" : 0.01,
-          "check" : "error share",
-          "passed" : true
-        },
-        {
-          "days" : 0,
-          "atLeast" : 3,
-          "check" : "full days",
-          "passed" : false
-        },
-        {
-          "measured" : false,
-          "check" : "coverage measured",
-          "passed" : false
-        },
-        {
-          "atMost" : 20,
-          "check" : "coverage gaps",
-          "passed" : false
-        }
-      ],
-      "ready" : false
     },
     "warnings" : [
     ]

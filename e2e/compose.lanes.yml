@@ -1,0 +1,11 @@
+# Laid over docker-compose.yml for the stack of the tests. A replay takes the lanes of the instance that starts it, so
+# a test picks its lanes by the instance it asks. TOOL_1_LANES and TOOL_2_LANES name them. An instance whose variable
+# is empty or not set keeps the default of REPLAY_LANES.
+
+services:
+  tool-1:
+    environment:
+      REPLAY_LANES: ${TOOL_1_LANES:-}
+  tool-2:
+    environment:
+      REPLAY_LANES: ${TOOL_2_LANES:-}

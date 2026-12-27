@@ -1,10 +1,22 @@
 package com.example.allocation
 
 import io.circe.Codec
+import io.circe.generic.semiauto.deriveCodec
 
-trait InventoryClient:
-  def lookup(query: StockQuery): StockLevel
+import scala.concurrent.Future
 
-final case class StockQuery(traceId: String, sku: String, region: String) derives Codec.AsObject
+trait InventoryClient {
+  def lookup(query: StockQuery): Future[StockLevel]
+}
 
-final case class StockLevel(warehouse: String, available: Int) derives Codec.AsObject
+final case class StockQuery(traceId: String, sku: String, region: String)
+
+object StockQuery {
+  implicit val codec: Codec.AsObject[StockQuery] = deriveCodec
+}
+
+final case class StockLevel(warehouse: String, available: Int)
+
+object StockLevel {
+  implicit val codec: Codec.AsObject[StockLevel] = deriveCodec
+}

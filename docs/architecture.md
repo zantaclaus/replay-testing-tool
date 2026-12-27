@@ -36,7 +36,8 @@ browser ──HTTP──> tool instance (x2) ──SQL──> Postgres        th
 
 ## 2. Modules
 
-sbt multi-project, Scala 3 LTS, JDK 21.
+sbt multi-project, Scala 3 LTS, JDK 21. Two parts are not Scala 3: `adapter-api` is Java 17, and `kit` and the
+sample handlers are Scala 2.13, the Scala of the handlers the kit serves.
 
 | Module | Package | Job | Depends on |
 |---|---|---|---|
@@ -48,8 +49,9 @@ sbt multi-project, Scala 3 LTS, JDK 21.
 | `engine` | `replay.engine` | Main class of the replay JVM and of `describe` | adapter-api, protocol, recording |
 | `image-build` | `replay.imagebuild` | CLI for CI: describes the adapters, builds the three layers, pushes to a registry | engine, registry-auth |
 | `tool` | `replay.tool.*` | The service | protocol, recording, registry-auth |
-| `sample-handler-v1`, `-v2`, `-v2-approved` | `com.example.allocation` | The handler under test with its adapter. Stands in for another repository | adapter-api (provided) |
-| `mock-data` | `replay.mockdata` | Runs v1 over generated inputs, records the runs, writes the export and the warehouse rows | sample-handler-v1, recording |
+| `kit` | `replay.kit` | Writes the adapter of a Scala handler: fakes derived from client traits, a run loop for handlers that return a `Future`, a recording for unit tests. Scala 2.13, published for handler repositories. Runs inside the image, never in the tool (section 4) | adapter-api (provided) |
+| `sample-handler-v1`, `-v2`, `-v2-approved` | `com.example.allocation` | The handler under test with its adapter, written with the kit. Scala 2.13. Stands in for another repository | kit, adapter-api (provided) |
+| `mock-data` | `replay.mockdata` | Runs v1 over generated inputs, records the runs, writes the export and the warehouse rows | recording, adapter-api; loads `sample-handler-v1` from its class path at run time |
 | `web` | TypeScript | The pages | the HTTP API |
 | `e2e` | TypeScript, Playwright | End-to-end tests against the compose stack | everything |
 
@@ -66,7 +68,7 @@ implementation.
 | `worker` | The loop that ties queue, images and supervisor together |
 | `images` | Registry client, references and pins, pull, disk cache |
 | `coverage` | Description cache, merge, analysis, source text |
-| `report` | Finalize: totals, groups, rules, hours, sign-off |
+| `report` | Finalize: totals, groups, rules, hours, coverage |
 | `speedtest` | The speed test |
 | `health` | Health checks and readiness |
 | `database` | Migrations, the connection pool, how hours and fixed words are stored |
@@ -125,7 +127,8 @@ One Parquet row is one run.
 ## 4. The adapter
 
 Full text in `docs/adapter.md`. In short: `adapter-api` is Java, so a handler in any Scala version, Java or Kotlin can
-implement it, and the replay JVM shares nothing with the handler but this jar.
+implement it, and the replay JVM shares nothing with the handler but this jar. A Scala 2.13 handler writes its adapter
+with the kit, which implements this interface for it (see "The kit" below).
 
 ```java
 public interface ReplayAdapter<I> {
@@ -178,6 +181,15 @@ public interface ReplayAdapter<I> {
   `expected` accepts the differences at the path. A rule is `approved` or `proposed`: a proposed rule is counted by
   the
   runs it would apply to and changes no verdict. A rule's hit count is the number of runs in which it applied.
+- **The kit**: `kit` is a library of the handler, not of the tool. Its jar is on the image's class path with the
+  handler's jars and its Scala library, so it is loaded by the image loader, on the handler's side of the loader
+  boundary; the engine's loader has no `replay.kit` class and delegates only `replay.adapter.*`. `HandlerReplay`
+  implements `ReplayAdapter`, and that is all the engine, `describe` and the tool see of it: no frame, table or page
+  knows whether an adapter was written with the kit. The kit keeps the adapter rules above: a fake is declared once
+  per adapter instance and gives a client per run, and each run gets a run loop of its own that runs every task of a
+  handler's `Future`s on the lane's thread in the order given, so the lane count cannot change what a run does. The
+  kit ships no JSON library; the adapter hands it the handler's own. What cannot be derived is refused in the
+  adapter's constructor, which `describe` reports as `adapter threw` with the class of the refusal.
 - **Description and versioning**: `image-build` runs the engine's `describe` over the class path in CI. It reads the
   class names registered in `META-INF/services/replay.adapter.ReplayAdapter` itself (`ServiceLoader` reports a class
   without a usable constructor in a message, not by name), loads each, and writes handler names, adapter classes and
@@ -217,7 +229,8 @@ when the lane calls the adapter.
 
 Length-prefixed JSON frames (4-byte length, at most 8 MiB) on a Unix domain socket. The tool listens on a socket in a
 private directory and passes its path as an argument. The JVM's stdout and stderr go to the null device: handler code
-may print recorded values, and HotSpot may print to fd 1. Lanes and coverage are JVM arguments, fixed per replay.
+may print recorded values, and HotSpot may print to fd 1. Lanes and coverage are JVM arguments, fixed per replay: the
+lanes are the `REPLAY_LANES` of the instance that started the replay, stored in `replay.lanes`.
 
 | Direction | Frame | |
 |---|---|---|
@@ -371,7 +384,7 @@ on a newer schema. Each migration sets `lock_timeout`. JSON decoders ignore unkn
 `RollingDeploySpec`, which adds a nullable and a defaulted column to every table and runs on that schema every
 suite of statements a package writes itself: queue, replays, report, coverage with the description cache, speed test
 and health. The first real case is `V2`, which adds
-`replay_hour.not_before`.
+`replay_hour.not_before`. One release broke the rule on purpose: the one that removed the sign-off (section 9).
 
 Tables: `replay`, `replay_hour`, `hour_attempt`, `hour_group`, `non_match_run`, `image_source`,
 `handler_description`, `speed_test`, `instance`.
@@ -398,31 +411,26 @@ Tables: `replay`, `replay_hour`, `hour_attempt`, `hour_group`, `non_match_run`, 
   warning.
 - **Analysis** at finalize: the instance gets the image through the cache like any other user, merges the hours' data
   and analyses the scope's classes from the non-test jars with the same excludes. Lines per file, and gaps as ranges
-  of lines next to each other that did not fully run, which is what the source view marks, line by line. The sign-off
-  measures stretches instead: gaps with no covered line between them are one stretch, from its first line to its
-  last, so blank lines, comments and braces do not cut a long untested method into short gaps.
+  of lines next to each other that did not fully run, which is what the source view marks, line by line.
 - **Source text.** The manifest lists source roots. A measured file is `<root>/<package path>/<file name>`, first root
   in manifest order. Skipped and counted by fixed reason: `not under sources`, `not utf-8`, `over 512 KB`,
   `line over 4096`, `looks like a credential` (PEM header, AWS key id, `password|secret|token|api key` assignments).
   Text is stored in `image_source` keyed by image digest and path.
-- **Coverage off**: no agent, the report says "Coverage off", sign-off fails on that check, "Replay again" turns it
-  on.
+- **Coverage off**: no agent, the report says "Coverage off", "Replay again" turns it on.
 - Any failure in coverage becomes the one warning; the replay completes. Measuring (`ReplayCoverage`) may fail; the
   report builder alone holds the off-switch, the timeout and the handler that turns a failure into the warning.
 
-## 9. Sign-off
+## 9. Sign-off (removed)
 
-Checks, each named in the report with the threshold used:
+Removed on 2026-12-24 at the owner's request: the tool reports and the developer decides. The report keeps every
+fact the checks were made from (the status of each hour, the error share of the totals, the coverage with its gaps)
+and gives no verdict, and there are no `SIGN_OFF_*` settings.
 
-| Check | Setting | Default |
-|---|---|---|
-| Every hour finished | | |
-| Error share at most | `SIGN_OFF_MAX_ERROR_SHARE` | 0.01 |
-| Full days replayed at least (all 24 hours of one Asia/Bangkok date finished) | `SIGN_OFF_MIN_FULL_DAYS` | 3 |
-| Coverage measured | | |
-| No stretch of lines that did not fully run longer than (lines; section 8) | `SIGN_OFF_MAX_GAP_LINES` | 20 |
-
-The playground sets `SIGN_OFF_MIN_FULL_DAYS=0` so the 3-hour end-to-end replay can be ready to sign off.
+The database keeps what was stored before: the column `replay.sign_off_ready`, which is no longer read or written
+and is not dropped because migrations only add (section 7), and a `signOff` object in the reports of older replays,
+which the reader ignores like any field it does not know. While this change is rolled out, an instance of the
+previous version answers 500 for a report a new instance stored, because it still expects `signOff`; that ends with
+the roll.
 
 ## 10. Images
 
@@ -465,8 +473,10 @@ JSON. Errors are `{"error": "<fixed words>", "field": "<name>"}`. Ids are UUIDs.
 is written by hand and points at the samples in `contract/` that the Scala codecs and the zod schemas are tested
 against; `ApiDocumentSpec` keeps it in step.
 
-- `POST /replays`: 400 for validation (hour format, from ≤ to, at most 31 days, lanes 1 to 64, handler not in the
-  image, adapter-api unsupported), 404 for an unknown image, 502 when the registry fails.
+- `POST /replays`: 400 for validation (hour format, from ≤ to, at most 31 days, handler not in the image,
+  adapter-api unsupported), 404 for an unknown image, 502 when the registry fails. The request does not name lanes:
+  the replay is stored with the `REPLAY_LANES` of the instance that answers, and every instance replays it with that
+  number. A `lanes` that an older page still sends is ignored like any unknown field (section 7), not refused.
 - `GET /replays`: the newest 100, never selecting the report; filters `status`, `handler`, `q`.
 - `GET /replays/{id}`: the replay, live progress from `replay_hour` (so any instance answers the same), queue
   position (older replays with unfinished hours), and the report when it exists.
@@ -500,7 +510,13 @@ against; `ApiDocumentSpec` keeps it in step.
   while it renders leaves the navigation in place and offers Reload. A replay's page whose first load failed offers
   "Try again", except for an unknown replay.
 - Hours are picked and shown in Asia/Bangkok whatever the browser's zone.
+- The New replay form has four steps: image, handler, hours, coverage. The image is picked from the list of pull
+  request images or typed into its search as a commit or a tag. Lanes are not on the form (section 12).
 - "Replay again" opens the form filled from the replay, with coverage on.
+- The source view of the Coverage tab tints every marked line: covered green, partly covered amber, missed red.
+- Light and dark theme. Until the reader picks one from the top bar the pages follow the system
+  (`prefers-color-scheme`); the pick is kept in the browser's `localStorage`. A script in `index.html` sets the
+  theme before the first paint.
 - Motion: page and tab transitions, list entrance, verdict bar and progress fills, number count-up, the live
   indicator. All of it stops under `prefers-reduced-motion`, which the Playwright tests emulate.
 
@@ -536,7 +552,9 @@ process exits. Cross-checks: lease ≥ 3 × heartbeat; speed-test budget ≤ hal
 `quota.reserve`
 once per order and `pricing.quote` once per order, branches on stock, quota and price, and writes a state per line and
 an order summary. Each request carries a generated `traceId`, covered in both versions by an approved `ignore` rule.
-A second small handler, `release-order`, shares the image to show one image holding several handlers.
+A second small handler, `release-order`, shares the image to show one image holding several handlers. Both adapters
+are written with the kit, which is what proves it: the unit tests of the samples, the image build and the end-to-end
+replays all go through it.
 
 | v2 change | Shows as | Verdict | Rule in v2 | Rule in v2-approved |
 |---|---|---|---|---|
@@ -578,3 +596,44 @@ projects: `behaviour` is the folders `api` (the replays, against what the loader
 tests do not run. The volume replay and the bench (`docs/measurements.md`) use
 the same stack with their own hours, and lay `e2e/compose.cpus.yml` over it: every container then runs on the same 8
 CPUs (`E2E_CPUS` names another number), because the targets are for a laptop with 8 cores.
+
+No request can name lanes, so a test picks them by the instance it starts a replay on. `e2e/compose.lanes.yml` gives
+each instance its `REPLAY_LANES` (`E2E_TOOL_1_LANES`, `E2E_TOOL_2_LANES`). The end-to-end tests run `tool-1` at one
+lane, where a busy hour takes long enough to stop a replay or kill an instance mid-hour, and `tool-2` at eight, and
+compare the reports of the two. The volume replay leaves both at the default. The bench creates its one instance
+again with each lane count it measures.
+
+## 18. Other kinds of adapter later
+
+Decided on 2026-12-27: adapters are written in Scala through the kit, and the kit serves one kind of handler, a
+class that takes its clients as traits and returns its output or a `Future` of it. Four things were considered with
+it and are deliberately not built:
+
+| Not built | What it would be |
+|---|---|
+| A legacy-agent adapter | an adapter for a handler of another kind than the one the kit serves. It depends on things production does not record yet |
+| Recorded context | what production knew besides the input and the calls, such as flags and experiments, given to the handler from the recording |
+| Recorded call failures | a call that failed in production, replayed as the same failure. The export's `calls` column has no failure field today |
+| Call-order checks | a difference when the new code makes its calls in another order than production did. Calls are matched by what was asked, not by order (section 4) |
+
+The system already allows each of them, for these reasons:
+
+- **The tool knows nothing about kinds of handler.** The engine sees a `ReplayAdapter` and a `RecordedCalls`; the
+  tool sees a description, counts, paths and fixed words (sections 4 and 6). A new kind of adapter is a new class in
+  an image.
+- **An image may hold several adapters.** Each is registered on its own line, and the manifest lists them by handler
+  name (section 10). Adapters of different kinds can share an image, and a replay names one handler.
+- **Each adapter scopes its own runs and carries its own rules.** `taskTypes()` and `states()` decide which runs are
+  an adapter's, and `rules()` and `coverage()` are its own, so a second kind of adapter beside the first changes no
+  verdict of the first.
+- **The contract is Java and images load in isolation.** Whatever an adapter is built on, the kit or something
+  else, is loaded by the image's class loader and shares only `replay.adapter.*` with the engine. A second kit, or
+  one for another Scala version, needs no change to the tool.
+- **The kit does not assume it is the only one.** `HandlerReplay` is one implementation of the contract, and neither
+  the engine nor the tool names it. `Recorded` can only be made by the kit, so it can gain recorded context without
+  breaking an adapter, and `fake` can gain parameters the same way.
+
+All four are additive changes to the contract: a default method on `ReplayAdapter` or `RecordedCalls`, or a static
+factory, and `AdapterApi.VERSION` up by one (section 4, "Description and versioning"). Recorded context and recorded
+call failures also need columns or fields the export does not have (section 3). None of them needs a change to what
+exists, and none is started.

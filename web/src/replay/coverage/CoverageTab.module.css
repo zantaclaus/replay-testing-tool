@@ -219,6 +219,10 @@
   padding: 8px 0;
   max-height: 640px;
   overflow: auto;
+  /* One grid for all lines, so every line is as wide as the longest and its tint does not stop where the view does. */
+  display: grid;
+  grid-template-columns: 28px 48px minmax(max-content, 1fr);
+  align-content: start;
   font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 24px;
@@ -229,8 +233,9 @@
 }
 
 .codeLine {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 28px 48px minmax(max-content, 1fr);
+  grid-template-columns: subgrid;
   align-items: center;
   min-height: 24px;
 }
@@ -253,8 +258,13 @@
   padding-right: 24px;
 }
 
-.gapLine {
+.marked {
   background: var(--tint);
+}
+
+/* The grey of a line number is under 4.5:1 on a tint, the ink of the mark is not. */
+.marked .lineNumber {
+  color: var(--ink);
 }
 
 .pointedAt {
@@ -269,6 +279,14 @@
   border-top: 1px dashed var(--color-line);
   font-size: 13px;
   color: var(--color-text-muted);
+}
+
+.keyMark {
+  display: inline-block;
+  width: 24px;
+  border-radius: var(--radius-small);
+  font-family: var(--font-mono);
+  line-height: 24px;
 }
 
 .unkept {

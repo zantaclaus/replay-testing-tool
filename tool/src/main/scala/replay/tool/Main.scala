@@ -87,7 +87,6 @@ object Main extends IOApp:
         transactor,
         id,
         settings.queue,
-        settings.signOff,
         settings.examplesPerGroup,
         descriptions.kept,
         coverage.measure

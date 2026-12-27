@@ -34,17 +34,27 @@ function sharedCpus(): number | undefined {
   return count;
 }
 
+/**
+ * The lanes of the replays an instance starts, when the run names a number in E2E_TOOL_1_LANES or E2E_TOOL_2_LANES.
+ * Without it the instance keeps the default of REPLAY_LANES.
+ */
+function lanesOf(instance: 1 | 2): Record<string, string> {
+  const written = process.env[`E2E_TOOL_${instance}_LANES`];
+  if (written === undefined || written === '') return {};
+  const lanes = Number(written);
+  if (!Number.isInteger(lanes) || lanes < 1 || lanes > 64)
+    throw new Error(`E2E_TOOL_${instance}_LANES must be a whole number from 1 to 64`);
+  return { [`TOOL_${instance}_LANES`]: `${lanes}` };
+}
+
 const cpus = sharedCpus();
-const onSharedCpus: Record<string, string> =
-  cpus === undefined
-    ? {}
-    : {
-        COMPOSE_FILE: [
-          resolve(repository, 'docker-compose.yml'),
-          resolve(repository, 'e2e/compose.cpus.yml'),
-        ].join(delimiter),
-        STACK_CPUSET: cpus === 1 ? '0' : `0-${cpus - 1}`,
-      };
+const composeFiles = [
+  'docker-compose.yml',
+  'e2e/compose.lanes.yml',
+  ...(cpus === undefined ? [] : ['e2e/compose.cpus.yml']),
+];
+const cpuset: Record<string, string> =
+  cpus === undefined ? {} : { STACK_CPUSET: cpus === 1 ? '0' : `0-${cpus - 1}` };
 
 /**
  * The stack the tests own. Its project name is fixed and is not the playground's, so starting it from scratch and
@@ -55,7 +65,10 @@ export const stack = {
   /** What docker compose and the scripts in scripts/ read the host ports from. */
   environment: {
     ...Object.fromEntries(Object.entries(ports).map(([name, port]) => [name, `${port}`])),
-    ...onSharedCpus,
+    COMPOSE_FILE: composeFiles.map((file) => resolve(repository, file)).join(delimiter),
+    ...cpuset,
+    ...lanesOf(1),
+    ...lanesOf(2),
   },
   /** Absent when the stack has every CPU Docker has. */
   cpus,

@@ -25,7 +25,6 @@ class ReportBuilderSpec extends PostgresSuite:
   ): IO[Report] =
     ReportBuilder(
       transactor,
-      thresholds,
       examplesPerGroup,
       (_, _) => IO.pure(description),
       _ => coverage.getOrElse(IO.raiseError(AssertionError("coverage was asked for")))
@@ -264,19 +263,3 @@ class ReportBuilderSpec extends PostgresSuite:
       assertEquals(report.coverage, Coverage.NotMeasured)
       assertEquals(report.warnings, List(ReportWarning.CoverageAnalysisFailed))
       assertEquals(report.groups.map(_.runs), List(1L))
-
-  test("the sign-off holds the hours, the totals and the coverage against the thresholds"):
-    val replay = stored: replay =>
-      insertFinishedHour(replay, midnight, matched = 99, Reason.badInput -> 1) *>
-        insertHour(replay, later, HourStatus.Stopped)
-
-    assertIO(
-      replay.flatMap(reportOf(_, coverage = Some(IO.pure(CoverageOutcome(noGaps, Nil))))).map(_.signOff.checks),
-      List(
-        SignOffCheck.EveryHourFinished(finished = 1, total = 2),
-        SignOffCheck.ErrorShare(share = 0.01, atMost = 0.01),
-        SignOffCheck.FullDays(days = 0, atLeast = 3),
-        SignOffCheck.CoverageMeasured(measured = true),
-        SignOffCheck.CoverageGaps(longestGap = Some(0), atMost = 20)
-      )
-    )

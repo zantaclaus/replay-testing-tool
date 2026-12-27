@@ -9,7 +9,6 @@ export interface StartReplay {
   handler: string;
   from: string;
   to: string;
-  lanes?: number;
   coverage?: boolean;
 }
 
@@ -68,18 +67,12 @@ export type Coverage =
   | { status: 'off' | 'not measured' }
   | { status: 'measured'; lines: CoverageFile['lines']; classes: number; files: CoverageFile[] };
 
-export interface SignOffCheck {
-  check: string;
-  passed: boolean;
-}
-
 export interface Report {
   totals: Totals;
   groups: Group[];
   rules: RuleRuns[];
   hours: ReportHour[];
   coverage: Coverage;
-  signOff: { checks: SignOffCheck[]; ready: boolean };
   warnings: string[];
 }
 
@@ -89,12 +82,12 @@ export interface ReplaySummary {
   image: { commit: string; digest: string };
   from: string;
   to: string;
+  /** The `REPLAY_LANES` of the instance that started the replay. */
   lanes: number;
   coverage: boolean;
   status: ReplayStatus;
   hours: Record<'total' | HourStatus, number>;
   totals: Totals;
-  readyToSignOff?: boolean;
 }
 
 export interface ReplayDetail {

@@ -32,7 +32,7 @@ export function stepsOf(replay: LiveReplay): Step[] {
           : counted(hours.total, 'hour'),
     },
     { label: 'Finalizing', detail: now === 2 ? 'Building the report' : 'Builds the report' },
-    { label: 'Done', detail: 'Sign-off answer' },
+    { label: 'Done', detail: 'The report' },
   ];
   return steps.map((step, index) => ({
     ...step,

@@ -69,8 +69,7 @@ private[report] object FinalizeLease:
   def store(claim: FinalizeClaim, instance: UUID, report: Report, end: ReplayEnd): ConnectionIO[Boolean] =
     val document = JsonStyle.printer.print(report.asJson)
     (fr"""UPDATE replay
-          SET report = $document::jsonb, sign_off_ready = ${report.signOff.ready},
-              status = ${end.to}, failure = ${end.failure}, finished_at = now()
+          SET report = $document::jsonb, status = ${end.to}, failure = ${end.failure}, finished_at = now()
           WHERE status = ${end.from} AND""" ++ heldBy(claim, instance)).update.run.map(_ == 1)
 
   /** Ends, without a report, every replay whose attempts at one are used up and whose last holder is gone. The counts

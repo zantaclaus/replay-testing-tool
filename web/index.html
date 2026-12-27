@@ -4,6 +4,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Replay Tool</title>
+    <!-- Sets the theme before the first paint; src/theme/theme.ts keeps it from then on. -->
+    <script>
+      (() => {
+        let picked = null;
+        try {
+          picked = localStorage.getItem('replay-tool.theme');
+        } catch {
+          // Without storage the system setting decides.
+        }
+        const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme =
+          picked === 'light' || picked === 'dark' ? picked : system;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

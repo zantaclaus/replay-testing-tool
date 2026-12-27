@@ -15,7 +15,6 @@ type Props = {
   earlierCommit?: string;
   handler?: string;
   range?: HourRange;
-  lanes: string;
   coverage: boolean;
   /** The first thing still to put right; nothing when the replay can start. */
   problem?: string;
@@ -28,8 +27,7 @@ const NOT_SET = <span className={text.muted}>Not set</span>;
 
 /** What is about to be replayed, and the button that starts it. */
 export function Summary(props: Props) {
-  const { image, earlierCommit, handler, range, lanes, coverage, problem, starting, failure } =
-    props;
+  const { image, earlierCommit, handler, range, coverage, problem, starting, failure } = props;
   const sound = range && range.hours >= 1 && range.hours <= MAX_HOURS ? range : undefined;
   return (
     <Card aria-label="Summary" className={styles.summary}>
@@ -60,8 +58,7 @@ export function Summary(props: Props) {
             NOT_SET
           )}
         </Fact>
-        <Fact name="Lanes">{lanes.trim() || "The instance's setting"}</Fact>
-        <Fact name="Coverage">{coverage ? 'Measured' : 'Off, cannot be signed off'}</Fact>
+        <Fact name="Coverage">{coverage ? 'Measured' : 'Off'}</Fact>
       </dl>
       <div className={styles.rule} />
       <Button type="submit" size="large" disabled={!!problem || starting}>

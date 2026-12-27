@@ -9,12 +9,12 @@ import { Card } from '../design/Card';
 import { Page } from '../design/Page';
 import { PageHeader, type Crumb } from '../design/PageHeader';
 import { short } from '../words';
+import { CoverageStep } from './CoverageStep';
 import { checkForm, firstProblem, handlerOf, initialForm, rangeOf, type ReplayForm } from './form';
 import { HandlerStep } from './HandlerStep';
 import { HoursStep } from './HoursStep';
 import { ImageStep } from './ImageStep';
 import styles from './NewReplayPage.module.css';
-import { OptionsStep } from './OptionsStep';
 import { readPrefill, type Prefill } from './prefill';
 import { Summary } from './Summary';
 import { useImageLookup } from './useImageLookup';
@@ -73,16 +73,11 @@ export function NewReplayPage() {
             range={rangeOf(form)}
             problem={problems.hours}
           />
-          <OptionsStep
-            lanes={form.lanes}
+          <CoverageStep
             coverage={form.coverage}
-            onLanes={(lanes) => {
-              change({ lanes });
-            }}
             onCoverage={(coverage) => {
               change({ coverage });
             }}
-            problem={problems.lanes}
           />
         </Card>
         <Summary
@@ -90,7 +85,6 @@ export function NewReplayPage() {
           earlierCommit={prefill.again ? prefill.image : undefined}
           handler={handlerOf(form, lookup.image)}
           range={rangeOf(form)}
-          lanes={form.lanes}
           coverage={form.coverage}
           problem={firstProblem({ problems })}
           starting={start.isPending}

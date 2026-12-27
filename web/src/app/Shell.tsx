@@ -6,6 +6,7 @@ import { Sidebar } from '../design/Sidebar';
 import { Topbar } from '../design/Topbar';
 import { sidebarReplays } from '../replays/sidebarReplays';
 import { serviceState } from '../service/serviceState';
+import { useTheme } from '../theme/theme';
 import { PageBoundary } from './PageBoundary';
 import { PageSkeleton } from './PageSkeleton';
 import { paths } from './paths';
@@ -19,6 +20,7 @@ export function Shell() {
   const replayOnScreen = useMatch('/replays/:id/:tab')?.params.id;
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const [theme, toggleTheme] = useTheme();
 
   const searchReplays = useCallback(() => {
     void navigate(paths.replays, { state: { focusSearch: true } });
@@ -45,7 +47,12 @@ export function Shell() {
         currentReplayId={replayOnScreen}
       />
       <div className={styles.content}>
-        <Topbar onSearch={searchReplays} service={service} />
+        <Topbar
+          onSearch={searchReplays}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          service={service}
+        />
         <main className={styles.main}>
           <PageBoundary path={pathname}>
             <Suspense fallback={<PageSkeleton />}>

@@ -64,6 +64,19 @@ export const ClockIcon = icon(
     <path d="M8 5v3.2l2 1.3" {...stroke} strokeWidth={1.5} />
   </>,
 );
+export const SunIcon = icon(
+  <>
+    <circle cx="8" cy="8" r="2.8" {...stroke} strokeWidth={1.6} />
+    <path
+      d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M12.6 3.4l-.9.9M4.3 11.7l-.9.9"
+      {...stroke}
+      strokeWidth={1.6}
+    />
+  </>,
+);
+export const MoonIcon = icon(
+  <path d="M13.5 9.4A5.8 5.8 0 016.6 2.5a5.8 5.8 0 106.9 6.9z" {...stroke} strokeWidth={1.6} />,
+);
 export const StopIcon = icon(
   <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />,
 );

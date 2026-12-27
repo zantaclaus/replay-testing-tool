@@ -6,13 +6,13 @@ import { compose } from '../../src/stack/compose';
 import { tool1, tool2 } from '../../src/tools';
 import { until } from '../../src/until';
 
-// One lane, so that an hour takes most of a second and the twelve of them several: time to act while hours are in flight.
+// Started on tool-1, so at one lane: an hour takes most of a second and the twelve of them several, time to act while
+// hours are in flight.
 const slowReplay = {
   image: tags.v2,
   handler: 'allocate-order',
   from: busyHours.from,
   to: busyHours.to,
-  lanes: 1,
 };
 
 test('a running replay stopped from the other instance ends stopped, with a report of the hours that finished', async () => {
@@ -49,7 +49,7 @@ test.describe('with one of the two instances killed mid-hour', () => {
   });
 
   test('the replay still finishes and every hour is counted once', async () => {
-    const id = await tool2.startReplay(slowReplay);
+    const id = await tool1.startReplay(slowReplay);
     await until(
       'hours in flight on both instances',
       30_000,
@@ -77,7 +77,7 @@ test.describe('with one of the two instances killed mid-hour', () => {
     await compose(['up', '--detach', '--wait', 'tool-1'], 120_000);
 
     // Only a live instance claims an hour, so two instances in flight are the survivor and the one just started.
-    const id = await tool2.startReplay(slowReplay);
+    const id = await tool1.startReplay(slowReplay);
     const timings = await until(
       'hours in flight on both instances',
       60_000,

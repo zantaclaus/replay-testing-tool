@@ -40,7 +40,6 @@ export const replaySummarySchema = z.object({
   startedAt: instantSchema.optional(),
   finishedAt: instantSchema.optional(),
   queuePosition: z.number().optional(),
-  readyToSignOff: z.boolean().optional(),
   hours: hourStatusCountsSchema,
   totals: totalsSchema,
 });
@@ -70,7 +69,6 @@ export const startReplaySchema = z.object({
   handler: z.string(),
   from: hourSchema,
   to: hourSchema,
-  lanes: z.number().optional(),
   coverage: z.boolean().optional(),
 });
 

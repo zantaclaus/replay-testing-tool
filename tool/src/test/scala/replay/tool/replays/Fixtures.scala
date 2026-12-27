@@ -29,9 +29,8 @@ object Fixtures:
       from: String = "2026120800",
       to: String = "2026120802",
       handler: String = "allocate-order",
-      lanes: Option[Int] = None,
       coverage: Option[Boolean] = None
-  ): StartReplay = StartReplay("PR-128", handler, hour(from), hour(to), lanes, coverage)
+  ): StartReplay = StartReplay("PR-128", handler, hour(from), hour(to), coverage)
 
   /** A name no other test uses, so a test finds its own rows in a database it shares. */
   def uniqueHandler(): String = s"handler-${UUID.randomUUID}"
@@ -44,7 +43,6 @@ object Fixtures:
       status: ReplayStatus = ReplayStatus.Queued,
       requestedAt: Option[Instant] = None,
       finishedAt: Option[Instant] = None,
-      signOffReady: Option[Boolean] = None,
       report: Option[String] = None
   )
 
@@ -88,10 +86,10 @@ object Fixtures:
   def insert(replay: ReplayRow, hours: HourProgress*): ConnectionIO[UUID] =
     val row =
       sql"""INSERT INTO replay (id, handler, image_commit, image_digest, from_hour, to_hour, lanes, coverage, status,
-                                requested_at, finished_at, sign_off_ready, report)
+                                requested_at, finished_at, report)
             VALUES (${replay.id}, ${replay.handler}, ${replay.commit}, ${pin.digest}, '2026120800', '2026120823', 8,
                     true, ${replay.status.word}, coalesce(${replay.requestedAt}::timestamptz, now()),
-                    ${replay.finishedAt}, ${replay.signOffReady}, ${replay.report}::jsonb)""".update.run
+                    ${replay.finishedAt}, ${replay.report}::jsonb)""".update.run
     (row *> hours.toList.traverse_(insertHour(replay.id, _))).as(replay.id)
 
   private def insertHour(replay: UUID, hour: HourProgress): ConnectionIO[Int] =

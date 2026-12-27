@@ -9,7 +9,6 @@ export type Prefill = {
   from?: Hour;
   /** The last hour replayed. */
   to?: Hour;
-  lanes?: string;
   /** The id of the replay this one repeats. */
   again?: string;
 };
@@ -21,7 +20,6 @@ export function replayAgainPath(replay: ReplaySummary): string {
     handler: replay.handler,
     from: replay.from,
     to: replay.to,
-    lanes: String(replay.lanes),
     again: replay.id,
   });
   return `${paths.newReplay}?${search.toString()}`;
@@ -34,7 +32,6 @@ export function readPrefill(search: URLSearchParams): Prefill {
     handler: text('handler'),
     from: parseHour(search.get('from')),
     to: parseHour(search.get('to')),
-    lanes: text('lanes'),
     again: text('again'),
   };
 }

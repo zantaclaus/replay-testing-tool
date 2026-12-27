@@ -148,7 +148,7 @@ function ServiceIcon() {
     <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
       <rect x="3.5" y="4" width="17" height="7" rx="2.5" fill="currentColor" opacity="0.32" />
       <rect x="3.5" y="13" width="17" height="7" rx="2.5" fill="currentColor" />
-      <circle cx="7.5" cy="16.5" r="1.2" fill="#ffffff" />
+      <circle cx="7.5" cy="16.5" r="1.2" fill="var(--color-on-fill)" />
     </svg>
   );
 }

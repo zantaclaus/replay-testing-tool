@@ -8,7 +8,6 @@ package replay.tool.replays
 enum StartRefusal(val field: String):
   case FromAfterTo extends StartRefusal("from")
   case TooManyHours extends StartRefusal("to")
-  case InvalidLanes extends StartRefusal("lanes")
   case NoImage(problem: ImageProblem) extends StartRefusal("image")
 
   /** The image was built against a newer adapter-api than this tool has. */

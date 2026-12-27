@@ -1,6 +1,7 @@
 package replay.mockdata
 
-import com.example.allocation.*
+import io.circe.Json
+import io.circe.syntax.*
 import munit.FunSuite
 import replay.mockdata.PlantedChange.*
 
@@ -14,36 +15,33 @@ class PlantedChangeSpec extends FunSuite:
   private def triggeredBy(
       asked: Int,
       available: Int = plenty,
-      status: LineStatus = LineStatus.Allocated,
+      status: String = "ALLOCATED",
       unitPrice: String = "10.00",
       discount: String = "0"
   ): Set[PlantedChange] =
-    val quantity = if status == LineStatus.Rejected then 0 else asked.min(available)
+    val quantity = if status == "REJECTED" then 0 else asked.min(available)
     val total = (BigDecimal(unitPrice) * quantity * (1 - BigDecimal(discount))).setScale(2, RoundingMode.HALF_UP)
-    val line = LineState(
-      "TEA",
-      status,
-      Option.when(quantity > 0)("BKK-1"),
-      quantity,
-      backordered = if status == LineStatus.Backordered then asked - quantity else 0,
-      BigDecimal(unitPrice),
-      BigDecimal(discount),
-      total
+    val line = Json.obj(
+      "sku" -> "TEA".asJson,
+      "status" -> status.asJson,
+      "quantity" -> quantity.asJson,
+      "backordered" -> (if status == "BACKORDERED" then asked - quantity else 0).asJson,
+      "unitPrice" -> BigDecimal(unitPrice).asJson,
+      "discount" -> BigDecimal(discount).asJson,
+      "total" -> total.asJson
     )
-    val order = Order("order-1", Member("member-1", MemberTier.Standard), "TH-CENTRAL", List(OrderLine("TEA", asked)))
-    val summary = AllocationSummary.of(order, List(line))
     PlantedChange.triggered(
-      order,
-      Map("TEA" -> StockLevel("BKK-1", available)),
-      OrderAllocation(order.orderId, summary.state, List(line), summary)
+      List(AskedLine("TEA", asked)),
+      Map("TEA" -> Stock("BKK-1", available)),
+      Json.obj("lines" -> List(line).asJson)
     )
 
   test("a line that got units shows the rename, because it names its warehouse"):
     assertEquals(triggeredBy(asked = 4), Set(Rename))
 
   test("an order whose lines got nothing shows no change at all"):
-    assertEquals(triggeredBy(asked = 4, available = 0, status = LineStatus.Backordered), Set.empty)
-    assertEquals(triggeredBy(asked = 4, status = LineStatus.Rejected), Set.empty)
+    assertEquals(triggeredBy(asked = 4, available = 0, status = "BACKORDERED"), Set.empty)
+    assertEquals(triggeredBy(asked = 4, status = "REJECTED"), Set.empty)
 
   test("a total on a half cent after an even cent is rounded the other way"):
     // 12.50 x 3 x 0.95 = 35.625: 35.63 half-up, 35.62 half-even
@@ -70,4 +68,4 @@ class PlantedChangeSpec extends FunSuite:
     assertEquals(triggeredBy(asked = 4, available = 5), Set(Rename))
 
   test("a line the quota rejected does not run into the bug, whatever the stock was"):
-    assertEquals(triggeredBy(asked = 4, available = 4, status = LineStatus.Rejected), Set.empty)
+    assertEquals(triggeredBy(asked = 4, available = 4, status = "REJECTED"), Set.empty)

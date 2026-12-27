@@ -10,8 +10,19 @@ import text from './text.module.css';
 export type PickOption = {
   value: string;
   label: string;
+  /** Commits and tags read better in the mono face. */
+  mono?: boolean;
+  /** A quieter line after the label, such as a commit and when it was built. The search does not read it. */
+  detail?: ReactNode;
   /** One word beside the option, such as `Kept`. */
   tag?: string;
+};
+
+export type TypedValue = {
+  /** The words of the offer to pick the text: `Use commit 7d3c0e5a`. */
+  offer: (text: string) => string;
+  /** Whether the text is a whole value as it stands. Enter then takes it, not the first option whose label holds it. */
+  isWhole: (text: string) => boolean;
 };
 
 type Props = {
@@ -19,13 +30,21 @@ type Props = {
   label: string;
   /** Names the search inside the list and stands in it while it is empty: `Search handlers`. */
   searchLabel: string;
+  /** What stands in the empty search when it says more than its name: `Search 9 handlers`. */
+  searchPlaceholder?: string;
   options: PickOption[];
+  /** Lets what is typed in the search be picked though no option has it. */
+  typed?: TypedValue;
+  /** What the open list says while it has no option. */
+  whenEmpty?: string;
   /** The value of the option picked; one that no option has shows the placeholder. */
   value: string;
   placeholder?: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** The line under the field; with `invalid` it turns red and is announced at once. */
   hint?: ReactNode;
+  invalid?: boolean;
   className?: string;
 };
 
@@ -37,12 +56,16 @@ export function PickField({
   id,
   label,
   searchLabel,
+  searchPlaceholder = searchLabel,
   options,
+  typed,
+  whenEmpty = 'There is nothing to pick from.',
   value,
   placeholder,
   onChange,
   disabled,
   hint,
+  invalid,
   className,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -68,7 +91,7 @@ export function PickField({
   };
 
   return (
-    <Field label={label} htmlFor={id} hint={hint} className={className}>
+    <Field label={label} htmlFor={id} hint={hint} invalid={invalid} className={className}>
       <button
         ref={button}
         id={id}
@@ -83,8 +106,13 @@ export function PickField({
           setOpen(!open);
         }}
       >
-        <span id={`${id}-value`} className={classNames(text.ellipsis, styles.value)}>
-          {picked?.label ?? placeholder}
+        <span className={styles.name}>
+          <span id={`${id}-value`} className={classNames(text.ellipsis, picked?.mono && text.mono)}>
+            {picked?.label ?? placeholder}
+          </span>
+          {picked?.detail && (
+            <span className={classNames(text.ellipsis, styles.detail)}>{picked.detail}</span>
+          )}
         </span>
         {picked?.tag && <Label tone="accent">{picked.tag}</Label>}
         <ChevronDownIcon size={18} />
@@ -95,7 +123,10 @@ export function PickField({
           id={id}
           label={label}
           searchLabel={searchLabel}
+          searchPlaceholder={searchPlaceholder}
           options={options}
+          typed={typed}
+          whenEmpty={whenEmpty}
           value={value}
           onPick={(next) => {
             onChange(next);
@@ -108,23 +139,48 @@ export function PickField({
   );
 }
 
-type OptionsProps = Pick<Props, 'id' | 'label' | 'searchLabel' | 'options' | 'value'> & {
+type OptionsProps = Pick<Props, 'id' | 'label' | 'searchLabel' | 'options' | 'typed' | 'value'> & {
   ref: Ref<HTMLDivElement>;
+  searchPlaceholder: string;
+  whenEmpty: string;
   onPick: (value: string) => void;
   onClose: () => void;
 };
 
 /** The open list. It is made anew each time the field opens, so the search starts empty. */
-function Options({ ref, id, label, searchLabel, options, value, onPick, onClose }: OptionsProps) {
+function Options({
+  ref,
+  id,
+  label,
+  searchLabel,
+  searchPlaceholder,
+  options,
+  typed,
+  whenEmpty,
+  value,
+  onPick,
+  onClose,
+}: OptionsProps) {
   const [query, setQuery] = useState('');
-  const [highlighted, setHighlighted] = useState(() =>
+  const [moved, setMoved] = useState<number>();
+  const sought = query.trim();
+  const matching = options.filter((option) =>
+    option.label.toLowerCase().includes(sought.toLowerCase()),
+  );
+  const offered: PickOption | undefined =
+    typed && sought !== '' && !options.some((option) => option.value === sought)
+      ? { value: sought, label: typed.offer(sought) }
+      : undefined;
+  const shown = offered ? [...matching, offered] : matching;
+  // Until the reader moves the highlight it stands on the option picked or, once they type, on the value typed:
+  // the option that has it, or its offer when it is a whole value. Otherwise on the first option.
+  const first = sought === '' ? value : offered && !typed?.isWhole(sought) ? undefined : sought;
+  const highlighted =
+    moved ??
     Math.max(
       0,
-      options.findIndex((option) => option.value === value),
-    ),
-  );
-  const sought = query.trim().toLowerCase();
-  const shown = options.filter((option) => option.label.toLowerCase().includes(sought));
+      shown.findIndex((option) => option.value === first),
+    );
   const optionId = (index: number) => `${id}-option-${index}`;
 
   useEffect(() => {
@@ -143,7 +199,7 @@ function Options({ ref, id, label, searchLabel, options, value, onPick, onClose 
       event.preventDefault();
       if (shown.length === 0) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      setHighlighted((highlighted + step + shown.length) % shown.length);
+      setMoved((highlighted + step + shown.length) % shown.length);
     }
   };
 
@@ -165,14 +221,14 @@ function Options({ ref, id, label, searchLabel, options, value, onPick, onClose 
           aria-controls={`${id}-options`}
           aria-autocomplete="list"
           aria-activedescendant={shown.length > 0 ? optionId(highlighted) : undefined}
-          placeholder={searchLabel}
+          placeholder={searchPlaceholder}
           autoComplete="off"
           autoFocus
           className={styles.searchInput}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setHighlighted(0);
+            setMoved(undefined);
           }}
           onKeyDown={onKeyDown}
         />
@@ -193,13 +249,20 @@ function Options({ ref, id, label, searchLabel, options, value, onPick, onClose 
                 index === highlighted && styles.highlighted,
               )}
               onMouseEnter={() => {
-                setHighlighted(index);
+                setMoved(index);
               }}
               onClick={() => {
                 onPick(option.value);
               }}
             >
-              <span className={text.ellipsis}>{option.label}</span>
+              <span className={styles.name}>
+                <span className={classNames(text.ellipsis, option.mono && text.mono)}>
+                  {option.label}
+                </span>
+                {option.detail && (
+                  <span className={classNames(text.ellipsis, styles.detail)}>{option.detail}</span>
+                )}
+              </span>
               {option.tag && (
                 <Label tone="accent" size="small">
                   {option.tag}
@@ -212,7 +275,7 @@ function Options({ ref, id, label, searchLabel, options, value, onPick, onClose 
       </ul>
       {shown.length === 0 && (
         <p role="status" className={styles.none}>
-          Nothing matches the search.
+          {sought === '' ? whenEmpty : 'Nothing matches the search.'}
         </p>
       )}
     </Pop>

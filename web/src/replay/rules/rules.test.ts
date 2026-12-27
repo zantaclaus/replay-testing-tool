@@ -2,7 +2,7 @@ import { sampleReport } from '../../test/replays';
 import { filterRules, isRuleFilter, ruleChips } from './rules';
 
 const rules = () => [
-  ...sampleReport('done-not-ready.coverage-off').rules,
+  ...sampleReport('done.coverage-off').rules,
   {
     rule: {
       kind: 'mask' as const,

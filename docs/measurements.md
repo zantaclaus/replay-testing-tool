@@ -21,6 +21,10 @@ side by side, and replays the busiest hour of the bench data with each lane coun
 step from `GET /replays/{id}/timings`: first run to last, without the claim, the image pull, the JVM start or the
 save.
 
+No request can name lanes: the number is the `REPLAY_LANES` of the instance that starts the replay. So the bench
+creates its instance again with that setting before it measures a lane count (`e2e/compose.lanes.yml` passes it on to
+`tool-1`), and checks on every replay that it ran with the lanes of its row in the table.
+
 <!-- bench:begin -->
 Measured 2026-12-24 by `make bench` on: Apple M5 Max, 18 cores, 64 GB; Docker has 10 CPUs and 23 GB, of which the stack's containers share 8 CPUs.
 
@@ -28,20 +32,20 @@ Hour 2026120813, 49,658 runs, image v1, one tool instance. Each figure is the me
 
 | Lanes | Coverage | Fresh JVM, s | runs/s | Warm JVM, s | runs/s | Warm speed-up over 1 lane |
 |---|---|---|---|---|---|---|
-| 1 | on | 1.43 | 35,000 | 0.88 | 56,000 | 1.0× |
-| 2 | on | 1.23 | 40,000 | 0.50 | 99,000 | 1.8× |
-| 4 | on | 1.01 | 49,000 | 0.29 | 171,000 | 3.0× |
-| 8 | on | 1.02 | 49,000 | 0.22 | 225,000 | 4.0× |
-| 8 | off | 0.96 | 52,000 | 0.19 | 263,000 | 4.7× |
+| 1 | on | 1.40 | 36,000 | 0.88 | 56,000 | 1.0× |
+| 2 | on | 1.18 | 42,000 | 0.50 | 100,000 | 1.8× |
+| 4 | on | 1.08 | 46,000 | 0.29 | 174,000 | 3.1× |
+| 8 | on | 1.05 | 47,000 | 0.23 | 211,000 | 3.8× |
+| 8 | off | 0.94 | 53,000 | 0.19 | 257,000 | 4.6× |
 <!-- bench:end -->
 
 - **Fresh JVM** is the hour replayed alone, by a replay JVM that has run nothing before. This is the figure for the
-  target "an hour of 50,000 runs in under 2 minutes with coverage on": **1.0 s at 8 lanes, 1.4 s at 1 lane**. The
+  target "an hour of 50,000 runs in under 2 minutes with coverage on": **1.1 s at 8 lanes, 1.4 s at 1 lane**. The
   column is nearly flat because the JVM is compiling the code it runs for the first time: by hand, in the first hour
   of a replay the JIT compiler's threads used 2.2 to 2.5 CPUs at 2, 4 and 8 lanes, and 1.2 at 1 lane.
 - **Warm JVM** is the same hour as the fifth and last of a five-hour replay, after 160,000 runs in the same JVM. This
   is what an hour costs in a replay of days, and the column that shows what lanes do.
-- **The curve.** Two lanes are 1.8 times as fast as one, four are 3.0 times, eight are 4.0 times.
+- **The curve.** Two lanes are 1.8 times as fast as one, four are 3.1 times, eight are 3.8 times.
 - **What limits it.** By hand: the time every thread of the tool's container spent on a CPU and waiting for one
   (`/proc/<pid>/task/<tid>/schedstat`, read every 45 ms) while a five-hour replay ran, over the warm hours, 38,000
   to 47,000 runs each.
@@ -139,9 +143,9 @@ This is the report that section 16, item 5 of the requirement asks for.
 
 | Target | Measured | Met |
 |---|---|---|
-| An hour of 50,000 runs replays in under 2 minutes with coverage on | 1.0 s at 8 lanes in a fresh JVM, 1.4 s at 1 lane; the hour has 49,658 runs | yes |
+| An hour of 50,000 runs replays in under 2 minutes with coverage on | 1.1 s at 8 lanes in a fresh JVM, 1.4 s at 1 lane; the hour has 49,658 runs | yes |
 | Memory of the tool's process does not grow with the hours or runs of a replay | 60 days of busy hours, 34 million runs: the least heap in use stays between 33 and 55 MiB from the second replay to the twentieth, in a heap of 512 MiB; resident memory rises by about 90 MiB and stays under 650 MiB | yes for the memory the tool needs; resident memory was still rising slowly at the twentieth replay |
-| Adding lanes speeds up an hour until the CPU is full; the curve for 1, 2, 4 and 8 lanes | warm JVM: 1.0×, 1.8×, 3.0×, 4.0×; at 8 lanes on 8 CPUs the lanes wait for a CPU | to 4 lanes: yes. At 8: the lanes wait for a CPU part of the hour, but the 8 CPUs are not shown to be full, and the equivalent of 1 to 2 lanes is blocked on something not found |
+| Adding lanes speeds up an hour until the CPU is full; the curve for 1, 2, 4 and 8 lanes | warm JVM: 1.0×, 1.8×, 3.1×, 3.8×; at 8 lanes on 8 CPUs the lanes wait for a CPU | to 4 lanes: yes. At 8: the lanes wait for a CPU part of the hour, but the 8 CPUs are not shown to be full, and the equivalent of 1 to 2 lanes is blocked on something not found |
 
 All on 8 CPUs of a VM on an 18-core laptop, not on a laptop with 8 cores.
 
@@ -178,8 +182,6 @@ Measurements:
 
 The playground (section 4):
 
-- **`SIGN_OFF_MIN_FULL_DAYS=0`.** The default is 3 full days. The playground sets 0 so that the 3-hour replays of
-  the README and of the end-to-end tests can be ready to sign off.
 - **MinIO image.** `pgsty/minio`, because `minio/minio` is no longer published.
 - **Registry port.** The registry is on host port 5050. macOS AirPlay holds 5000. Inside the network it is still
   `registry:5000`.
@@ -226,6 +228,9 @@ Images and pages (sections 11 and 13):
   - The Queued page has no estimate of what will run: the API has nothing to make one from.
   - Dates are the browser's own date inputs, not the mock-up's fields.
   - A group's detail has no × on its Mismatch label.
+  - No sign-off and no lanes field, which the mock-ups still show: sign-off was removed, and lanes are a setting.
+  - The source view tints a covered line green; the mock-up tints only the partly covered and the missed lines.
+  - The switch between the light and the dark theme is a button in the top bar; the mock-ups show no control for it.
 - **Pages, known faults:**
   - A pick list is cut off by a card that clips its content. The two cards that hold one today do not clip; a third
     would have to do the same.

@@ -11,7 +11,6 @@ export function withoutTimes(report: Report) {
     rules: report.rules,
     hours: report.hours.map(({ hour, status, totals }) => ({ hour, status, totals })),
     coverage: report.coverage,
-    signOff: report.signOff,
     warnings: report.warnings,
   };
 }

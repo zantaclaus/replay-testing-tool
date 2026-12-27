@@ -1,26 +1,39 @@
 package com.example.allocation
 
-import io.circe.parser.decode
-import io.circe.syntax.*
-import io.circe.{Decoder, Encoder}
-import replay.adapter.{RecordedCalls, ReplayAdapter, Rule}
+import com.example.json.Circe
+import replay.kit.{Description, HandlerReplay, JsonCodec, Recorded}
 
-final class AllocateOrderReplay extends ReplayAdapter[Order]:
+import scala.concurrent.Future
 
-  def handler: String = "allocate-order"
+final class AllocateOrderReplay
+    extends HandlerReplay[Order, OrderAllocation](AllocateOrderReplay.description, AllocateOrderReplay.codec) {
 
-  def states: java.util.Set[String] = java.util.Set.of("ALLOCATED", "PARTIALLY_ALLOCATED", "BACKORDERED", "REJECTED")
+  private val inventory = fake[InventoryClient]("inventory")
+  private val quota = fake[QuotaClient]("quota")
+  private val pricing = fake[PricingClient]("pricing")
 
-  def input(recordedInput: String): Order = decode[Order](recordedInput).toTry.get
+  protected def handle(order: Order, recorded: Recorded): Future[OrderAllocation] = {
+    import recorded.executionContext
+    new AllocateOrderHandler(recorded(inventory), recorded(quota), recorded(pricing)).handle(order)
+  }
+}
 
-  def replay(order: Order, calls: RecordedCalls): String =
-    def recorded[A: Encoder, B: Decoder](service: String, operation: String)(request: A): B =
-      decode[B](calls.answer(service, operation, request.asJson.noSpaces)).toTry.get
+object AllocateOrderReplay {
 
-    AllocateOrderHandler(
-      inventory = recorded("inventory", "lookup")(_),
-      quota = recorded("quota", "reserve")(_),
-      pricing = recorded("pricing", "quote")(_)
-    ).handle(order).asJson.noSpaces
+  private val description = Description(
+    handler = "allocate-order",
+    states = Set("ALLOCATED", "PARTIALLY_ALLOCATED", "BACKORDERED", "REJECTED"),
+    rules = AllocateOrderRules.all
+  )
 
-  override def rules: java.util.List[Rule] = AllocateOrderRules.all
+  private val codec = JsonCodec.of(
+    Circe.entry[Order],
+    Circe.entry[OrderAllocation],
+    Circe.entry[StockQuery],
+    Circe.entry[StockLevel],
+    Circe.entry[QuotaRequest],
+    Circe.entry[QuotaReservation],
+    Circe.entry[PriceRequest],
+    Circe.entry[PriceQuote]
+  )
+}

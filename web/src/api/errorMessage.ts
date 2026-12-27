@@ -5,7 +5,6 @@ const sentenceOf: Record<ErrorWord, string> = {
   'invalid request': 'The tool did not accept the request.',
   'from after to': 'The first hour is after the last hour.',
   'more than 31 days': 'A replay covers at most 31 days.',
-  'lanes not 1 to 64': 'Lanes must be a whole number from 1 to 64.',
   'invalid image reference':
     'An image is a commit of 8 to 40 hex characters, a PR-<n> tag or a pin.',
   'ambiguous commit': 'Several images start with this commit. Type more of it.',

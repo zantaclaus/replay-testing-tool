@@ -6,7 +6,6 @@ import { CoverageCard } from './CoverageCard';
 import { FailedHoursCard } from './FailedHoursCard';
 import { NotAMatchChart } from './NotAMatchChart';
 import styles from './OverviewTab.module.css';
-import { SignOffCard } from './SignOffCard';
 import { VerdictCard } from './VerdictCard';
 
 type Props = {
@@ -25,7 +24,7 @@ export function OverviewTab({ replay, hours, report }: Props) {
       ))}
       <VerdictCard replayId={replay.id} report={report} />
       <div className={styles.pair}>
-        <SignOffCard replayId={replay.id} report={report} />
+        {report.totals.runs > 0 && <NotAMatchChart hours={report.hours} />}
         <CoverageCard replay={replay} coverage={report.coverage} />
       </div>
       {replay.hours.failed > 0 && (
@@ -34,7 +33,6 @@ export function OverviewTab({ replay, hours, report }: Props) {
           <HourGridCard title="Hours" replay={replay} hours={hours} />
         </>
       )}
-      {report.totals.runs > 0 && <NotAMatchChart hours={report.hours} />}
     </>
   );
 }

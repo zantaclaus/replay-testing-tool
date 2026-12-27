@@ -8,21 +8,21 @@
 }
 
 .info {
-  background: #e6f8fc;
-  color: #022f2e;
+  background: var(--tone-info-surface);
+  color: var(--tone-info-on-surface);
   --mark: var(--tone-info-fill);
 }
 
 .warn {
-  background: #fff5e0;
-  color: #7a2e00;
+  background: var(--tone-warn-surface);
+  color: var(--tone-warn-on-surface);
   --mark: var(--tone-warn-fill);
 }
 
 .red {
-  background: #ffede8;
-  color: #82181a;
-  --mark: #e7000b;
+  background: var(--tone-red-surface);
+  color: var(--tone-red-on-surface);
+  --mark: var(--tone-red-mark);
 }
 
 .icon {
@@ -31,7 +31,7 @@
   flex: none;
   border-radius: 50%;
   background: var(--mark);
-  color: #ffffff;
+  color: var(--color-on-fill);
   display: inline-flex;
   align-items: center;
   justify-content: center;

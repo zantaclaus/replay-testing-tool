@@ -7,7 +7,7 @@ import doobie.implicits.*
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 import replay.domain.Description
 import replay.tool.images.Digest
-import replay.tool.settings.{QueueSettings, SignOffSettings}
+import replay.tool.settings.QueueSettings
 
 import java.util.UUID
 
@@ -79,10 +79,9 @@ object Finalize:
       transactor: Transactor[IO],
       instance: UUID,
       queue: QueueSettings,
-      signOff: SignOffSettings,
       examplesPerGroup: Int,
       description: (Digest, String) => IO[Option[Description]],
       coverage: UUID => IO[CoverageOutcome]
   ): Finalize =
-    val report = ReportBuilder(transactor, signOff, examplesPerGroup, description, coverage)
+    val report = ReportBuilder(transactor, examplesPerGroup, description, coverage)
     new Finalize(transactor, instance, queue, report.build)

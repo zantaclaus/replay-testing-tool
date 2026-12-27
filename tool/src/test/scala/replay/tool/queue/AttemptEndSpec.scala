@@ -4,7 +4,6 @@ import cats.effect.IO
 import cats.syntax.all.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
-import replay.domain.Hour
 import replay.protocol.{HourFailure, HourTimings, StartFailure}
 import replay.tool.database.StoredWords.given
 import replay.tool.settings.QueueSettings
@@ -152,16 +151,17 @@ class AttemptEndSpec extends QueueSuite:
                 END'""".update.run
     def claimHeldOpen(replay: UUID) =
       (Claim.from(replay, UUID.randomUUID, mayBeSolo = true) <* untilAnotherStatementWaits).transact(transactor)
-    def untilTheHourIsLocked(replay: UUID): IO[Unit] =
-      sql"SELECT hour FROM replay_hour WHERE replay_id = $replay FOR UPDATE SKIP LOCKED"
-        .query[Hour]
+    // Asked of the replay's row, which a claim waits for: asked of the hour's row, the claim would skip the hour.
+    def untilTheClaimHoldsTheReplay(replay: UUID): IO[Unit] =
+      sql"SELECT 1 FROM replay WHERE id = $replay FOR UPDATE SKIP LOCKED"
+        .query[Int]
         .option
         .transact(transactor)
-        .flatMap(free => (IO.sleep(10.millis) *> untilTheHourIsLocked(replay)).whenA(free.isDefined))
+        .flatMap(free => (IO.sleep(10.millis) *> untilTheClaimHoldsTheReplay(replay)).whenA(free.isDefined))
     for
       replay <- replayOf(theHour.text)
       _ <- claimHeldOpen(replay).background.surround:
-        untilTheHourIsLocked(replay) *> queue.startFailed(replay, StartFailure.AdapterNotLoaded)
+        untilTheClaimHoldsTheReplay(replay) *> queue.startFailed(replay, StartFailure.AdapterNotLoaded)
       row <- hourRow(replay, theHour)
       attempts <- attemptRows(replay, theHour)
     yield

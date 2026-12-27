@@ -20,7 +20,6 @@ const form = (changes: Partial<ReplayForm> = {}): ReplayForm => ({
   fromHour: 0,
   endDate: '2026-12-09',
   endHour: 0,
-  lanes: '',
   coverage: true,
   ...changes,
 });
@@ -39,7 +38,6 @@ describe('the form as it opens', () => {
       fromHour: 0,
       endDate: '2026-12-13',
       endHour: 0,
-      lanes: '',
       coverage: true,
     });
   });
@@ -50,7 +48,6 @@ describe('the form as it opens', () => {
       handler: 'release-order',
       from: '2026120800' as Hour,
       to: '2026120802' as Hour,
-      lanes: '4',
     };
 
     expect(initialForm(prefill, now)).toEqual({
@@ -60,7 +57,6 @@ describe('the form as it opens', () => {
       fromHour: 0,
       endDate: '2026-12-08',
       endHour: 3,
-      lanes: '4',
       coverage: true,
     });
   });
@@ -86,15 +82,14 @@ describe('a complete form', () => {
       handler: 'allocate-order',
       from: '2026120800',
       to: '2026120823',
-      lanes: undefined,
       coverage: true,
     });
   });
 
-  it('sends the lanes typed and the coverage chosen', () => {
-    const { request } = checkForm(form({ lanes: '8', coverage: false }), image);
+  it('sends coverage off when it is not to be measured', () => {
+    const { request } = checkForm(form({ coverage: false }), image);
 
-    expect(request).toMatchObject({ lanes: 8, coverage: false });
+    expect(request).toMatchObject({ coverage: false });
   });
 
   it('has no problem', () => {
@@ -122,9 +117,6 @@ describe('a form with something missing sends nothing and names the first proble
       image,
       'A replay covers at most 31 days (744 hours).',
     ],
-    ['lanes of 0', { lanes: '0' }, image, 'Lanes must be a whole number from 1 to 64.'],
-    ['lanes of 65', { lanes: '65' }, image, 'Lanes must be a whole number from 1 to 64.'],
-    ['lanes of 2.5', { lanes: '2.5' }, image, 'Lanes must be a whole number from 1 to 64.'],
   ])('%s', (_, changes, found, problem) => {
     const check = checkForm(form(changes), found);
 
@@ -138,12 +130,11 @@ it('exactly 31 days is allowed', () => {
 });
 
 it('every problem is reported at its own step', () => {
-  const { problems } = checkForm(form({ handler: '', lanes: '99' }), image);
+  const { problems } = checkForm(form({ handler: '', endDate: '2026-12-08' }), image);
 
   expect(problems).toEqual({
     image: undefined,
     handler: 'Pick a handler.',
-    hours: undefined,
-    lanes: 'Lanes must be a whole number from 1 to 64.',
+    hours: 'The end must be after the start.',
   });
 });

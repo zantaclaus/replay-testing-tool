@@ -24,7 +24,6 @@ final case class Settings(
     queue: QueueSettings,
     imageCache: ImageCacheSettings,
     speedTest: SpeedTestSettings,
-    signOff: SignOffSettings,
     examplesPerGroup: Int
 )
 
@@ -48,6 +47,5 @@ object Settings:
       QueueSettings.read(env),
       ImageCacheSettings.read(env),
       SpeedTestSettings.read(env, heap),
-      SignOffSettings.read(env),
       env.optional("REPORT_EXAMPLES_PER_GROUP", 100)(wholeNumber(from = 1, to = 1000))
     ).mapN(Settings.apply).toEither.leftMap(_.toNonEmptyList)

@@ -9,7 +9,7 @@ import scala.concurrent.duration.{DurationInt, FiniteDuration}
 /** How hours are replayed, and the replay JVM that replays them.
   *
   * @param lanes
-  *   runs replayed at once, for a replay that does not say
+  *   runs replayed at once, for every replay this instance starts
   * @param hoursInFlight
   *   hours one instance keeps in its replay JVM at once
   * @param runTimeLimit
@@ -43,10 +43,8 @@ final case class ReplaySettings(
 
 object ReplaySettings:
 
-  val MaxLanes = 64
-
   private[settings] def read(env: Environment): Read[ReplaySettings] = (
-    env.optional("REPLAY_LANES", 4)(wholeNumber(from = 1, to = MaxLanes)),
+    env.optional("REPLAY_LANES", 4)(wholeNumber(from = 1, to = 64)),
     env.optional("REPLAY_HOURS_IN_FLIGHT", 2)(wholeNumber(from = 1, to = 8)),
     env.optional("REPLAY_RUN_TIME_LIMIT", 30.seconds)(duration),
     env.optional("REPLAY_MAX_NON_MATCH_RUNS", 10_000)(wholeNumber(from = 1, to = 1_000_000)),

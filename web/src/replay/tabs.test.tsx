@@ -24,11 +24,11 @@ function open(name: string, address: string, changes: Record<string, unknown> = 
   return { id, api, ...renderApp(`/replays/${id}/${address}`) };
 }
 
-const NOT_READY = 'done-not-ready.coverage-off';
+const PARTIAL = 'done.coverage-off';
 
 describe('Not a Match', () => {
   it('lists the groups, Mismatch first, and opens the first one', async () => {
-    open(NOT_READY, 'not-a-match');
+    open(PARTIAL, 'not-a-match');
 
     const groups = (await card('Groups')).getAllByRole('link');
     expect(groups.map((group) => group.textContent)).toEqual([
@@ -45,7 +45,7 @@ describe('Not a Match', () => {
   });
 
   it('opens the group named in the address, with its counts and example runs', async () => {
-    open(NOT_READY, `not-a-match?group=${encodeURIComponent('unrecorded call:fraud.screen')}`);
+    open(PARTIAL, `not-a-match?group=${encodeURIComponent('unrecorded call:fraud.screen')}`);
 
     const group = await card('fraud.screen');
     expect(group.getByText('unrecorded call')).toBeVisible();
@@ -56,7 +56,7 @@ describe('Not a Match', () => {
   });
 
   it('shows where one run differs by path and kind, and never a value', async () => {
-    open(NOT_READY, 'not-a-match');
+    open(PARTIAL, 'not-a-match');
 
     const differences = within(
       (await card('state:/lines/*/status')).getByRole('table', {
@@ -74,7 +74,7 @@ describe('Not a Match', () => {
   });
 
   it('choosing a group puts it in the address', async () => {
-    const { id, user, address } = open(NOT_READY, 'not-a-match');
+    const { id, user, address } = open(PARTIAL, 'not-a-match');
 
     await user.click((await card('Groups')).getByRole('link', { name: /task type/ }));
 
@@ -83,7 +83,7 @@ describe('Not a Match', () => {
   });
 
   it('a verdict filter narrows the groups and lives in the address', async () => {
-    const { id, user, address } = open(NOT_READY, 'not-a-match');
+    const { id, user, address } = open(PARTIAL, 'not-a-match');
 
     await user.click(await screen.findByRole('button', { name: "Couldn't replay 2" }));
 
@@ -94,7 +94,7 @@ describe('Not a Match', () => {
   });
 
   it('a search from the address narrows the groups', async () => {
-    open(NOT_READY, 'not-a-match?q=fraud');
+    open(PARTIAL, 'not-a-match?q=fraud');
 
     const groups = await card('Groups');
     expect(groups.getByRole('searchbox', { name: 'Search groups' })).toHaveValue('fraud');
@@ -102,7 +102,7 @@ describe('Not a Match', () => {
   });
 
   it('says so when no group matches the search', async () => {
-    open(NOT_READY, 'not-a-match?q=nothing-like-it');
+    open(PARTIAL, 'not-a-match?q=nothing-like-it');
 
     expect((await card('Groups')).getByRole('status')).toHaveTextContent(
       'No group matches these filters.',
@@ -111,7 +111,7 @@ describe('Not a Match', () => {
   });
 
   it('copies the example run ids of a group', async () => {
-    const { user } = open(NOT_READY, 'not-a-match');
+    const { user } = open(PARTIAL, 'not-a-match');
 
     await user.click(await screen.findByRole('button', { name: 'Copy 2 run ids' }));
 
@@ -122,7 +122,7 @@ describe('Not a Match', () => {
   });
 
   it('lists the first 8 example runs of a group and says how many more Copy takes', async () => {
-    const { id, routes } = replayRoutes(NOT_READY);
+    const { id, routes } = replayRoutes(PARTIAL);
     const detail = routes[`GET /replays/${id}`] as {
       report: { groups: { examples: { runId: string; hour: string }[] }[] };
     };
@@ -143,7 +143,7 @@ describe('Not a Match', () => {
   });
 
   it('says every run is a Match when there is no group', async () => {
-    open('done-ready', 'not-a-match');
+    open('done', 'not-a-match');
 
     expect(
       await screen.findByText('Every run is a Match, so there is no group to show.'),
@@ -153,7 +153,7 @@ describe('Not a Match', () => {
 
 describe('Coverage', () => {
   it('sums up the lines and opens the file with the most gap lines', async () => {
-    open('done-ready', 'coverage');
+    open('done', 'coverage');
 
     const summary = await card('Coverage summary');
     expect(summary.getByRole('heading', { name: '97.76% of 224 lines covered' })).toBeVisible();
@@ -170,7 +170,7 @@ describe('Coverage', () => {
   });
 
   it('marks each line of the source as covered, partly covered or missed', async () => {
-    open('done-ready', 'coverage');
+    open('done', 'coverage');
 
     const lines = within(
       await screen.findByRole('list', { name: 'Source with coverage marks' }),
@@ -182,8 +182,20 @@ describe('Coverage', () => {
     expect(lines[30]).toHaveTextContent(/^31line 31$/);
   });
 
+  it('tints each marked line in the colour of its mark and leaves a line with no code plain', async () => {
+    open('done', 'coverage');
+
+    const lines = within(
+      await screen.findByRole('list', { name: 'Source with coverage marks' }),
+    ).getAllByRole('listitem');
+    expect(lines[25]).toHaveClass('marked', 'green');
+    expect(lines[26]).toHaveClass('marked', 'warn');
+    expect(lines[27]).toHaveClass('marked', 'red');
+    expect(lines[30]).not.toHaveClass('marked');
+  });
+
   it('points at the line named in the address and tells which gap it is in', async () => {
-    open('done-ready', `coverage?file=${LINE_ALLOCATOR}&line=28`);
+    open('done', `coverage?file=${LINE_ALLOCATOR}&line=28`);
 
     const source = await card(LINE_ALLOCATOR);
     expect(source.getByText(/^Gap 2 of 3: lines 28-30\./)).toBeVisible();
@@ -194,7 +206,7 @@ describe('Coverage', () => {
   });
 
   it('Next gap moves the line in the address to the next gap', async () => {
-    const { id, user, address } = open('done-ready', `coverage?file=${LINE_ALLOCATOR}&line=28`);
+    const { id, user, address } = open('done', `coverage?file=${LINE_ALLOCATOR}&line=28`);
 
     await user.click(await screen.findByRole('link', { name: 'Next gap' }));
 
@@ -206,7 +218,7 @@ describe('Coverage', () => {
   });
 
   it('the gaps view lists every gap, and choosing one puts file and line in the address', async () => {
-    const { id, user, address } = open('done-ready', 'coverage?view=gaps');
+    const { id, user, address } = open('done', 'coverage?view=gaps');
 
     const gaps = (await card('Gaps')).getAllByRole('link', { name: /^Lines? / });
     expect(gaps.map((gap) => gap.textContent)).toEqual([
@@ -222,7 +234,7 @@ describe('Coverage', () => {
   });
 
   it('a search in the gaps view leaves the gaps of the files that match', async () => {
-    const { user } = open('done-ready', 'coverage?view=gaps');
+    const { user } = open('done', 'coverage?view=gaps');
 
     await user.type(await screen.findByRole('searchbox', { name: 'Search files' }), 'Codecs');
 
@@ -231,7 +243,7 @@ describe('Coverage', () => {
   });
 
   it('files can be narrowed to those with a gap', async () => {
-    const { id, user, address } = open('done-ready', 'coverage');
+    const { id, user, address } = open('done', 'coverage');
 
     await user.click(await screen.findByRole('checkbox', { name: 'Only files with a gap, 1' }));
 
@@ -240,7 +252,7 @@ describe('Coverage', () => {
   });
 
   it('a file whose source was not kept lists its gaps without the code', async () => {
-    const { api } = open('done-ready', `coverage?file=${CODECS}`);
+    const { api } = open('done', `coverage?file=${CODECS}`);
 
     expect(
       await screen.findByText(
@@ -253,8 +265,8 @@ describe('Coverage', () => {
   });
 
   it('says so when the source text cannot be fetched', async () => {
-    const { id } = replayRoutes('done-ready');
-    open('done-ready', 'coverage', {
+    const { id } = replayRoutes('done');
+    open('done', 'coverage', {
       [`GET /replays/${id}/source/${LINE_ALLOCATOR}`]: answer(404, {
         error: 'unknown source file',
       }),
@@ -269,7 +281,7 @@ describe('Coverage', () => {
   });
 
   it('says coverage was off and offers to replay again with coverage', async () => {
-    open(NOT_READY, 'coverage');
+    open(PARTIAL, 'coverage');
 
     const off = await card('Coverage off');
     expect(off.getByText(/^This replay was started with coverage off/)).toBeVisible();
@@ -289,7 +301,7 @@ describe('Coverage', () => {
 
 describe('Rules', () => {
   it('lists every rule with its status and the runs it applied to', async () => {
-    open(NOT_READY, 'rules');
+    open(PARTIAL, 'rules');
 
     const rows = (await card('Rules of this replay')).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(4);
@@ -299,7 +311,7 @@ describe('Rules', () => {
   });
 
   it('tells the runs a proposed rule would cover apart from the runs an approved rule applied to', async () => {
-    open(NOT_READY, 'rules');
+    open(PARTIAL, 'rules');
 
     const rows = (await card('Rules of this replay')).getAllByRole('row').slice(1);
     const proposed = rows.find((row) => within(row).queryByText('Proposed'));
@@ -308,7 +320,7 @@ describe('Rules', () => {
   });
 
   it('the proposed filter lives in the address', async () => {
-    const { id, user, address } = open(NOT_READY, 'rules');
+    const { id, user, address } = open(PARTIAL, 'rules');
 
     await user.click(await screen.findByRole('button', { name: 'Proposed 1' }));
 
@@ -317,7 +329,7 @@ describe('Rules', () => {
   });
 
   it('says so when no rule is left by the filter', async () => {
-    open('done-ready', 'rules?show=proposed');
+    open('done', 'rules?show=proposed');
 
     expect(await screen.findByText('No rule matches this filter.')).toBeVisible();
   });
@@ -325,7 +337,7 @@ describe('Rules', () => {
 
 describe('Hours', () => {
   it('lists every hour with its status, counts and replay time, and adds them up', async () => {
-    open(NOT_READY, 'hours');
+    open(PARTIAL, 'hours');
 
     const rows = (await card('Every hour')).getAllByRole('row').slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
@@ -338,7 +350,7 @@ describe('Hours', () => {
   });
 
   it('shows the attempts of the first failed hour until another is picked', async () => {
-    open(NOT_READY, 'hours');
+    open(PARTIAL, 'hours');
 
     const attempts = await card('Attempts at 8 Dec 02:00');
     const [first, second, third] = await attempts.findAllByRole('listitem');
@@ -350,7 +362,7 @@ describe('Hours', () => {
   });
 
   it('picking an hour puts it in the address and shows its attempts', async () => {
-    const { id, user, address } = open(NOT_READY, 'hours');
+    const { id, user, address } = open(PARTIAL, 'hours');
 
     await user.click(await screen.findByRole('link', { name: '8 Dec 00:00' }));
 
@@ -361,7 +373,7 @@ describe('Hours', () => {
   });
 
   it('shows where the time of every attempt went, step by step', async () => {
-    open(NOT_READY, 'hours');
+    open(PARTIAL, 'hours');
 
     const time = await card('Where the time went');
     expect(await time.findByText('Added up over the 5 attempts of every hour.')).toBeVisible();
@@ -372,7 +384,7 @@ describe('Hours', () => {
   });
 
   it('the failed filter lives in the address', async () => {
-    const { id, user, address } = open(NOT_READY, 'hours');
+    const { id, user, address } = open(PARTIAL, 'hours');
 
     await user.click(await screen.findByRole('button', { name: 'Failed 1' }));
 
@@ -381,8 +393,8 @@ describe('Hours', () => {
   });
 
   it('says so when the timings cannot be loaded, and still lists the hours', async () => {
-    const { id } = replayRoutes(NOT_READY);
-    open(NOT_READY, 'hours', {
+    const { id } = replayRoutes(PARTIAL);
+    open(PARTIAL, 'hours', {
       [`GET /replays/${id}/timings`]: answer(500, { error: 'internal error' }),
     });
 

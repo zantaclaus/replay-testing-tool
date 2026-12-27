@@ -43,7 +43,6 @@ test('the tool and the replay JVMs run with every data-safety flag, may write no
     handler: 'allocate-order',
     from: busyHours.from,
     to: busyHours.to,
-    lanes: 1,
   });
   await until(
     'hours in flight on both instances',

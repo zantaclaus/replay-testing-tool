@@ -30,6 +30,7 @@ export function HandlerStep({ image, handler, kept, onHandler }: Props) {
         id="handler"
         label="Handler"
         searchLabel="Search handlers"
+        searchPlaceholder={image && `Search ${counted(image.handlers.length, 'handler')}`}
         placeholder="Pick a handler"
         options={(image?.handlers ?? []).map((name) => ({
           value: name,

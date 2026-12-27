@@ -10,23 +10,26 @@ test.describe.configure({ mode: 'serial' });
 
 let replay: EndedReplay;
 
+/** `--tone-green-tint` of the pages' design tokens, the same in both themes. */
+const greenTint = 'rgba(0, 167, 111, 0.16)';
+
 const main = (page: Page) => page.getByRole('main');
 const tab = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Report' }).getByRole('link', { name });
 
-test('New replay starts a replay of the picked image, handler, hours and lanes, and the page follows it to its report', async ({
+test('New replay starts a replay of the picked image, handler and hours, and the page follows it to its report', async ({
   page,
 }) => {
   await page.goto('/replays/new');
   const settings = page.getByRole('region', { name: 'Replay settings' });
-  await settings.getByRole('button', { name: /^PR-2 / }).click();
+  await settings.getByRole('button', { name: /^Image/ }).click();
+  await settings.getByRole('option', { name: /^PR-2 / }).click();
   await settings.getByRole('button', { name: /^Handler/ }).click();
   await settings.getByRole('option', { name: 'allocate-order' }).click();
   await settings.getByLabel('Start date').fill('2026-12-01');
   await settings.getByLabel('Start hour').selectOption('00:00');
   await settings.getByLabel('End date').fill('2026-12-01');
   await settings.getByLabel('End hour').selectOption('03:00');
-  await settings.getByLabel('Lanes').fill('4');
   await expect(settings.getByRole('checkbox', { name: /^Measure coverage/ })).toBeChecked();
 
   await page.getByRole('button', { name: 'Start replay' }).click();
@@ -34,13 +37,13 @@ test('New replay starts a replay of the picked image, handler, hours and lanes, 
   await expect(tab(page, 'Overview')).toBeVisible({ timeout: 60_000 });
   const id = /\/replays\/([0-9a-f-]{36})\//.exec(page.url())?.[1] ?? '';
   replay = await ended(tool1, id);
-  expect(replay.replay).toMatchObject({ ...cleanHours, lanes: 4, coverage: true, status: 'done' });
+  expect(replay.replay).toMatchObject({ ...cleanHours, coverage: true, status: 'done' });
   expect(replay.replay.image).toEqual((await tool1.image(tags.v2)).pin);
   await expect(main(page).getByRole('heading', { level: 1 })).toContainText('allocate-order on');
 });
 
-test('Overview shows the totals, the sign-off and the coverage of the report', async ({ page }) => {
-  const { totals, signOff, coverage } = replay.report;
+test('Overview shows the totals and the coverage of the report', async ({ page }) => {
+  const { totals, coverage } = replay.report;
   await page.goto(`/replays/${replay.replay.id}/overview`);
 
   await expect(main(page)).toContainText(
@@ -51,10 +54,6 @@ test('Overview shows the totals, the sign-off and the coverage of the report', a
       name: `All runs by verdict: ${counted(totals.matched)} Match, ${counted(totals.mismatch)} Mismatch, ${counted(totals.expectedMismatch)} Expected mismatch`,
     }),
   ).toBeVisible();
-  await expect(main(page).getByRole('heading', { name: 'Ready to sign off' })).toBeVisible();
-  await expect(
-    main(page).getByRole('list', { name: 'Sign-off checks' }).getByRole('listitem'),
-  ).toHaveCount(signOff.checks.length);
   if (coverage.status !== 'measured') throw new Error('the replay measured no coverage');
   await expect(main(page).getByRole('region', { name: 'Coverage' })).toContainText(
     `Missed ${counted(coverage.lines.missed)}`,
@@ -106,6 +105,22 @@ test('Coverage lists every measured file and shows the source of one with its li
     new RegExp(`${gap?.kind}\\s*${gap?.lines.first}\\D`),
   );
   await expect(page).toHaveURL(/file=com%2Fexample%2Fallocation%2FLineAllocation\.scala/);
+});
+
+test('Coverage tints a covered source line green and leaves a line with nothing to run plain', async ({
+  page,
+}) => {
+  const { coverage } = replay.report;
+  if (coverage.status !== 'measured') throw new Error('the replay measured no coverage');
+  const file = coverage.files.find(({ path }) => path.endsWith('/LineAllocation.scala'));
+  const coveredLine = file?.coveredLines[0]?.first ?? 0;
+  await page.goto(`/replays/${replay.replay.id}/coverage?file=${file?.path}`);
+
+  const lines = page
+    .getByRole('list', { name: 'Source with coverage marks' })
+    .getByRole('listitem');
+  await expect(lines.nth(coveredLine - 1)).toHaveCSS('background-color', greenTint);
+  await expect(lines.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });
 
 test('Rules lists every rule of the adapter with the runs it applied to', async ({ page }) => {
@@ -163,7 +178,6 @@ test('Replay again fills the form from a replay without coverage and turns cover
     image: tags.v1,
     handler: 'release-order',
     ...cleanHours,
-    lanes: 2,
     coverage: false,
   });
   await page.goto(`/replays/${withoutCoverage.replay.id}/overview`);
@@ -173,14 +187,13 @@ test('Replay again fills the form from a replay without coverage and turns cover
 
   const settings = page.getByRole('region', { name: 'Replay settings' });
   await expect(page.getByRole('heading', { name: 'Replay again' })).toBeVisible();
-  await expect(settings.getByLabel('Commit, PR tag or pin')).toHaveValue(
-    withoutCoverage.replay.image.commit,
-  );
+  await expect(
+    settings.getByRole('button', { name: `Image ${withoutCoverage.replay.image.commit}` }),
+  ).toBeVisible();
   await expect(settings.getByRole('button', { name: 'Handler release-order' })).toBeVisible();
   await expect(settings.getByLabel('Start date')).toHaveValue('2026-12-01');
   await expect(settings.getByLabel('Start hour')).toHaveValue('0');
   await expect(settings.getByLabel('End hour')).toHaveValue('3');
-  await expect(settings.getByLabel('Lanes')).toHaveValue('2');
   await expect(settings.getByRole('checkbox', { name: /^Measure coverage/ })).toBeChecked();
   await expect(page.getByRole('button', { name: 'Start replay' })).toBeEnabled();
 });

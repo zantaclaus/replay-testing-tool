@@ -25,20 +25,6 @@ class StartChecksSpec extends FunSuite:
       Left(StartRefusal.TooManyHours)
     )
 
-  test("a replay that names no lanes runs with the instance's"):
-    assertEquals(StartChecks.lanes(request(lanes = None), default = 4), Right(4))
-
-  test("a replay runs with the lanes it names"):
-    assertEquals(StartChecks.lanes(request(lanes = Some(8)), default = 4), Right(8))
-
-  for lanes <- List(1, 64) do
-    test(s"$lanes lanes are allowed"):
-      assertEquals(StartChecks.lanes(request(lanes = Some(lanes)), default = 4), Right(lanes))
-
-  for lanes <- List(0, 65, -1) do
-    test(s"$lanes lanes are refused"):
-      assertEquals(StartChecks.lanes(request(lanes = Some(lanes)), default = 4), Left(StartRefusal.InvalidLanes))
-
   test("an image that holds the handler and was built against this tool's adapter-api is accepted"):
     assertEquals(StartChecks.image(request(), image(), supportedAdapterApi), Right(()))
 
@@ -67,10 +53,9 @@ class StartChecksSpec extends FunSuite:
     val fields = List(
       StartRefusal.FromAfterTo,
       StartRefusal.TooManyHours,
-      StartRefusal.InvalidLanes,
       StartRefusal.NoImage(ImageProblem.UnknownImage),
       StartRefusal.AdapterApiUnsupported,
       StartRefusal.HandlerNotInImage
     ).map(_.field)
 
-    assertEquals(fields, List("from", "to", "lanes", "image", "image", "handler"))
+    assertEquals(fields, List("from", "to", "image", "image", "handler"))

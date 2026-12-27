@@ -1,4 +1,4 @@
-import { aReplay, hourCounts } from '../test/replays';
+import { aReplay, hourCounts, totals } from '../test/replays';
 import { replayState, replayStateInShort } from './replayState';
 
 it('a queued replay tells its position in the queue', () => {
@@ -55,15 +55,12 @@ it('a done replay names the hours that failed', () => {
   expect(replayState(done).detail).toBe('1 hour failed');
 });
 
-it('a done replay is ready or not ready in the sidebar', () => {
-  expect(replayStateInShort(aReplay('done', { readyToSignOff: true }))).toEqual({
-    label: 'Ready',
-    tone: 'green',
-  });
-  expect(replayStateInShort(aReplay('done', { readyToSignOff: false }))).toEqual({
-    label: 'Not ready',
-    tone: 'red',
-  });
+it('a done replay counts its Mismatch runs in the sidebar, if it has any', () => {
+  const clean = aReplay('done', { totals: totals({ matched: 9000 }) });
+  const withMismatch = aReplay('done', { totals: totals({ matched: 9000, mismatch: 1352 }) });
+
+  expect(replayStateInShort(clean)).toEqual({ label: 'Done', tone: 'grey' });
+  expect(replayStateInShort(withMismatch)).toEqual({ label: '1,352 Mismatch', tone: 'red' });
 });
 
 it('a failed replay gives its failure in the fixed words of the API', () => {

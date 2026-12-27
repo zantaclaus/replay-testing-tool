@@ -47,9 +47,6 @@ private[settings] object Environment:
       .filter(number => from <= number && number <= to)
       .toRight(s"must be a whole number from $from to $to")
 
-  val share: Parser[Double] = text =>
-    text.toDoubleOption.filter(number => 0 <= number && number <= 1).toRight("must be a number from 0 to 1")
-
   private val durationText = "([0-9]{1,9})(ms|s|m|h)".r
 
   /** A time longer than zero: a whole number and `ms`, `s`, `m` or `h`. */

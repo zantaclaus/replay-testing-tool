@@ -10,7 +10,6 @@ enum ErrorWord(val word: String, val status: Status):
   case InvalidRequest extends ErrorWord("invalid request", Status.BadRequest)
   case FromAfterTo extends ErrorWord("from after to", Status.BadRequest)
   case TooManyHours extends ErrorWord("more than 31 days", Status.BadRequest)
-  case InvalidLanes extends ErrorWord("lanes not 1 to 64", Status.BadRequest)
   case InvalidImageReference extends ErrorWord("invalid image reference", Status.BadRequest)
   case AmbiguousCommit extends ErrorWord("ambiguous commit", Status.BadRequest)
   case HandlerNotInImage extends ErrorWord("handler not in image", Status.BadRequest)

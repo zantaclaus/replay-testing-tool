@@ -35,7 +35,7 @@ export function SourceView({ lines, line }: Props) {
               className={classNames(
                 styles.codeLine,
                 known && tones[known.tone],
-                known && known.mark !== 'covered' && styles.gapLine,
+                known && styles.marked,
                 number === line && styles.pointedAt,
               )}
             >
@@ -56,7 +56,10 @@ export function SourceView({ lines, line }: Props) {
       <div className={styles.key}>
         {LINE_MARKS.map(({ mark, glyph, tone }) => (
           <span key={mark}>
-            <b className={classNames(styles.glyph, tones[tone])}>{glyph}</b> {mark}
+            <b className={classNames(styles.glyph, styles.keyMark, styles.marked, tones[tone])}>
+              {glyph}
+            </b>{' '}
+            {mark}
           </span>
         ))}
         <span>no mark: nothing to run on the line</span>

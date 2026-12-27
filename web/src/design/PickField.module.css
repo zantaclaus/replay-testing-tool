@@ -26,8 +26,36 @@
   cursor: default;
 }
 
-.value {
+.button > svg {
+  flex: none;
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.button[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+/* The label and, after it, the quieter detail; each is cut off before the other is pushed out. */
+.name {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.name > * {
+  min-width: 0;
+}
+
+.detail {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.picked .detail {
+  color: inherit;
 }
 
 .list {
@@ -106,17 +134,13 @@
 }
 
 .highlighted {
-  background: var(--color-active);
+  background: var(--color-highlight);
 }
 
 .picked {
   background: var(--accent-soft);
   color: var(--accent-text);
   font-weight: 700;
-}
-
-.picked.highlighted {
-  background: var(--accent-tint);
 }
 
 .none {

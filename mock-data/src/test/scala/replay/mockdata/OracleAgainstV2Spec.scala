@@ -3,28 +3,14 @@ package replay.mockdata
 import io.circe.Json
 import io.circe.parser.parse
 import munit.FunSuite
-import replay.adapter.ReplayAdapter
 import replay.mockdata.Fixtures.*
 import replay.mockdata.PlantedChange.*
 import replay.recording.RecordedRun
 
-import java.net.{URL, URLClassLoader}
-import java.nio.file.Path
-
 /** The oracle never runs v2. This does, once, to hold the oracle's triggers against the code they describe. */
 class OracleAgainstV2Spec extends FunSuite:
 
-  // v2 has v1's classes under the same names, so the handler's classes are looked for in v2's folder first.
-  private final class V2Classes(folder: URL) extends URLClassLoader(Array(folder), getClass.getClassLoader):
-    override def loadClass(name: String, resolve: Boolean): Class[?] = getClassLoadingLock(name).synchronized:
-      if name.startsWith("com.example.") then Option(findLoadedClass(name)).getOrElse(findClass(name))
-      else super.loadClass(name, resolve)
-
-  private val v2 = new V2Classes(Path.of(sys.props("replay.sampleHandlerV2")).toUri.toURL)
-    .loadClass("com.example.allocation.AllocateOrderReplay")
-    .getConstructor()
-    .newInstance()
-    .asInstanceOf[ReplayAdapter[?]]
+  private val v2 = SampleBuild.named("replay.sampleHandlerV2")
 
   private val changedByV2 = Map("warehouseId" -> Rename, "total" -> Rounding, "status" -> Bug)
 
@@ -32,7 +18,7 @@ class OracleAgainstV2Spec extends FunSuite:
   private def shownByV2(run: RecordedRun): Set[PlantedChange] =
     try
       val recorded = parse(text(run.output)).toTry.get
-      val replayed = parse(replayThrough(v2, run)).toTry.get
+      val replayed = parse(replayThrough(v2, SampleHandler.AllocateOrder, run)).toTry.get
       val (recordedLines, replayedLines) = (lines(recorded), lines(replayed))
       val changes = recordedLines
         .zip(replayedLines)

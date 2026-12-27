@@ -80,7 +80,7 @@ class FinalizeVolumeSpec extends PostgresSuite:
   ):
     val megabyte = 1024L * 1024L
     val finalize =
-      Finalize(transactor, UUID.randomUUID, queue, thresholds, examplesPerGroup = 100, (_, _) => IO.none, _ => IO.never)
+      Finalize(transactor, UUID.randomUUID, queue, examplesPerGroup = 100, (_, _) => IO.none, _ => IO.never)
     val storedRows = (replay: UUID) =>
       sql"SELECT count(*) FROM non_match_run WHERE replay_id = $replay".query[Long].unique.transact(transactor)
 

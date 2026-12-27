@@ -1,7 +1,7 @@
 package replay.mockdata
 
 import io.circe.syntax.*
-import io.circe.{Encoder, Json}
+import io.circe.Json
 
 /** What production recorded of one run. A payload is absent when the export has a null there. */
 private[mockdata] final case class Recording(
@@ -19,11 +19,11 @@ private[mockdata] final case class Recording(
 
 private[mockdata] object Recording:
 
-  /** `state` is a value of a handler's state enum, which its codec writes as a JSON string. */
-  def of[S: Encoder](taskType: String, state: S, input: Json, calls: Vector[RecordedCall], output: Json): Recording =
+  /** A whole run. The recorded state is the one its output names. */
+  def of(taskType: String, input: Json, calls: Vector[RecordedCall], output: Json): Recording =
     Recording(
       taskType,
-      state.asJson.asString.get,
+      output.hcursor.get[String]("state").toTry.get,
       Some(input.noSpaces),
       Some(calls.asJson.noSpaces),
       Some(output.noSpaces)

@@ -80,7 +80,7 @@ Only the speed test reads it.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `REPLAY_LANES` | `4` | Runs replayed at once, for a replay that does not say. 1 to 64 |
+| `REPLAY_LANES` | `4` | Runs replayed at once. 1 to 64. No request can name another number, and a `lanes` an older page still sends is ignored, not refused: a replay is stored with the number of the instance that starts it and keeps it on every instance |
 | `REPLAY_HOURS_IN_FLIGHT` | `2` | Hours one instance keeps in its replay JVM. 1 to 8 |
 | `REPLAY_RUN_TIME_LIMIT` | `30s` | A run that takes longer is a `timeout` |
 | `REPLAY_MAX_NON_MATCH_RUNS` | `10000` | Non-Match runs kept per hour; all are counted. 1 to 1000000 |
@@ -109,14 +109,11 @@ Only the speed test reads it.
 | `SPEED_TEST_MEMORY_BUDGET` | `128m` | Bytes of files decoded in memory at once. At least `1m`, at most half the tool's heap (`TOOL_JVM_HEAP`) |
 | `SPEED_TEST_FILES_AT_ONCE` | `4` | 1 to 64 |
 
-## Report and sign-off
+## Report
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `REPORT_EXAMPLES_PER_GROUP` | `100` | Example runs kept for each group. 1 to 1000 |
-| `SIGN_OFF_MAX_ERROR_SHARE` | `0.01` | A number from 0 to 1 |
-| `SIGN_OFF_MIN_FULL_DAYS` | `3` | 0 to 31 |
-| `SIGN_OFF_MAX_GAP_LINES` | `20` | The longest stretch of lines that did not fully run. 0 to 100000 |
 
 ## The image-build command
 

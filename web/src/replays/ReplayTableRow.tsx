@@ -98,7 +98,6 @@ function Result({ result }: { result: ReplayResult }) {
   if (!result.reported) return <span className={text.muted}>{result.text}</span>;
   return (
     <>
-      <Label tone={result.ready ? 'green' : 'red'}>{result.ready ? 'Ready' : 'Not ready'}</Label>
       <span className={styles.bar}>
         <VerdictBar label={result.summary} segments={result.shares} height={6} />
       </span>

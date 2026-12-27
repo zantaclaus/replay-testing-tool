@@ -64,9 +64,6 @@ class SettingsSpec extends FunSuite:
     "IMAGE_CACHE_SIZE" -> "1g",
     "SPEED_TEST_MEMORY_BUDGET" -> "64m",
     "SPEED_TEST_FILES_AT_ONCE" -> "2",
-    "SIGN_OFF_MAX_ERROR_SHARE" -> "0.05",
-    "SIGN_OFF_MIN_FULL_DAYS" -> "0",
-    "SIGN_OFF_MAX_GAP_LINES" -> "8",
     "REPORT_EXAMPLES_PER_GROUP" -> "25"
   )
 
@@ -148,7 +145,6 @@ class SettingsSpec extends FunSuite:
       ),
       ImageCacheSettings(folder = Path.of("/var/cache/replay/images"), size = ByteSize.gigabytes(5)),
       SpeedTestSettings(memoryBudget = ByteSize.megabytes(128), filesAtOnce = 4),
-      SignOffSettings(maxErrorShare = 0.01, minFullDays = 3, maxGapLines = 20),
       examplesPerGroup = 100
     )
 
@@ -212,7 +208,6 @@ class SettingsSpec extends FunSuite:
       ),
       ImageCacheSettings(folder = Path.of("/srv/images"), size = ByteSize.gigabytes(1)),
       SpeedTestSettings(memoryBudget = ByteSize.megabytes(64), filesAtOnce = 2),
-      SignOffSettings(maxErrorShare = 0.05, minFullDays = 0, maxGapLines = 8),
       examplesPerGroup = 25
     )
 
@@ -235,8 +230,6 @@ class SettingsSpec extends FunSuite:
     ("REPLAY_MAX_NON_MATCH_RUNS", 1, 1_000_000),
     ("REPLAY_HOUR_ATTEMPTS", 1, 10),
     ("SPEED_TEST_FILES_AT_ONCE", 1, 64),
-    ("SIGN_OFF_MIN_FULL_DAYS", 0, 31),
-    ("SIGN_OFF_MAX_GAP_LINES", 0, 100_000),
     ("REPORT_EXAMPLES_PER_GROUP", 1, 1000)
   )
 
@@ -310,16 +303,6 @@ class SettingsSpec extends FunSuite:
       assertEquals(errors(variable -> "lots"), expected)
       assertEquals(errors(variable -> least.toBytes.toString), Nil)
 
-  test("the error share is a number from 0 to 1"):
-    val expected = List("SIGN_OFF_MAX_ERROR_SHARE must be a number from 0 to 1")
-
-    assertEquals(errors("SIGN_OFF_MAX_ERROR_SHARE" -> "1.5"), expected)
-    assertEquals(errors("SIGN_OFF_MAX_ERROR_SHARE" -> "-0.1"), expected)
-    assertEquals(errors("SIGN_OFF_MAX_ERROR_SHARE" -> "1%"), expected)
-    assertEquals(errors("SIGN_OFF_MAX_ERROR_SHARE" -> "NaN"), expected)
-    assertEquals(errors("SIGN_OFF_MAX_ERROR_SHARE" -> "0"), Nil)
-    assertEquals(errors("SIGN_OFF_MAX_ERROR_SHARE" -> "1"), Nil)
-
   test("path style is true or false and nothing else"):
     assertEquals(errors("BUCKET_PATH_STYLE" -> "yes"), List("BUCKET_PATH_STYLE must be true or false"))
 
@@ -380,7 +363,6 @@ class SettingsSpec extends FunSuite:
       "REPLAY_LANES" -> "65",
       "QUEUE_LEASE" -> "5s",
       "SPEED_TEST_MEMORY_BUDGET" -> "900m",
-      "SIGN_OFF_MAX_ERROR_SHARE" -> "2",
       "BUCKET_ACCESS_KEY" -> ""
     )
 
@@ -391,7 +373,6 @@ class SettingsSpec extends FunSuite:
         "HTTP_PORT must be a whole number from 1 to 65535",
         "QUEUE_LEASE must be at least 3 times QUEUE_HEARTBEAT",
         "REPLAY_LANES must be a whole number from 1 to 64",
-        "SIGN_OFF_MAX_ERROR_SHARE must be a number from 0 to 1",
         "SPEED_TEST_MEMORY_BUDGET must be at most half the heap of the tool"
       )
     )

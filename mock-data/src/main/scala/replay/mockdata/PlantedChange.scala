@@ -1,6 +1,6 @@
 package replay.mockdata
 
-import com.example.allocation.{LineState, LineStatus, Order, OrderAllocation, StockLevel}
+import io.circe.{Decoder, Json}
 
 import scala.math.BigDecimal.RoundingMode
 
@@ -25,19 +25,25 @@ private[mockdata] object PlantedChange:
   /** v2 screens an order whose total, as v2 rounds it, is over this. */
   private val ScreenedAbove = BigDecimal("5000.00")
 
+  /** A line of the output, in the fields the triggers read. */
+  private final case class WrittenLine(status: String, quantity: Int, unitPrice: BigDecimal, discount: BigDecimal)
+      derives Decoder
+
   /** The changes a replay of this run through v2 runs into.
     *
+    * @param asked
+    *   the lines of the order
     * @param stock
     *   the recorded answer of `inventory.lookup` for each sku of the order
-    * @param allocation
+    * @param output
     *   what v1 wrote
     */
-  def triggered(order: Order, stock: Map[String, StockLevel], allocation: OrderAllocation): Set[PlantedChange] =
-    val lines = allocation.lines
-    val askedAllThereIs = order.lines
+  def triggered(asked: List[AskedLine], stock: Map[String, Stock], output: Json): Set[PlantedChange] =
+    val lines = output.hcursor.get[List[WrittenLine]]("lines").toTry.get
+    val askedAllThereIs = asked
       .zip(lines)
       .exists: (asked, line) =>
-        line.status == LineStatus.Allocated && stock(asked.sku).available == asked.quantity
+        line.status == "ALLOCATED" && stock(asked.sku).available == asked.quantity
     Set(
       Rename -> lines.exists(_.quantity > 0),
       Rounding -> lines.exists(line => total(line, RoundingMode.HALF_UP) != total(line, RoundingMode.HALF_EVEN)),
@@ -45,5 +51,5 @@ private[mockdata] object PlantedChange:
       Bug -> askedAllThereIs
     ).collect { case (change, true) => change }
 
-  private def total(line: LineState, rounding: RoundingMode.Value): BigDecimal =
+  private def total(line: WrittenLine, rounding: RoundingMode.Value): BigDecimal =
     (line.unitPrice * line.quantity * (1 - line.discount)).setScale(2, rounding)

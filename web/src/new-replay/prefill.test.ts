@@ -3,7 +3,7 @@ import { readPrefill, replayAgainPath } from './prefill';
 
 const searchOf = (path: string) => new URLSearchParams(path.split('?')[1]);
 
-it('"Replay again" carries the image, handler, hours and lanes of a replay, and its id', () => {
+it('"Replay again" carries the image, handler, and hours of a replay, and its id', () => {
   const replay = aReplay('done');
 
   const prefill = readPrefill(searchOf(replayAgainPath(replay)));
@@ -13,7 +13,6 @@ it('"Replay again" carries the image, handler, hours and lanes of a replay, and 
     handler: replay.handler,
     from: replay.from,
     to: replay.to,
-    lanes: String(replay.lanes),
     again: replay.id,
   });
 });

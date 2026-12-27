@@ -19,7 +19,7 @@ export function NotAMatchChart({ hours }: { hours: ReportHour[] }) {
   const top = step * SCALE_STEPS;
   const tallest = Math.max(0, ...columns.map((column) => column.total));
   return (
-    <Card aria-labelledby="not-a-match-chart">
+    <Card aria-labelledby="not-a-match-chart" className={styles.chart}>
       <div className={styles.chartHead}>
         <div>
           <CardTitle id="not-a-match-chart">Not a Match per {per}</CardTitle>

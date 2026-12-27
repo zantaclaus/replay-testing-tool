@@ -3,6 +3,7 @@ import { busiestHour, busyHours } from '../src/data';
 import { machine, writeBench } from '../src/measurements';
 import { plantedRuns, tags } from '../src/planted';
 import { replayed } from '../src/replays';
+import { startTool1WithLanes } from '../src/stack/compose';
 import type { HourRange } from '../src/stack/mockData';
 import { tool1 } from '../src/tools';
 
@@ -28,13 +29,14 @@ const afterFourHours: HourRange = { from: busyHours.from, to: busiestHour };
 const runs = plantedRuns(busyHours, alone);
 
 /** How long the busiest hour spent replaying its runs, first run to last, as the timings say. */
-async function replayMillisOfBusiestHour(hours: HourRange, configuration: Configuration) {
+async function replayMillisOfBusiestHour(hours: HourRange, { lanes, coverage }: Configuration) {
   const { replay } = await replayed(tool1, {
     image: tags.v1,
     handler: 'allocate-order',
     ...hours,
-    ...configuration,
+    coverage,
   });
+  expect(replay.lanes).toBe(lanes);
   const timings = await tool1.timings(replay.id);
   const saved = timings.hours
     .find(({ hour }) => hour === busiestHour)
@@ -56,6 +58,7 @@ const runsPerSecond = (millis: number) =>
 test('the busiest hour replays within the target, and its time per lane count is written to docs/measurements.md', async () => {
   const measured = [];
   for (const configuration of configurations) {
+    await startTool1WithLanes(configuration.lanes);
     measured.push({
       ...configuration,
       fresh: await medianOf(rounds, () => replayMillisOfBusiestHour(alone, configuration)),

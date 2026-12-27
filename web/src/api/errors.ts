@@ -4,7 +4,6 @@ export const errorWordSchema = z.enum([
   'invalid request',
   'from after to',
   'more than 31 days',
-  'lanes not 1 to 64',
   'invalid image reference',
   'ambiguous commit',
   'handler not in image',

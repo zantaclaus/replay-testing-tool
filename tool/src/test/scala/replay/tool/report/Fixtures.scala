@@ -11,7 +11,7 @@ import replay.tool.TestSettings
 import replay.tool.database.ReplayRows
 import replay.tool.queue.{AttemptCause, HourStatus}
 import replay.tool.replays.ReplayStatus
-import replay.tool.settings.{QueueSettings, SignOffSettings}
+import replay.tool.settings.QueueSettings
 
 import java.util.UUID
 
@@ -50,8 +50,6 @@ private[report] object Fixtures:
     runsPerRule.flatMap((rule, runs) => List.fill(runs)(RuleHits.oneRun(List(rule)))).foldLeft(RuleHits.none)(_ + _)
 
   val queue: QueueSettings = TestSettings.queue
-
-  val thresholds: SignOffSettings = SignOffSettings(maxErrorShare = 0.01, minFullDays = 3, maxGapLines = 20)
 
   val noGaps: Coverage = Coverage.Measured(LineCounts(covered = 10, partlyCovered = 0, missed = 0), 1, Nil, Nil)
 
@@ -144,17 +142,15 @@ private[report] object Fixtures:
       status: String,
       failure: Option[String],
       finished: Boolean,
-      signOffReady: Option[Boolean],
       attempts: Int,
       holder: Option[UUID],
       report: Option[Report]
   )
 
   def ended(replay: UUID): ConnectionIO[Ended] =
-    sql"""SELECT status, failure, finished_at IS NOT NULL, sign_off_ready, finalize_attempts, finalize_holder,
-                 report::text
+    sql"""SELECT status, failure, finished_at IS NOT NULL, finalize_attempts, finalize_holder, report::text
           FROM replay WHERE id = $replay"""
-      .query[(String, Option[String], Boolean, Option[Boolean], Int, Option[UUID], Option[String])]
+      .query[(String, Option[String], Boolean, Int, Option[UUID], Option[String])]
       .unique
-      .map: (status, failure, finished, signOffReady, attempts, holder, report) =>
-        Ended(status, failure, finished, signOffReady, attempts, holder, report.map(decode[Report](_).toTry.get))
+      .map: (status, failure, finished, attempts, holder, report) =>
+        Ended(status, failure, finished, attempts, holder, report.map(decode[Report](_).toTry.get))

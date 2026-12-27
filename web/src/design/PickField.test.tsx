@@ -151,3 +151,189 @@ it('starts the search empty each time it opens', async () => {
   expect(search()).toHaveValue('');
   expect(options()).toHaveLength(3);
 });
+
+it('says there is nothing to pick from when it has no option', async () => {
+  render(
+    <PickField
+      id="handler"
+      label="Handler"
+      searchLabel="Search handlers"
+      options={[]}
+      value=""
+      onChange={() => undefined}
+    />,
+  );
+
+  await userEvent.setup().click(field());
+
+  expect(screen.getByRole('status')).toHaveTextContent('There is nothing to pick from.');
+});
+
+const IMAGES: PickOption[] = [
+  { value: 'PR-128', label: 'PR-128', mono: true, detail: 'built 11 Dec 2026' },
+  { value: 'PR-121', label: 'PR-121', mono: true, detail: 'built 9 Dec 2026' },
+  { value: 'PR-1', label: 'PR-1', mono: true, detail: 'built 2 Nov 2026' },
+];
+const isTagOrCommit = (text: string) => /^(PR-\d+|[0-9a-f]{8})$/.test(text);
+
+type ImagePickerProps = {
+  picked?: string;
+  problem?: string;
+  onPick?: (value: string) => void;
+};
+
+function ImagePicker({ picked = '', problem, onPick }: ImagePickerProps) {
+  const [value, setValue] = useState(picked);
+  return (
+    <PickField
+      id="image"
+      label="Image"
+      searchLabel="Search images"
+      searchPlaceholder="Search 3 images or type a commit"
+      placeholder="Pick an image"
+      options={IMAGES}
+      typed={{ offer: (text) => `Use commit ${text}`, isWhole: isTagOrCommit }}
+      value={value}
+      invalid={problem !== undefined}
+      hint={problem}
+      onChange={(next) => {
+        setValue(next);
+        onPick?.(next);
+      }}
+    />
+  );
+}
+
+const imageField = () => screen.getByRole('button', { name: /^Image/ });
+const imageSearch = () => screen.getByRole('combobox', { name: 'Search images' });
+
+it('shows the detail of an option in the list and in the field, outside the name of what is picked', async () => {
+  render(<ImagePicker picked="PR-128" />);
+
+  expect(imageField()).toHaveAccessibleName('Image PR-128');
+  expect(imageField()).toHaveTextContent('PR-128built 11 Dec 2026');
+  await userEvent.setup().click(imageField());
+
+  expect(screen.getByRole('option', { name: /PR-121/ })).toHaveTextContent(
+    'PR-121built 9 Dec 2026',
+  );
+});
+
+it('names the search by its label and fills it, while empty, with its own placeholder', async () => {
+  render(<ImagePicker />);
+
+  await userEvent.setup().click(imageField());
+
+  expect(imageSearch()).toHaveAttribute('placeholder', 'Search 3 images or type a commit');
+});
+
+it('offers what is typed after the options that match, and hands it over when picked', async () => {
+  const user = userEvent.setup();
+  const picked = vi.fn();
+  render(<ImagePicker onPick={picked} />);
+
+  await user.click(imageField());
+  await user.type(imageSearch(), ' 12 ');
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'PR-128built 11 Dec 2026',
+    'PR-121built 9 Dec 2026',
+    'Use commit 12',
+  ]);
+  await user.click(screen.getByRole('option', { name: 'Use commit 12' }));
+
+  expect(picked).toHaveBeenCalledExactlyOnceWith('12');
+});
+
+it('picks on Enter the first option that holds what is typed, when that is no whole value', async () => {
+  const user = userEvent.setup();
+  const picked = vi.fn();
+  render(<ImagePicker onPick={picked} />);
+
+  await user.click(imageField());
+  await user.type(imageSearch(), '12{Enter}');
+
+  expect(picked).toHaveBeenCalledExactlyOnceWith('PR-128');
+});
+
+it('picks on Enter the option named exactly as typed, though an earlier one holds it too', async () => {
+  const user = userEvent.setup();
+  const picked = vi.fn();
+  render(<ImagePicker onPick={picked} />);
+
+  await user.click(imageField());
+  await user.type(imageSearch(), 'PR-1{Enter}');
+
+  expect(picked).toHaveBeenCalledExactlyOnceWith('PR-1');
+});
+
+it('picks on Enter a whole value that is typed, not an option that holds it', async () => {
+  const user = userEvent.setup();
+  const picked = vi.fn();
+  render(<ImagePicker onPick={picked} />);
+
+  await user.click(imageField());
+  await user.type(imageSearch(), 'PR-12{Enter}');
+
+  expect(picked).toHaveBeenCalledExactlyOnceWith('PR-12');
+});
+
+it('picks on Enter the option the highlight was moved to, whatever was typed', async () => {
+  const user = userEvent.setup();
+  const picked = vi.fn();
+  render(<ImagePicker onPick={picked} />);
+
+  await user.click(imageField());
+  await user.type(imageSearch(), 'PR-12{ArrowDown}{Enter}');
+
+  expect(picked).toHaveBeenCalledExactlyOnceWith('PR-128');
+});
+
+it('picks what is typed on Enter when no option matches it', async () => {
+  const user = userEvent.setup();
+  const picked = vi.fn();
+  render(<ImagePicker onPick={picked} />);
+
+  await user.click(imageField());
+  await user.type(imageSearch(), '7d3c0e5a{Enter}');
+
+  expect(picked).toHaveBeenCalledExactlyOnceWith('7d3c0e5a');
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(imageField()).toHaveFocus();
+});
+
+it('does not offer what is typed when an option already has that value', async () => {
+  const user = userEvent.setup();
+  render(<ImagePicker />);
+
+  await user.click(imageField());
+  await user.type(imageSearch(), 'PR-128');
+
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'PR-128built 11 Dec 2026',
+  ]);
+});
+
+it('describes the field by its hint when what is picked is wrong, and announces it', () => {
+  render(<ImagePicker picked="PR-128" problem="Not an image." />);
+
+  expect(imageField()).toHaveAccessibleDescription('Not an image.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Not an image.');
+});
+
+it('says what it was told to say while it has no option', async () => {
+  render(
+    <PickField
+      id="image"
+      label="Image"
+      searchLabel="Search images"
+      options={[]}
+      whenEmpty="Listing the images…"
+      value=""
+      onChange={() => undefined}
+    />,
+  );
+
+  await userEvent.setup().click(imageField());
+
+  expect(screen.getByRole('status')).toHaveTextContent('Listing the images…');
+});

@@ -28,7 +28,7 @@ class ReplayCoverageSpec extends PostgresSuite:
   private def coverageOf(image: Resource[IO, ImageFolder]): ReplayCoverage =
     val settings = TestSettings.replay.copy(engineClassPath = noEngine())
     val descriptions = Descriptions(transactor, settings, _ => image.map(_.path))
-    val replays = Replays(transactor, _ => IO.pure(Left(ImageProblem.UnknownImage)), defaultLanes = 4, 1)
+    val replays = Replays(transactor, _ => IO.pure(Left(ImageProblem.UnknownImage)), lanes = 4, 1)
     ReplayCoverage(transactor, replays.subject, descriptions, Sources(transactor), _ => image)
 
   private def coverage: ReplayCoverage = coverageOf(Resource.pure(image().imageFolder))

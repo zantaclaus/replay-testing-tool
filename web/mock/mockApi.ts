@@ -13,8 +13,8 @@ const sample = (name: string): Json =>
 const replaySamples = [
   'replay.queued',
   'replay.running',
-  'replay.done-ready',
-  'replay.done-not-ready.coverage-off',
+  'replay.done',
+  'replay.done.coverage-off',
   'replay.failed',
   'replay.stopped',
 ];

@@ -60,24 +60,3 @@ class HourSpec extends FunSuite:
     val shuffled = List(hour("2026120200"), hour("2026113023"), hour("2026120109"))
 
     assertEquals(shuffled.sorted.map(_.text), List("2026113023", "2026120109", "2026120200"))
-
-  test("a day is full when all of its 24 hours are there"):
-    val december1st = hour("2026120100").to(hour("2026120123"))
-
-    assertEquals(Hour.fullDays(december1st), Set(LocalDate.of(2026, 12, 1)))
-
-  test("a day with 23 hours is not full"):
-    val missingNoon = hour("2026120100").to(hour("2026120123")).filterNot(_ == hour("2026120112"))
-
-    assertEquals(Hour.fullDays(missingNoon), Set.empty[LocalDate])
-
-  test("24 hours that span two days make no full day"):
-    val noonToNoon = hour("2026120112").to(hour("2026120211"))
-
-    assertEquals(noonToNoon.size, 24)
-    assertEquals(Hour.fullDays(noonToNoon), Set.empty[LocalDate])
-
-  test("full days are counted among partial ones, and an hour given twice counts once"):
-    val hours = hour("2026120120").to(hour("2026120403")) ++ hour("2026120200").to(hour("2026120205"))
-
-    assertEquals(Hour.fullDays(hours), Set(LocalDate.of(2026, 12, 2), LocalDate.of(2026, 12, 3)))

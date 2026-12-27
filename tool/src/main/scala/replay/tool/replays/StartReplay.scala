@@ -9,8 +9,6 @@ import replay.domain.Hour
   *   a commit of 8 to 40 hex characters, a `PR-<n>` tag, or a pin `<commit>@<digest>`
   * @param to
   *   the last hour replayed
-  * @param lanes
-  *   the instance's own number when left out
   * @param coverage
   *   measured when left out
   */
@@ -19,6 +17,5 @@ final case class StartReplay(
     handler: String,
     from: Hour,
     to: Hour,
-    lanes: Option[Int],
     coverage: Option[Boolean]
 ) derives Codec.AsObject

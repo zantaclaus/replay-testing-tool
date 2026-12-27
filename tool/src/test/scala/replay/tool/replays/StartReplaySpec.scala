@@ -9,10 +9,10 @@ import replay.tool.replays.Fixtures.*
 
 class StartReplaySpec extends PostgresSuite:
 
-  private val defaultLanes = 4
+  private val lanes = 6
 
   private def replays(resolveImage: String => IO[Either[ImageProblem, Image]] = _ => IO.pure(Right(image()))) =
-    Replays(transactor, resolveImage, defaultLanes, supportedAdapterApi)
+    Replays(transactor, resolveImage, lanes, supportedAdapterApi)
 
   private def started(request: StartReplay): IO[ReplayDetail] =
     for
@@ -25,17 +25,21 @@ class StartReplaySpec extends PostgresSuite:
     sql"SELECT count(*)::int FROM replay WHERE handler = $handler".query[Int].unique.transact(transactor)
 
   test("a started replay is queued with the pin its image reference led to"):
-    started(request(from = "2026120800", to = "2026120802", lanes = Some(8), coverage = Some(false))).map: detail =>
+    started(request(from = "2026120800", to = "2026120802", coverage = Some(false))).map: detail =>
       val replay = detail.replay
       assertEquals(replay.status, ReplayStatus.Queued)
       assertEquals(replay.image, pin)
       assertEquals((replay.from, replay.to), (hour("2026120800"), hour("2026120802")))
-      assertEquals((replay.lanes, replay.coverage), (8, false))
+      assertEquals(replay.coverage, false)
       assertEquals(replay.finishedAt, None)
 
-  test("a replay that names neither lanes nor coverage runs with the instance's lanes and measures coverage"):
-    started(request(lanes = None, coverage = None)).map: detail =>
-      assertEquals((detail.replay.lanes, detail.replay.coverage), (defaultLanes, true))
+  test("a replay is started with the lanes of the instance that started it"):
+    started(request()).map: detail =>
+      assertEquals(detail.replay.lanes, lanes)
+
+  test("a replay that does not say whether to measure coverage measures it"):
+    started(request(coverage = None)).map: detail =>
+      assertEquals(detail.replay.coverage, true)
 
   test("one queued hour is written for every hour of a range that crosses midnight and the end of a month"):
     started(request(from = "2026113022", to = "2026120101")).map: detail =>
@@ -61,7 +65,7 @@ class StartReplaySpec extends PostgresSuite:
     assertIO(
       registryNotAsked.start(request(from = "2026120801", to = "2026120800")),
       Left(StartRefusal.FromAfterTo)
-    ) *> assertIO(registryNotAsked.start(request(lanes = Some(65))), Left(StartRefusal.InvalidLanes))
+    )
 
   test("a handler the image does not hold is refused and nothing is written"):
     val handler = uniqueHandler()
