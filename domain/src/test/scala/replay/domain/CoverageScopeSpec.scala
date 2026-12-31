@@ -34,7 +34,9 @@ class CoverageScopeSpec extends FunSuite:
 
       assertEquals(CoverageScope(List(entry), List(entry)).isUsable, adapterAccepts, entry)
 
-  test("what is measured for a handler leaves out test classes and the adapter with everything nested in it"):
+  test(
+    "what is measured for a handler leaves out test classes, macro classes and the adapter with everything nested in it"
+  ):
     val scope = CoverageScope(List("com.example.allocation.*"), List("com.example.allocation.generated.*"))
 
     val measured = scope.measuredFor("com.example.allocation.AllocateOrderReplay")
@@ -48,6 +50,7 @@ class CoverageScopeSpec extends FunSuite:
         "*Spec$*",
         "*Test",
         "*Test$*",
+        "*$anon$lazy$macro$*",
         "com.example.allocation.AllocateOrderReplay",
         "com.example.allocation.AllocateOrderReplay$*"
       )

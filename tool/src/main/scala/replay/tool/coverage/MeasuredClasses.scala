@@ -4,9 +4,9 @@ import org.jacoco.core.runtime.WildcardMatcher
 import replay.domain.CoverageScope
 import replay.tool.vocabulary.ReportWarning
 
-/** The classes coverage is measured for: those of the adapter's scope, without the adapter itself and without test
-  * classes, whatever the scope says. The agent that records and the analysis that reads both take them from here, so
-  * what is analysed is what was recorded.
+/** The classes coverage is measured for: those of the adapter's scope, without what `CoverageScope.measuredFor` leaves
+  * out whatever the scope says. The agent that records and the analysis that reads both take them from here, so what is
+  * analysed is what was recorded.
   */
 final class MeasuredClasses private (scope: CoverageScope):
 

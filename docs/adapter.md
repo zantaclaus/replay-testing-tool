@@ -640,6 +640,16 @@ A rule is a kind on a path pattern, `approved` or `proposed`, with a reason: `Ru
 - An entry may hold letters, digits and `_ . $ * ?` only, and a scope includes at least one pattern.
 - Whatever the scope, the tool leaves out the adapter class with everything nested in it, the image's test jars and
   classes named `*Spec` or `*Test`.
+- The methods Scala 2 adds to a case class, its companion or an object are left out as well (`copy`, `equals`, `apply`,
+  the accessors of the parameters and the like), and so are the classes circe's derivation makes. A line that holds
+  nothing else has no colour. What you wrote is measured, an overridden `toString` included, and a line is partly
+  covered when some of it, such as one side of an `if`, never ran.
+- Write a `copy` or `productPrefix` of your own, and an `apply` or `unapply` of the companion, on another line than the
+  one that declares the case class. On that line it is taken for the compiler's and is not measured.
+- Other code of the compiler counts, and can leave a line partly covered on which you see no branch: the methods a
+  class or object gets from a trait it extends, the default value of a parameter, the setter of a `var` parameter, the
+  accessor of a `val`, a `lazy val`, the companion of a case class declared inside a class, a trait or a method, and
+  every method of a case class of Scala 3.
 - Give each handler of an image a package of its own, as the sample does (`com.example.allocation`,
   `com.example.release`), so each default scope is that handler's code.
 

@@ -26,8 +26,8 @@ JVM has no line to Postgres, and recorded runs reach the tool's own process only
 
 ## 2. Modules
 
-sbt multi-project, Scala 3 LTS, JDK 21. Two parts are not Scala 3: `adapter-api` is Java 17, and `kit` and the
-sample handlers are Scala 2.13, the Scala of the handlers the kit serves.
+sbt multi-project, Scala 3 LTS, JDK 21. Two parts are not Scala 3: `adapter-api` is Java 17, and `kit`, the
+sample handlers and `coverage-fixture` are Scala 2.13, the Scala of the handlers the kit serves.
 
 | Module | Package | Job | Depends on |
 |---|---|---|---|
@@ -42,6 +42,7 @@ sample handlers are Scala 2.13, the Scala of the handlers the kit serves.
 | `tool` | `replay.tool.*` | The service | protocol, recording, registry-auth |
 | `kit` | `replay.kit` | Writes the adapter of a Scala handler: fakes derived from client traits, a run loop for handlers that return a `Future`, a recording for unit tests. Scala 2.13, published for handler repositories. Runs inside the image, never in the tool (section 4) | adapter-api (provided) |
 | `sample-handler-v1`, `-v2`, `-v2-approved` | `com.example.allocation` | The handler under test with its adapter, written with the kit. Scala 2.13. Stands in for another repository | kit, adapter-api (provided) |
+| `coverage-fixture` | `com.example.parcel` | What the coverage tests of `tool` measure, under `tool/src/test/coverage-fixture`. Scala 2.13. In no image | circe |
 | `mock-data` | `replay.mockdata` | Runs v1 over generated inputs, records the runs, writes the export and the warehouse rows | recording, adapter-api; loads `sample-handler-v1` from its class path at run time |
 | `web` | TypeScript | The pages | the HTTP API |
 | `e2e` | TypeScript, Playwright | End-to-end tests against the compose stack | everything |
@@ -723,10 +724,11 @@ does.
   is read up to 4 MiB; more is `describe failed`. Its faults, fixed words and class names, are logged. Scope entries
   must match `[A-Za-z0-9_.$*?]+` and the scope must not be empty; otherwise the replay runs without the agent and the
   report carries one warning.
-- **Agent.** `includes` from the scope; `excludes` `*Spec:*Spec$*:*Test:*Test$*` and the adapter class with its
-  nested classes; `output=none`. The fixed excludes are defined once, in `replay.domain.CoverageScope.measuredFor`,
-  for the engine's `describe`, the agent and the analysis. If the JVM dies before `Ready` with the agent on, it is
-  started once more without it and the report carries the warning.
+- **Agent.** `includes` from the scope; `excludes` `*Spec:*Spec$*:*Test:*Test$*`, the classes a macro wrote
+  (`*$anon$lazy$macro$*`: shapeless makes them where circe derives a codec) and the adapter class with its nested
+  classes; `output=none`. The fixed excludes are defined once, in `replay.domain.CoverageScope.measuredFor`, for the
+  engine's `describe`, the agent and the analysis. If the JVM dies before `Ready` with the agent on, it is started once
+  more without it and the report carries the warning.
 - **An hour without data.** A finished hour of a replay with coverage on that recorded no data is saved with the
   report warning that says why (`replay_hour.coverage_failure`): `coverage scope unusable`, `describe failed`,
   `coverage agent failed`, or `not every hour finished with coverage data` when the agent ran and gave nothing.
@@ -740,6 +742,19 @@ does.
   order and a class is taken from the first jar that holds it, as the class loader of a replay takes it. Lines per
   file, and gaps as ranges of lines next to each other that did not fully run, which is what the source view marks,
   line by line.
+- **Generated methods.** scalac writes `copy`, `equals`, `hashCode`, `toString`, the `product...` methods and the
+  accessors of the parameters into a case class, `apply` and `unapply` into its companion, and `writeReplace` or
+  `readResolve` into an object, all on lines the author wrote for another purpose. Most of them never run, and JaCoCo
+  would call those lines partly covered. They are left out: the status of a line is that of the methods that remain, a
+  line with none has no status, and the counts follow. The constructor remains, so the declaration of a case class is
+  missed when none was made. A case class that extends `AnyVal` is the exception: its constructor, and its methods that
+  only call the code in the companion, run where a value is boxed, so they are left out and the companion's code counts.
+  `GeneratedMethods` alone holds the rule. It goes by the name of a method together with the line it starts on and its
+  place in the class file, so a `toString` or an `apply` the author wrote is measured. Rejected: the names alone, which
+  would hide those. Its limit: a `copy`, a `productPrefix`, or an `apply` or `unapply` of the companion that the author
+  wrote on the very line that declares the case class is taken for generated. The rule fits the class files of Scala
+  2.13 and 2.12; of a case class of Scala 3 nothing is left out. Other code of the compiler counts and can leave a line
+  partly covered; [adapter.md](adapter.md), "Coverage", lists it.
 - **Source text.** The manifest lists source roots. A measured file is `<root>/<package path>/<file name>`. Coverage
   names a file by its package and file name alone, so a file that is under several roots with different content is
   not kept (`in several source roots`); identical copies are one file. Skipped and counted by fixed reason:
@@ -949,6 +964,7 @@ lacks a call the handler makes. Personal fields carry the canary marker.
 |---|---|
 | 1 lane and many lanes give the same result | `engine`: one fixture hour at 1 and 16 lanes; e2e 4 at 1 and 8 |
 | JVM dies / hangs / cannot be read / feeder dies | `tool.supervisor` against a scripted fake engine process, one test each |
+| Methods scalac adds and classes a macro wrote do not mark a line | `tool.coverage`: `ScalaLinesSpec` and `GeneratedMethodsSpec` on Scala 2.13 class files, which the build compiles from `tool/src/test/coverage-fixture` |
 | Coverage on costs little | bench: 8 lanes with coverage against 8 lanes without; e2e: a replay with coverage off starts a JVM without the agent |
 | Adapters written with the kit are replayed by the real engine | `engine`: `KitAdapterSpec` loads the kit's test adapters as an image loads them, with a Scala library of their own, and replays them on the lanes; `make test-kit-consumers` builds an adapter against the published jars, after a `diff` that keeps the sources of the sbt and the Gradle build the same |
 | Old protocol fails clearly, not retried | `tool.supervisor` with a fake engine speaking version 0 |

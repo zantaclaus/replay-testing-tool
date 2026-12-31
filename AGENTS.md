@@ -16,6 +16,7 @@ New here? Start at [docs/README.md](docs/README.md); the words are in [docs/glos
 | `domain/`, `protocol/`, `recording/`, `registry-auth/` | vocabulary, frames, reading the export, registry credentials | plain Scala 3 |
 | `image-adapters/`, `engine/`, `image-build/`, `mock-data/` | loading and describing an image's adapters, the replay JVM, the CI command, the data generator | plain Scala 3, JDK threads |
 | `tool/` | the service: API, queue, supervisor, images, coverage, report | cats-effect, http4s, doobie, Flyway |
+| `tool/src/test/coverage-fixture/` | the Scala 2.13 code the coverage tests of `tool` measure | Scala 2.13 |
 | `web/` | the pages | React, TypeScript, zod, TanStack Query, Vitest |
 | `e2e/` | end-to-end tests, bench, volume replay | Playwright against its own compose stack |
 | `kit/` | the Scala kit a handler's adapter is written with: derived fakes, a run loop, a recording for unit tests | Scala 2.13; Scala library and `adapter-api` (provided) only |

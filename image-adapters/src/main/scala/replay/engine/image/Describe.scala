@@ -60,7 +60,9 @@ object Describe:
         missing
     )
 
-  /** The tool never measures test classes or the adapter itself, so a scope of only those measures nothing. */
+  /** A scope of only what `CoverageScope.measuredFor` leaves out, such as test classes and the adapter itself, measures
+    * nothing.
+    */
   private def measuresSomeClass(adapter: LoadedAdapter, classes: List[String]): Boolean =
     val scope = adapter.description.coverage.measuredFor(adapter.className)
     classes.exists: name =>

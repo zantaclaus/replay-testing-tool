@@ -102,7 +102,8 @@ public interface ReplayAdapter<I> {
    * The code under test, which coverage is measured for.
    *
    * <p>Whatever is returned, the tool leaves out the adapter class with everything nested in it, the
-   * image's test jars and classes named {@code *Spec} or {@code *Test}.
+   * image's test jars, classes named {@code *Spec} or {@code *Test}, and the classes a macro wrote
+   * where circe derives a codec.
    *
    * @return the scope; by default the adapter's own package and its sub-packages
    */

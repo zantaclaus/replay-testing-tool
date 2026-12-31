@@ -290,17 +290,17 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 
 - Write Scala 3 indentation syntax: no braces around templates, `if ... then`, colon-lambdas (`.map: x =>`), `given`,
   `derives`. At most 120 columns, no alignment; scalafmt decides the rest ([.scalafmt.conf](../.scalafmt.conf)).
-  `kit/` and the sample handlers are Scala 2.13 and differ (below).
+  `kit/`, the sample handlers and the coverage fixture are Scala 2.13 and differ (below).
 - Order imports: libraries and `replay.*`, a blank line, then `java.*` and `scala.*`
   ([Replays.scala](../tool/src/main/scala/replay/tool/replays/Replays.scala#L3)). scalafmt does not sort them.
 - Write code that compiles under `-Wunused:all -Wvalue-discard -Werror` ([build.sbt](../build.sbt#L9)). Discard a
   result on purpose with `val _ = ...`, or `.void` in `IO`. There is no separate Scala linter.
 
-### Scala 2.13 (`kit/` and the sample handlers)
+### Scala 2.13 (`kit/`, the sample handlers and the coverage fixture)
 
 `kit` is compiled with the Scala of the handlers it serves, and the sample handlers are written as such a handler
-is. Everything above holds there (one concept per file, names, `private[kit]`, scaladoc, no recorded value in a
-message) except what follows.
+is. The coverage fixture is what the coverage tests of `tool` measure. Everything above holds there (one concept per
+file, names, `private[kit]`, scaladoc, no recorded value in a message) except what follows.
 
 - Write Scala 2.13 syntax: braces around templates and blocks, `if (...)`, `implicit`, `import x._`, `values: _*`,
   `Class[_]`. No `given`, `derives`, `enum`, `then`, colon-lambda or `?` wildcard
@@ -323,6 +323,8 @@ message) except what follows.
   ([build.sbt](../build.sbt#L145)). Discard a result on purpose with `val _ = ...`, as in Scala 3.
 - Write a test as `test("...") { ... }` and a table of cases as `for ((what, ...) <- cases) test(s"...") { ... }`
   ([FakeSpec.scala](../kit/src/test/scala/replay/kit/FakeSpec.scala#L375)). The rules of section 4 hold.
+- Write what a coverage test measures in [tool/src/test/coverage-fixture](../tool/src/test/coverage-fixture), a build
+  project of its own. Why: the tests of `tool` are Scala 3, whose compiler writes other class files than a handler's.
 - Format with the same commands. [.scalafmt.conf](../.scalafmt.conf) overrides these folders: dialect `scala213`,
   and the two rewrites to Scala 3 syntax off. Columns and alignment are as everywhere.
 

@@ -15,11 +15,11 @@ class MeasuredClassesSpec extends FunSuite:
   private def measured(scope: CoverageScope = scope) =
     MeasuredClasses.of(scope, adapter).fold(warning => fail(s"no measured classes: ${warning.word}"), identity)
 
-  test("the agent is given the scope, without test classes and the adapter, and writes nowhere"):
+  test("the agent is given the scope, without test classes, macro classes and the adapter, and writes nowhere"):
     assertEquals(
       measured().agentOption,
       "includes=com.example.allocation.*:com.example.shared.Money," +
-        "excludes=com.example.allocation.generated.*:*Spec:*Spec$*:*Test:*Test$*:" +
+        "excludes=com.example.allocation.generated.*:*Spec:*Spec$*:*Test:*Test$*:*$anon$lazy$macro$*:" +
         "com.example.allocation.AllocationAdapter:com.example.allocation.AllocationAdapter$*," +
         "output=none"
     )
@@ -37,6 +37,14 @@ class MeasuredClassesSpec extends FunSuite:
   for testClass <- List("AllocatorSpec", "AllocatorSpec$Orders", "AllocatorTest", "AllocatorTest$1") do
     test(s"the test class $testClass is not measured, whatever the scope says"):
       assert(!measured(CoverageScope(List("*"), Nil)).holds(s"com/example/allocation/$testClass"))
+
+  for macroClass <- List("LineState$anon$lazy$macro$35$1", "LineState$anon$lazy$macro$35$1$$anon$1") do
+    test(s"the class $macroClass, which a macro wrote, is not measured"):
+      assert(!measured().holds(s"com/example/allocation/$macroClass"))
+
+  test("the class of an object, which holds the lambdas its author wrote, is measured beside the classes of macros"):
+    assert(measured().holds("com/example/allocation/LineState$"))
+    assert(measured().holds("com/example/allocation/LineState$$anon$1"))
 
   test("the adapter is not measured, nor what is nested in it"):
     assert(!measured().holds("com/example/allocation/AllocationAdapter"))

@@ -188,6 +188,8 @@ When all hours have ended, one instance builds the report and stores it with the
 - The replay JVM runs under the JaCoCo agent, limited to the adapter's coverage scope. The tool asks the image for the
   scope once per image digest and handler, in a short-lived JVM, and caches the answer.
 - Test classes in the image (its test jar, and classes named `*Spec` or `*Test`) are never part of the scope.
+- The methods Scala 2 adds to a case class, its companion or an object, and the classes a macro wrote, are left out: a
+  line that holds nothing else has no status. What the handler's author wrote is measured.
 - Each hour hands its coverage data to the tool in memory, and the report merges all hours. Coverage is measured only
   when every hour finished and recorded data.
 - **Exact per replay.** With more than one hour in flight in one JVM, coverage per hour is only approximate and is

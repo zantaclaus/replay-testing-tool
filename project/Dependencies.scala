@@ -70,6 +70,7 @@ object Dependencies {
 
   val commonsCompress = "org.apache.commons" % "commons-compress" % V.commonsCompress
   val mysql = "com.mysql" % "mysql-connector-j" % V.mysql
+  // Brings ASM, the version it reads class files with itself. The tool reads them with the same one.
   val jacocoCore = "org.jacoco" % "org.jacoco.core" % V.jacoco
   val jacocoAgent = ("org.jacoco" % "org.jacoco.agent" % V.jacoco).classifier("runtime")
 

@@ -196,6 +196,7 @@ A handler repository needs three things from this one:
 | `engine/` | the code that runs inside the replay JVM |
 | `image-build/` | the CLI that builds a replay image and pushes it |
 | `tool/` | the service: API, queue, replay JVM supervisor, images, coverage, report, speed test |
+| `tool/src/test/coverage-fixture/` | the Scala 2.13 code the coverage tests of `tool` measure |
 | `web/` | the pages (React, TypeScript) |
 | `e2e/` | end-to-end tests against a compose stack of their own (Playwright) |
 | `sample-handler-v1/`, `-v2/`, `-v2-approved/` | the handler under test with its adapter, written with the kit in Scala 2.13; stands in for another repository |

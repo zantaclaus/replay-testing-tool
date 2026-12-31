@@ -134,7 +134,9 @@ lazy val tool = project
     // The API samples and their document are checked against the codecs; the web tests read the same samples.
     Test / javaOptions ++= Seq(
       s"-Dreplay.contract=${(ThisBuild / baseDirectory).value / "contract"}",
-      s"-Dreplay.apiDocument=${(ThisBuild / baseDirectory).value / "docs" / "api.md"}"
+      s"-Dreplay.apiDocument=${(ThisBuild / baseDirectory).value / "docs" / "api.md"}",
+      classPathProperty("replay.coverageFixture", `coverage-fixture` / Runtime / fullClasspath).value,
+      s"-Dreplay.coverageFixtureSources=${(`coverage-fixture` / Compile / scalaSource).value}"
     )
   )
 
@@ -160,6 +162,9 @@ lazy val sampleHandler = scala2Module ++ Seq(
   publish / skip := true,
   libraryDependencies ++= Seq(circeGeneric, circeParser)
 )
+
+// What the coverage tests of the tool measure: a handler's code is Scala 2.13, and Scala 3 writes other class files.
+lazy val `coverage-fixture` = project.in(file("tool/src/test/coverage-fixture")).settings(sampleHandler)
 
 lazy val `sample-handler-v1` = project.dependsOn(kit, `adapter-api` % Provided).settings(sampleHandler)
 lazy val `sample-handler-v2` = project.dependsOn(kit, `adapter-api` % Provided).settings(sampleHandler)
@@ -225,6 +230,7 @@ lazy val root = project
     engine,
     `image-build`,
     tool,
+    `coverage-fixture`,
     kit,
     `sample-handler-v1`,
     `sample-handler-v2`,
