@@ -19,8 +19,7 @@ import scala.concurrent.duration.{Duration, DurationInt}
   *
   * Run on demand, with the heap the test asserts:
   * {{{
-  * sbt 'set tool / Test / javaOptions ++= Seq("-Xmx512m", "-Dreplay.volume=true")' \
-  *     'tool/testOnly replay.tool.report.FinalizeVolumeSpec'
+  * ./gradlew :tool:test --rerun --tests replay.tool.report.FinalizeVolumeSpec -Pvolume
   * }}}
   */
 class FinalizeVolumeSpec extends PostgresSuite:

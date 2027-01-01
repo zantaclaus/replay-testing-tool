@@ -17,15 +17,16 @@ export MOCK_DATA_WAREHOUSE_PASSWORD="${MOCK_DATA_WAREHOUSE_PASSWORD:-mock-data-l
 
 mkdir -p .playground
 
-# sbt takes the whole command as one string and splits it at spaces, so each option given here goes in as a quoted
-# token: a --planted path with a space in it stays one argument.
+# Gradle takes the loader's options as one string and splits it at spaces outside quotes, so each option given here goes
+# in quoted: a --planted path with a space in it stays one argument. Gradle knows no escape, so a double quote goes
+# in single quotes of its own.
+quoted_double_quote="\"'\"'\""
 given=""
 for argument in "$@"; do
-  argument="${argument//\\/\\\\}"
-  given="$given \"${argument//\"/\\\"}\""
+  given="$given \"${argument//\"/$quoted_double_quote}\""
 done
 
-exec sbt -batch "mock-data/run \
+exec ./gradlew :mock-data:run --args="\
   --seed 42 --from 2026120100 --to 2026120323 --peak 10000 \
   --bucket-endpoint http://localhost:${MINIO_PORT:-9000} --bucket-name recordings --bucket-prefix runs \
   --warehouse-url jdbc:mysql://localhost:${MYSQL_PORT:-3306}/warehouse --warehouse-user mock-data-loader \

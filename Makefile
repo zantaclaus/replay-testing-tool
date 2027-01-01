@@ -13,8 +13,8 @@ help:
 	@echo "make images                push the sample handler images PR-1 (v1), PR-2 (v2), PR-3 (v2-approved)"
 	@echo "make data                  load 3 days of mock recorded runs into the bucket and the warehouse"
 	@echo "make demo                  up, images and data"
-	@echo "make test                  format check, Scala tests, kit consumers, web checks, end-to-end tests"
-	@echo "make test-kit-consumers    publish the kit to target/kit-repo, then build and test kit-consumers/ (sbt, Gradle)"
+	@echo "make test                  format check, build checks, Scala tests, kit consumers, web checks, end-to-end tests"
+	@echo "make test-kit-consumers    publish the kit to build/kit-repo, check it, then build and test kit-consumers/gradle"
 	@echo "make test-volume           both volume tests below"
 	@echo "make test-volume-finalize  the report of a 7-day replay with 1.68 million stored non-Match runs"
 	@echo "make test-volume-replay    a 3-day replay at 50,000 runs in a busy hour"
@@ -44,7 +44,9 @@ demo: up images data
 	@echo "Open http://localhost:8081/replays/new, pick PR-2 and the hours 2026-12-01 09:00 to 11:00, and start the replay."
 
 test: docker
-	sbt -batch scalafmtCheckAll scalafmtSbtCheck test
+	./gradlew formatCheck
+	./gradlew :build-logic:check
+	./gradlew test --continue
 	$(MAKE) test-kit-consumers
 	npm --prefix web ci
 	npm --prefix web run lint
@@ -61,19 +63,16 @@ test: docker
 	@echo "  make test-volume-finalize   the report of a 7-day replay with 1.68 million stored non-Match runs"
 	@echo "  make test-volume-replay     a 3-day replay at 50,000 runs in a busy hour"
 
-# The kit as a handler repository gets it: two published jars, and builds that know nothing else of this one. Each is
-# complete, to be copied, so both hold the sources; the first line fails when the two copies differ.
+# The kit as a handler repository gets it: two published jars, and a build that knows nothing else of this one.
+# `checkPublishedJars` holds the names and the dependencies the jars are published with.
 test-kit-consumers:
-	diff -r kit-consumers/sbt/src kit-consumers/gradle/src
-	sbt -batch publishKit
-	cd kit-consumers/sbt && sbt -batch test
-	cd kit-consumers/gradle && ./gradlew --no-daemon test
+	./gradlew publishKit checkPublishedJars
+	cd kit-consumers/gradle && ./gradlew --no-daemon check
 
 test-volume: test-volume-finalize test-volume-replay
 
 test-volume-finalize: docker
-	sbt -batch 'set tool / Test / javaOptions ++= Seq("-Xmx512m", "-Dreplay.volume=true")' \
-	  'tool/testOnly replay.tool.report.FinalizeVolumeSpec'
+	./gradlew :tool:test --rerun --tests replay.tool.report.FinalizeVolumeSpec -Pvolume
 
 test-volume-replay: docker
 	npm --prefix web ci

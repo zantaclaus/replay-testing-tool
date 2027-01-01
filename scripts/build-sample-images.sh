@@ -11,5 +11,4 @@ cd "$(dirname "$0")/.."
 registry="${1:-${REGISTRY_URL:-http://localhost:${REGISTRY_PORT:-5050}}}"
 repository="${2:-${REGISTRY_REPOSITORY:-replay/sample-handler}}"
 
-# sbt echoes each command line with its whole class path; everything else it says is kept.
-sbt -batch "image-build/pushSampleImages $registry $repository" | grep -v '^\[info\] running (fork) '
+./gradlew :image-build:pushSampleImages -Pregistry="$registry" -Prepository="$repository"

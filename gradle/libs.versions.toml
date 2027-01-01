@@ -1,0 +1,101 @@
+# The version of every library. A Scala library is named with the Scala it is built for: _3 for the tool, _2.13 for the
+# kit and the sample handlers. The version of scalafmt is in .scalafmt.conf, where editors look for it.
+
+[versions]
+scala3 = "3.3.9"
+scala213 = "2.13.18"
+
+awsSdk = "2.61.6"
+catsEffect = "3.7.1"
+circe = "0.14.17"
+commonsCollections = "4.4"
+commonsCompress = "1.28.0"
+doobie = "1.0.0-RC12"
+flyway = "13.15.0"
+fs2 = "3.16.0"
+hadoop = "3.5.0"
+hadoopThirdparty = "1.5.0"
+http4s = "0.23.39"
+jacoco = "0.8.16"
+log4cats = "2.8.0"
+logback = "1.6.10"
+munit = "1.3.7"
+munitCatsEffect = "2.2.1"
+mysql = "26.10.0"
+parquet = "1.18.2"
+postgresql = "42.7.15"
+slf4j = "1.7.36"
+testcontainers = "2.0.5"
+testcontainersScala = "0.44.1"
+woodstox = "5.4.0"
+
+[libraries]
+scala3-library = { module = "org.scala-lang:scala3-library_3", version.ref = "scala3" }
+scala213-library = { module = "org.scala-lang:scala-library", version.ref = "scala213" }
+
+circe-core = { module = "io.circe:circe-core_3", version.ref = "circe" }
+circe-generic = { module = "io.circe:circe-generic_3", version.ref = "circe" }
+circe-parser = { module = "io.circe:circe-parser_3", version.ref = "circe" }
+circe-generic-scala213 = { module = "io.circe:circe-generic_2.13", version.ref = "circe" }
+circe-parser-scala213 = { module = "io.circe:circe-parser_2.13", version.ref = "circe" }
+
+catsEffect = { module = "org.typelevel:cats-effect_3", version.ref = "catsEffect" }
+catsEffect-testkit = { module = "org.typelevel:cats-effect-testkit_3", version.ref = "catsEffect" }
+fs2-io = { module = "co.fs2:fs2-io_3", version.ref = "fs2" }
+http4s-emberServer = { module = "org.http4s:http4s-ember-server_3", version.ref = "http4s" }
+http4s-emberClient = { module = "org.http4s:http4s-ember-client_3", version.ref = "http4s" }
+http4s-circe = { module = "org.http4s:http4s-circe_3", version.ref = "http4s" }
+http4s-dsl = { module = "org.http4s:http4s-dsl_3", version.ref = "http4s" }
+doobie-core = { module = "org.tpolecat:doobie-core_3", version.ref = "doobie" }
+doobie-hikari = { module = "org.tpolecat:doobie-hikari_3", version.ref = "doobie" }
+doobie-postgres = { module = "org.tpolecat:doobie-postgres_3", version.ref = "doobie" }
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
+logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+log4cats = { module = "org.typelevel:log4cats-slf4j_3", version.ref = "log4cats" }
+
+awsS3 = { module = "software.amazon.awssdk:s3", version.ref = "awsSdk" }
+# The SDK brings it for the runtime alone; `recording` also compiles against it.
+awsApacheClient = { module = "software.amazon.awssdk:apache5-client", version.ref = "awsSdk" }
+parquet = { module = "org.apache.parquet:parquet-hadoop", version.ref = "parquet" }
+hadoop-common = { module = "org.apache.hadoop:hadoop-common", version.ref = "hadoop" }
+hadoop-mapreduceClientCore = { module = "org.apache.hadoop:hadoop-mapreduce-client-core", version.ref = "hadoop" }
+hadoop-shadedGuava = { module = "org.apache.hadoop.thirdparty:hadoop-shaded-guava", version.ref = "hadoopThirdparty" }
+woodstox = { module = "com.fasterxml.woodstox:woodstox-core", version.ref = "woodstox" }
+commonsCollections = { module = "org.apache.commons:commons-collections4", version.ref = "commonsCollections" }
+
+# The replay JVM logs nothing: what parquet and the AWS SDK would log goes nowhere, and SLF4J prints no notice about a
+# missing binding. The version is that of the slf4j-api those libraries bring.
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
+
+commonsCompress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
+mysql = { module = "com.mysql:mysql-connector-j", version.ref = "mysql" }
+# Brings ASM, the version it reads class files with itself. The tool reads them with the same one.
+jacoco-core = { module = "org.jacoco:org.jacoco.core", version.ref = "jacoco" }
+jacoco-agent = { module = "org.jacoco:org.jacoco.agent", version.ref = "jacoco" }
+
+munit = { module = "org.scalameta:munit_3", version.ref = "munit" }
+munit-scala213 = { module = "org.scalameta:munit_2.13", version.ref = "munit" }
+munit-catsEffect = { module = "org.typelevel:munit-cats-effect_3", version.ref = "munitCatsEffect" }
+
+testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
+testcontainers-minio = { module = "org.testcontainers:testcontainers-minio", version.ref = "testcontainers" }
+testcontainers-mysql = { module = "org.testcontainers:testcontainers-mysql", version.ref = "testcontainers" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+testcontainersScala-munit = { module = "com.dimafeng:testcontainers-scala-munit_3", version.ref = "testcontainersScala" }
+testcontainersScala-minio = { module = "com.dimafeng:testcontainers-scala-minio_3", version.ref = "testcontainersScala" }
+testcontainersScala-mysql = { module = "com.dimafeng:testcontainers-scala-mysql_3", version.ref = "testcontainersScala" }
+testcontainersScala-postgresql = { module = "com.dimafeng:testcontainers-scala-postgresql_3", version.ref = "testcontainersScala" }
+
+[bundles]
+http4s = ["http4s-emberServer", "http4s-emberClient", "http4s-circe", "http4s-dsl"]
+doobie = ["doobie-core", "doobie-hikari", "doobie-postgres"]
+flyway = ["flyway-core", "flyway-postgresql"]
+logging = ["logback", "log4cats"]
+# ParquetWriter makes a Hadoop Configuration, which needs these. Only code that writes Parquet takes them.
+hadoopForParquetWriter = ["hadoop-shadedGuava", "woodstox", "commonsCollections"]
+testcontainers = ["testcontainersScala-munit", "testcontainers"]
+minioContainer = ["testcontainersScala-minio", "testcontainers-minio"]
+mysqlContainer = ["testcontainersScala-mysql", "testcontainers-mysql"]
+postgresContainer = ["testcontainersScala-postgresql", "testcontainers-postgresql"]

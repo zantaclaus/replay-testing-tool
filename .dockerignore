@@ -5,15 +5,20 @@
 .claude
 .idea
 .vscode
-.bsp
 .metals
 .bloop
-**/target
+**/.gradle
+**/.kotlin
+# The build output of each module, by its place: a source folder may have the name `build`.
+/build
+/*/build
 **/node_modules
 **/dist
 **/src/test
 # web/src/test is test support that the pages' type check reads, not a Scala test tree.
 !web/src/test
+# settings.gradle.kts names every module, and Gradle needs the folder of each. The images need no more of this one.
+!tool/src/test/coverage-fixture/build.gradle.kts
 **/*.log
 **/.DS_Store
 web/screenshots
@@ -24,10 +29,14 @@ design
 contract
 compose
 scripts
-mock-data
-kit
 kit-consumers
-sample-handler-*
+# Modules no image needs: their build files alone, for the same reason.
+mock-data/*
+kit/*
+sample-handler-*/*
+!mock-data/build.gradle.kts
+!kit/build.gradle.kts
+!sample-handler-*/build.gradle.kts
 Dockerfile
 docker-compose.yml
 Makefile

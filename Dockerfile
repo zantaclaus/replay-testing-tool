@@ -5,23 +5,19 @@
 #   image-build   the CLI a handler repository's CI job runs to build and push a replay image
 
 FROM eclipse-temurin:21-jdk-noble AS jars
-ARG SBT_VERSION=1.13.2
-ARG SBT_SHA256=074d603e6ffded274e59d90e717de785c6912538b477e84f2443124eecb65025
-RUN curl -fsSL -o /tmp/sbt.tgz "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz" \
- && echo "${SBT_SHA256}  /tmp/sbt.tgz" | sha256sum -c - \
- && tar -xzf /tmp/sbt.tgz -C /opt \
- && rm /tmp/sbt.tgz
-ENV PATH="/opt/sbt/bin:${PATH}"
 WORKDIR /build
 
-# The build definition alone decides the dependencies. Resolving them before the sources are copied keeps this layer
-# when only sources change, and the cache mounts keep the downloads when the build definition changes.
-COPY project/ project/
-COPY build.sbt .scalafmt.conf ./
-RUN --mount=type=cache,target=/root/.cache/coursier \
-    --mount=type=cache,target=/root/.ivy2 \
-    --mount=type=cache,target=/root/.sbt \
-    sbt -batch update
+# The build files alone decide the build tool and the libraries. `stage` without sources compiles the build's own code
+# and downloads the libraries the images copy, none that only tests use. The Scala compiler comes with the sources, in
+# the next step. This layer stays when only sources change, and the cache mount keeps the downloads of both steps when a
+# build file changes. The wrapper checks the Gradle it downloads against the checksum in gradle/wrapper.
+# The mount is locked: Gradle cannot share its caches with a Gradle in another container.
+COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties ./
+COPY gradle/ gradle/
+COPY build-logic/ build-logic/
+COPY --parents */build.gradle.kts tool/src/test/coverage-fixture/build.gradle.kts ./
+RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
+    ./gradlew --no-daemon stage
 
 COPY adapter-api/ adapter-api/
 COPY domain/ domain/
@@ -32,10 +28,8 @@ COPY image-adapters/ image-adapters/
 COPY engine/ engine/
 COPY image-build/ image-build/
 COPY tool/ tool/
-RUN --mount=type=cache,target=/root/.cache/coursier \
-    --mount=type=cache,target=/root/.ivy2 \
-    --mount=type=cache,target=/root/.sbt \
-    sbt -batch stage
+RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
+    ./gradlew --no-daemon stage
 
 
 FROM node:22-slim AS pages
@@ -47,7 +41,7 @@ RUN npm run build
 
 
 FROM eclipse-temurin:21-jre-noble AS image-build
-COPY --from=jars /build/target/stage/image-build/ /opt/replay/image-build/
+COPY --from=jars /build/build/stage/image-build/ /opt/replay/image-build/
 # A CI job mounts its checkout here: source roots are named relative to the working directory.
 WORKDIR /work
 # It reads the checkout and writes only to the temporary folder. `docker run --user` may name the checkout's owner.
@@ -58,9 +52,9 @@ ENTRYPOINT ["java", "-cp", "/opt/replay/image-build/*", "replay.imagebuild.Main"
 FROM eclipse-temurin:21-jre-noble AS tool
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin replay \
  && install -d -o replay -g replay /var/cache/replay/images
-COPY --from=jars /build/target/stage/tool/ /opt/replay/tool/
-COPY --from=jars /build/target/stage/engine/ /opt/replay/engine/
-COPY --from=jars /build/target/stage/jacocoagent.jar /opt/replay/jacocoagent.jar
+COPY --from=jars /build/build/stage/tool/ /opt/replay/tool/
+COPY --from=jars /build/build/stage/engine/ /opt/replay/engine/
+COPY --from=jars /build/build/stage/jacocoagent.jar /opt/replay/jacocoagent.jar
 COPY --from=pages /build/web/dist/ /opt/replay/web/
 USER replay
 EXPOSE 8080

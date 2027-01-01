@@ -27,10 +27,12 @@ private[mockdata] object SampleBuild:
   /** The build the recorded runs come from. */
   lazy val v1: SampleBuild = named("replay.sampleHandlerV1")
 
-  /** The build whose class path a system property holds. `build.sbt` sets it for `mock-data/run` and for the tests. */
+  /** The build whose class path a system property holds. `mock-data/build.gradle.kts` sets it for the `run` task and
+    * for the tests.
+    */
   def named(property: String): SampleBuild =
     val classPath =
-      sys.props.getOrElse(property, throw new IllegalStateException(s"$property is not set: run with sbt"))
+      sys.props.getOrElse(property, throw new IllegalStateException(s"$property is not set: run with Gradle"))
     val loader = new URLClassLoader(classPath.split(File.pathSeparator).map(Path.of(_).toUri.toURL), ContractAndJdk)
     val adapters = ServiceLoader.load(classOf[ReplayAdapter[?]], loader).asScala
     new SampleBuild(adapters.map(adapter => adapter.handler -> adapter).toMap)

@@ -8,7 +8,8 @@ hour, the peak and the rates.
 ```
 scripts/load-mock-data.sh                                   # 3 days into the compose playground
 scripts/load-mock-data.sh --from 2026120100 --to 2026120102 --peak 50000 --skip-warehouse
-sbt mock-data/run                                           # says what is missing, and lists every option
+./gradlew -q :mock-data:run                                 # says what is missing, and lists every option
+./gradlew -q :mock-data:run --args="<options>"              # the loader with options of your own
 ```
 
 The loader replaces what the bucket and the warehouse hold of each hour it loads. It does not create the bucket.

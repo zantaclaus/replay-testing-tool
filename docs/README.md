@@ -16,8 +16,8 @@ Every document, what it answers and who it is for. Start with [overview.md](over
 | [conventions.md](conventions.md) | How is code written and tested here, and when is a change done? | an engineer or agent about to change code |
 
 Outside `docs/`: [../mock-data/README.md](../mock-data/README.md) describes the generated hours and the file the
-end-to-end tests assert against, [../kit-consumers/README.md](../kit-consumers/README.md) describes the two builds
-that take the kit as published jars, and `contract/` holds one JSON sample per API body.
+end-to-end tests assert against, [../kit-consumers/README.md](../kit-consumers/README.md) describes the build that
+takes the kit as published jars, and `contract/` holds one JSON sample per API body.
 
 ## Reading orders
 
@@ -33,8 +33,7 @@ that take the kit as published jars, and `contract/` holds one JSON sample per A
 
 1. [overview.md](overview.md): "One run in a lane" and "Verdict, reason, rule, coverage".
 2. [adapter.md](adapter.md): "Before you start", then steps 1 to 5.
-3. `kit-consumers/sbt` or `kit-consumers/gradle`: a complete build to copy. `sample-handler-v2/` is a larger adapter,
-   with rules.
+3. `kit-consumers/gradle`: a complete build to copy. `sample-handler-v2/` is a larger adapter, with rules.
 4. [glossary.md](glossary.md): Rule, Path, Difference, Coverage scope.
 
 **An operator**

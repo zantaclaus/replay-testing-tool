@@ -141,7 +141,7 @@ takes 15 s. It runs on the host with Postgres in a container, not on the 8 CPUs.
 | `make test-volume-finalize` | 18 s |
 | `make test-volume-replay` | 1.8 min |
 
-Each with the tool's image already built and sbt's compilation done. `make test` has no figure here.
+Each with the tool's image already built and the Scala code already compiled. `make test` has no figure here.
 
 ## Against the targets, and what was not done
 
@@ -250,7 +250,7 @@ Images and pages (sections 11 and 13):
 
 The adapter (section 5):
 
-- **The contract jar, the kit and the image-build container reach no shared repository.** `sbt publishKit` writes
+- **The contract jar, the kit and the image-build container reach no shared repository.** `./gradlew publishKit` writes
   the two jars to a folder of this repository, and the container is built here. A shared repository and a registry
   need an address and credentials the owner has (`docs/adapter.md`, steps 1 and 5).
 - **One tool deployment per handler repository.** The tool reads one registry repository, and `PR-<n>` tags are per

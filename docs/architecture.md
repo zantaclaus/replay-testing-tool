@@ -26,8 +26,12 @@ JVM has no line to Postgres, and recorded runs reach the tool's own process only
 
 ## 2. Modules
 
-sbt multi-project, Scala 3 LTS, JDK 21. Two parts are not Scala 3: `adapter-api` is Java 17, and `kit`, the
-sample handlers and `coverage-fixture` are Scala 2.13, the Scala of the handlers the kit serves.
+One Gradle build of many modules, Scala 3 LTS, JDK 21. Two parts are not Scala 3: `adapter-api` is Java 17, and `kit`,
+the sample handlers and `coverage-fixture` are Scala 2.13, the Scala of the handlers the kit serves.
+
+The build names JDK 21 once, as a Gradle toolchain: every module is compiled, documented, tested and run with it,
+whatever JDK starts Gradle. It is the JDK of the images. Gradle does not download a JDK: without a JDK 21 on the
+machine the build stops and says so.
 
 | Module | Package | Job | Depends on |
 |---|---|---|---|
@@ -69,12 +73,74 @@ flowchart TD
   web -- "HTTP API" --> tool
 ```
 
-Notice: an arrow reads "depends on" (`build.sbt`). `tool` and `engine` meet only in `protocol`, `recording` and
-`domain`, and of these modules only the sample handlers depend on `kit`. `image-build` reaches the adapters through
-`image-adapters` and not through `engine`.
+Notice: an arrow reads "depends on" (each module's `build.gradle.kts`). `tool` and `engine` meet only in `protocol`,
+`recording` and `domain`, and of these modules only the sample handlers depend on `kit`. `image-build` reaches the
+adapters through `image-adapters` and not through `engine`.
 
-`kit-consumers/` is not in the graph: its two builds, one sbt and one Gradle, are outside this build and take `kit`
-and `adapter-api` as the jars `sbt publishKit` writes to `target/kit-repo`, as a handler repository does.
+`kit-consumers/` is not in the graph: its build is outside this one and takes `kit` and `adapter-api` as the jars
+`./gradlew publishKit` writes to `build/kit-repo`, as a handler repository does.
+
+The build's own files:
+
+| File or folder | Holds |
+|---|---|
+| `settings.gradle.kts` | the modules |
+| `<module>/build.gradle.kts` | what the module depends on, and what only it needs |
+| `build-logic/` | what modules share, as plugins a module names (next table), with the tasks behind them and tests of its own |
+| `gradle/libs.versions.toml` | the version of every library, once |
+| `build.gradle.kts` at the root | `stage`, which lays out what the Docker images copy; `publishKit`; and `checkPublishedJars`, which holds the names and the dependencies the two jars are published with |
+
+| Plugin | Gives the module that names it |
+|---|---|
+| `replay.module` | what every module has: JDK 21, jars that are the same byte for byte from the same classes, the test settings and the counts of the tests, its test classes as a library for other modules, the tasks `format` and `formatCheck`, and `classPathChecks` with the two checks every module runs |
+| `replay.scala3-module`, `replay.scala213-module` | the Scala and its compiler flags |
+| `replay.read-only-bucket` | the check `noBucketWrites` |
+| `replay.container-tests` | Testcontainers, and where its tests find the Docker of Colima; for a module whose tests start containers |
+| `replay.sample-handler` | Scala 2.13 with the JSON library of the handler, and its source folders for the builds that show source lines |
+| `replay.published-for-handlers` | publishing to `build/kit-repo` with a POM, a sources jar and a documentation jar. `adapter-api` and `kit` each name their jar with `publishedAs` |
+| `replay.scala-format` | the format tasks. The root names it too, for the sources of `kit-consumers/gradle` |
+| `replay.test-totals` | for the root alone: the counts at the end of a build that ran tests |
+
+The test JVMs of the modules run one at a time: the tests start containers and JVMs of their own, and some measure
+time.
+
+**Build checks.** Every module has one task, `classPathChecks`, that runs the checks of its class paths. The tests
+of a module depend on it, so every `./gradlew test` runs them. `./gradlew stage` depends on it for `tool`, `engine`
+and `image-build`, so the Docker build cannot make an image from what the tests would refuse. A new check hangs on
+`classPathChecks`.
+
+| Check | In | Fails when |
+|---|---|---|
+| `compatibleScalaLibraries` | every module | the Scala libraries on a class path may not fit together (below) |
+| `noHadoopFileSystems` | every module | `hadoop-aws`, `hadoop-hdfs` or a `hadoop-mapreduce` library other than `hadoop-mapreduce-client-core` is on a class path (section 3) |
+| `noBucketWrites` | `tool`, `engine` | a class of the module, or of a module it runs with, names `PutObject`, `DeleteObject` or a multipart upload (section 3) |
+| `noEngineInTool` | `tool` | `engine` or `adapter-api` is on a class path the main code of `tool` is compiled or run with, directly or through another module |
+
+- The first two read the four class paths of a module: those its main code and its tests are compiled and run with.
+- `noEngineInTool` is the check of the rule that `tool` and `engine` meet only in `protocol`, `recording` and
+  `domain`. It does not read the class paths of the tests of `tool`.
+- `compatibleScalaLibraries`, `noHadoopFileSystems` and `noEngineInTool` read the names of what a class path
+  resolves to, and download no jar for it. `noBucketWrites` reads the class files of our own modules.
+
+`compatibleScalaLibraries` refuses two mixes that Gradle resolves without a word and that fail at run time:
+
+- Two libraries ask for two versions of a third. Gradle takes the highest. The check fails when the version taken
+  may not be compatible with the one a library asks for.
+- One library is on a class path for Scala 2.13 and for Scala 3, as `circe-core_2.13` beside `circe-core_3`: to
+  Gradle these are two libraries, with the same classes. A library that is there for Scala 2.13 alone is allowed on
+  a Scala 3 class path.
+
+Its limits: it reads only libraries whose name ends in `_2.13` or `_3`, and it holds every version to early-semver,
+in which a minor version of 0.x, and a major version after that, may break what was compiled before it. Most of
+these libraries declare early-semver, not all. For one that does not, a pass is no proof and a failure can be a
+false alarm. The version rule and the rule of the two Scalas have tests in `build-logic/src/test/kotlin`, which
+`./gradlew :build-logic:check` runs and `./gradlew test` does not.
+
+Two checks are not of a class path. `checkPublishedJars` reads `build/kit-repo` after `publishKit`: it fails when a
+jar is published under another name than `replay-adapter-api` and `replay-kit_2.13`, when a POM names other
+dependencies than the Scala library and, as `provided`, the contract, or when a Gradle `.module` file lies beside a
+POM. And a warning of scaladoc in `kit`, such as a broken link, fails `./gradlew :kit:scaladoc`, and with it
+`./gradlew publishKit`. `make test-kit-consumers` runs both; `./gradlew test` runs neither.
 
 `tool` packages, one job each. Each owns its SQL; there is no separate persistence layer and no trait with a single
 implementation.
@@ -132,8 +198,8 @@ One Parquet row is one run.
   they are decoded; no batch spans two row groups, and nothing is read after the first failure. It can start at a row
   inside a row group and read a given count. Compression is ZSTD, decoded by our own codec. parquet-java cannot be
   used without Hadoop classes: `hadoop-common` and `hadoop-mapreduce-client-core` are on the class path with every
-  transitive dependency excluded. A build check fails when `hadoop-aws`, `hadoop-hdfs` or any other
-  `hadoop-mapreduce` jar reaches a class path.
+  transitive dependency excluded. The build check `noHadoopFileSystems` fails when `hadoop-aws`, `hadoop-hdfs` or
+  any other `hadoop-mapreduce` library reaches a class path of any module.
 - A data file is read when it holds the seven read columns with their names, primitive types and, for `recorded_at`,
   the millisecond unit. A column may be declared required or optional: many writers declare every column optional.
   A null in `run_id`, `task_type`, `state` or `recorded_at` makes the file unreadable; a null in `input`, `calls` or
@@ -143,10 +209,10 @@ One Parquet row is one run.
   never read half from one file and half from another.
 - Parquet footers hold each column's smallest and largest value and every reader fetches the footer, so the writer
   turns statistics off for the personal columns.
-- `recording` has no write or delete call. Writing Parquet lives in `mock-data`. A build check fails when the `tool`
-  or `engine` class path references `PutObject`, `DeleteObject` or multipart upload, and the tool's bucket user is
-  read-only. The two class-path checks run with every `sbt test` and with `sbt stage`, so the Docker build cannot make
-  an image from what the tests would refuse.
+- `recording` has no write or delete call. Writing Parquet lives in `mock-data`. The build check `noBucketWrites`
+  fails when a class of `tool` or `engine`, or of a module either runs with, names `PutObject`, `DeleteObject` or a
+  multipart upload, and the tool's bucket user is read-only. This check and `noHadoopFileSystems` run with the tests
+  and before `./gradlew stage`, as every class-path check does (section 2, "Build checks").
 - A missing folder or one with no data file fails the hour as `no export`, not retried. A file that is not the
   Parquet of the table above fails it as `unreadable export`, not retried. A bucket that does not answer, not in
   time, or with an error is `bucket unreachable`: the hour goes back to the queue and no attempt is spent
@@ -966,18 +1032,18 @@ lacks a call the handler makes. Personal fields carry the canary marker.
 | JVM dies / hangs / cannot be read / feeder dies | `tool.supervisor` against a scripted fake engine process, one test each |
 | Methods scalac adds and classes a macro wrote do not mark a line | `tool.coverage`: `ScalaLinesSpec` and `GeneratedMethodsSpec` on Scala 2.13 class files, which the build compiles from `tool/src/test/coverage-fixture` |
 | Coverage on costs little | bench: 8 lanes with coverage against 8 lanes without; e2e: a replay with coverage off starts a JVM without the agent |
-| Adapters written with the kit are replayed by the real engine | `engine`: `KitAdapterSpec` loads the kit's test adapters as an image loads them, with a Scala library of their own, and replays them on the lanes; `make test-kit-consumers` builds an adapter against the published jars, after a `diff` that keeps the sources of the sbt and the Gradle build the same |
+| Adapters written with the kit are replayed by the real engine | `engine`: `KitAdapterSpec` loads the kit's test adapters as an image loads them, with a Scala library of their own, and replays them on the lanes; `make test-kit-consumers` builds an adapter against the published jars, and checks the names and the dependencies they are published with |
 | Old protocol fails clearly, not retried | `tool.supervisor` with a fake engine speaking version 0 |
 | Exactly one instance per hour and per finalize | `tool.queue` on Postgres with two workers; e2e 3 kills a container mid-hour |
 | Rolling deploy | `tool.database.RollingDeploySpec`: the suites of queue, replays, report, coverage, speed test and health on a schema with an extra column in every table |
 | Finalize at 1.7 million rows | volume test under the default statement timeout and a 512 MB heap |
 | Each data-safety rule | canary tests at unit and e2e level; JVM flag test; no-write class-path check |
 
-One command (`make test`) runs the unit and integration tests, the kit consumers (`kit-consumers/`: an sbt build and
-a Gradle build that compile and test an adapter against the published jars of `kit` and `adapter-api`), the web
-checks and the end-to-end tests; a missing Docker fails it. Volume tests are a separate target that the main command
-reports as not run. Every test HTTP client has connect and request
-timeouts, and the stack fails fast when a port is taken.
+One command (`make test`) runs the format check, the tests of the build's own code, the unit and integration tests,
+the kit consumer (`kit-consumers/gradle`: a build that compiles and tests an adapter against the published jars of
+`kit` and `adapter-api`), the web checks and the end-to-end tests; a missing Docker fails it. Volume tests are a
+separate target that the main command reports as not run. Every test HTTP client has connect and request timeouts,
+and the stack fails fast when a port is taken.
 
 The end-to-end tests start `docker-compose.yml` from nothing under a project name and host ports of their own, so a
 developer's playground and its data are never touched. The image is tagged `replay-tool:<project name>`, so the tests do

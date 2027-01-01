@@ -1,5 +1,10 @@
-target/
-.bsp/
+.gradle/
+.kotlin/
+# The build output of each module, by its place: a source folder may have the name `build`.
+/build/
+/*/build/
+/tool/src/test/coverage-fixture/build/
+/kit-consumers/gradle/build/
 .metals/
 .bloop/
 .idea/
@@ -14,5 +19,3 @@ dist/
 /.playground/
 /.claude/
 /e2e/.stack/
-/kit-consumers/gradle/.gradle/
-/kit-consumers/gradle/build/

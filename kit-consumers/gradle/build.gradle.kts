@@ -1,5 +1,5 @@
 // A handler's build that takes the kit as a build outside the tool's repository does: as two published jars.
-// It shares nothing with the tool's build but the folder `sbt publishKit` fills there.
+// It shares nothing with the tool's build but the folder `./gradlew publishKit` fills there.
 
 plugins {
     scala
@@ -10,7 +10,7 @@ version = "1.0.0"
 
 repositories {
     // In a handler repository this is the address of its artifact store.
-    maven { url = uri(layout.projectDirectory.dir("../../target/kit-repo")) }
+    maven { url = uri(layout.projectDirectory.dir("../../build/kit-repo")) }
     mavenCentral()
 }
 

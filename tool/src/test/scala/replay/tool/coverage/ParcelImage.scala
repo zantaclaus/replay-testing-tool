@@ -23,7 +23,7 @@ object ParcelImage:
   private val classPath = sys.props("replay.coverageFixture").split(File.pathSeparator).toList.map(Path.of(_))
   private val sources = Path.of(sys.props("replay.coverageFixtureSources"))
 
-  /** The class files, as sbt compiled them. */
+  /** The class files, as the build compiled them. */
   val classes: Path = classPath.head
 
   val unpacked: Resource[IO, ImageFolder] =

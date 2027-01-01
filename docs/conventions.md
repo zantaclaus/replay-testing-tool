@@ -17,17 +17,19 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 |---|---|---|
 | A word of the shared vocabulary (hour, verdict, reason, path, rule pattern) | `domain/` | its `*Spec`, `docs/architecture.md` if a word is new |
 | A frame between tool and replay JVM, the engine's command line | `protocol/` | both `engine/` and `tool/supervisor` |
-| Reading the export | `recording/` | never a write: see [the build check](../project/ClassPathChecks.scala#L10) |
+| Reading the export | `recording/` | never a write: see [the build check](../build-logic/src/main/kotlin/replay/build/NoBucketWrites.kt#L15) |
 | What happens inside the replay JVM | `engine/` | |
 | Loading an image's adapters and describing them, for the replay JVM and for `image-build` alike | `image-adapters/` | no Parquet, S3 or Hadoop dependency: the CI command carries this module |
 | What a handler author implements | `adapter-api/` (Java 17) | `docs/adapter.md`; only add default methods and static factories |
-| What a Scala handler author writes an adapter with | `kit/` (Scala 2.13) | `docs/adapter.md`, the sample adapters, the builds under `kit-consumers/`; from the kit's first release on, an adapter that compiles keeps compiling |
+| What a Scala handler author writes an adapter with | `kit/` (Scala 2.13) | `docs/adapter.md`, the sample adapters, the build under `kit-consumers/`; from the kit's first release on, an adapter that compiles keeps compiling |
 | A job of the service | the `tool` package that owns the job (table in `docs/architecture.md` section 2), with its own SQL | `RollingDeploySpec` when the package gains a spec for its statements |
 | A schema change | a new file in [tool/src/main/resources/db/migration](../tool/src/main/resources/db/migration) | never an existing migration; the places listed under "Migrations" in section 2 |
 | A fixed word of a closed set (a status, a cause, a failure, a reason kind, a warning) | the Scala `enum` that owns the set | the zod enum in `web/src/api`, the label or sentence map of the page that shows it, `docs/glossary.md`, `docs/api.md` when it lists the set, a `contract/` sample that carries the word; two releases, as "Migrations" in section 2 says |
 | An API body | `contract/` sample, Scala codec, zod schema, `docs/api.md` | section 7 |
 | An error the API answers | [ErrorWord](../tool/src/main/scala/replay/tool/api/ErrorWord.scala#L8), [Refusals](../tool/src/main/scala/replay/tool/api/Refusals.scala#L7), [errorMessage.ts](../web/src/api/errorMessage.ts#L4), the table in `docs/api.md` | |
 | A setting | a `*Settings` class in `tool/settings` | `docs/settings.md`, `SettingsSpec` |
+| A library or its version | [gradle/libs.versions.toml](../gradle/libs.versions.toml), then the `build.gradle.kts` of the module that uses it | `kit-consumers/gradle/build.gradle.kts` and step 1 of `docs/adapter.md`, when it is a version a handler's build names. When `compatibleScalaLibraries` fails over versions, raise the libraries it names together; when it names one library for two Scalas, take one of the two out (`docs/architecture.md` section 2) |
+| A compiler flag, a test setting or a build check that modules share | the plugin in [build-logic](../build-logic/src/main/kotlin) | never a copy in a module's `build.gradle.kts`. A check of a class path hangs on the module's `classPathChecks` (section 2, "Modules"). A rule of the build that has cases of its own gets a test in `build-logic/src/test/kotlin` |
 | A page or a part of one | the feature folder under `web/src` | its logic in a `.ts` beside it, with a test |
 | A reusable visual part | `web/src/design` (not the top-level `design/`, which holds the first mock-ups) | no API, no query, no domain type |
 | A behaviour across processes | `e2e/tests/api` or `e2e/tests/pages` | |
@@ -39,10 +41,25 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 
   | Part | Format | Check | Test |
   |---|---|---|---|
-  | Scala | `sbt scalafmtAll scalafmtSbt` | `sbt -batch scalafmtCheckAll scalafmtSbtCheck`, `sbt Test/compile` | `sbt tool/test`, `sbt "tool/testOnly replay.tool.queue.*"` |
+  | Scala | `./gradlew format` | `./gradlew formatCheck`, `./gradlew testClasses` | `./gradlew :tool:test`, `./gradlew :tool:test --tests "replay.tool.queue.*"` |
+  | `build-logic/` | | | `./gradlew :build-logic:check` |
   | `web/` | `npm --prefix web run format` | `npm --prefix web run lint`, `npm --prefix web run typecheck` | `npm --prefix web test`, `npm --prefix web run build` |
   | `e2e/` | `npm --prefix e2e run format` | `npm --prefix e2e run lint`, `npm --prefix e2e run typecheck` | `npm --prefix e2e test` |
 
+- Gradle does not run a module's tests again when nothing they depend on changed: it prints the counts of their last
+  run, also when Docker is not running. `--rerun` after the task runs them again (`./gradlew :tool:test --rerun`).
+- A build that ran tests ends with how many passed, failed and were skipped, for each module and in all. A full run
+  counts one skipped test, in `tool`: `FinalizeVolumeSpec` ignores itself as a whole without `-Pvolume`, and such a
+  suite counts as one. With `--tests` the skipped column shows `-`: munit reports every test a filter leaves out as
+  skipped, and nothing tells those from ignored tests. A filter that leaves a module no test to run fails its test
+  task, so name the module before `--tests`. A module whose test task failed although no test did, for example because
+  its JVM died, is listed as `not counted: the task failed, and not by a test`, and the last line is then
+  `total of the others`. When the JVM dies after a test failed, the counts are those up to that moment.
+- `./gradlew test` does not run the tests of the build's own code, and the counts leave them out:
+  `./gradlew :build-logic:check` runs them, and `make test` runs both.
+- Every module is compiled, tested and run with JDK 21, whatever JDK starts Gradle
+  ([replay.module.gradle.kts](../build-logic/src/main/kotlin/replay.module.gradle.kts#L22)). Gradle does not download
+  a JDK: without a JDK 21 on the machine the build stops and says so.
 - Before the npm commands, once: `npm --prefix web ci`, and for `e2e/` also `npm --prefix e2e ci` and
   `npm --prefix e2e exec playwright install chromium`. `e2e/` reads the tool's answers with the schemas of `web/`, so
   it needs both installs. `make test` does all three.
@@ -73,16 +90,24 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
 
 - Keep `tool` free of `engine` and `adapter-api`; the two sides share `protocol`, `recording` and `domain`, and talk
   only in `protocol` frames. Why: the replay JVM and the service then cannot drift apart in anything but a frame.
-  See [build.sbt](../build.sbt#L115) and the module table in `docs/architecture.md` section 2.
+  The build check `noEngineInTool` fails when either is on a class path the main code of `tool` is compiled or run
+  with, directly or through another module
+  ([NoEngineInTool.kt](../build-logic/src/main/kotlin/replay/build/NoEngineInTool.kt#L16),
+  [tool/build.gradle.kts](../tool/build.gradle.kts#L44)). See the module table in `docs/architecture.md` section 2.
 - Use cats-effect, http4s, doobie and fs2 in `tool` only; write every other module as plain Scala with `Either`,
   `Option` and JDK threads. Why: the engine shares a JVM with handler code.
 - Never add a write or delete against the bucket to `recording`, `engine` or `tool`; only `mock-data` writes.
-  Why: `noBucketWrites` and `noHadoopFileSystems` fail `sbt test` and `sbt stage`
-  ([ClassPathChecks.scala](../project/ClassPathChecks.scala#L9)).
+  Why: `noBucketWrites` and `noHadoopFileSystems` fail `./gradlew test` and `./gradlew stage`
+  ([NoBucketWrites.kt](../build-logic/src/main/kotlin/replay/build/NoBucketWrites.kt#L15),
+  [NoHadoopFileSystems.kt](../build-logic/src/main/kotlin/replay/build/NoHadoopFileSystems.kt#L14)).
+- Hang a new check of a class path on the module's `classPathChecks`
+  ([replay.module.gradle.kts](../build-logic/src/main/kotlin/replay.module.gradle.kts#L62)). Why: it is the one task
+  a module's tests and `./gradlew stage` ask for, so a check that hangs there runs with both. The four checks are
+  listed in `docs/architecture.md` section 2.
 - In `tool`, put code in the package that owns the job and keep that package's SQL inside it. There is no
   persistence layer. Exemplar: [queue/Claim.scala](../tool/src/main/scala/replay/tool/queue/Claim.scala#L14).
 - Keep `adapter-api` Java 17 with no dependencies, compiling clean under `-Xlint:all -Werror` with complete Javadoc
-  ([build.sbt](../build.sbt#L33)).
+  ([adapter-api/build.gradle.kts](../adapter-api/build.gradle.kts#L16)).
 - Keep `kit` on the Scala library and `adapter-api` (provided) alone: no JSON library, no `domain`, no `engine`.
   Why: it is loaded inside the image beside the handler's own libraries, and whatever it brought could clash with
   them. `kit` and the sample handlers are Scala 2.13; see "Scala 2.13" at the end of this section.
@@ -293,8 +318,13 @@ Contents: [1. How to work here](#1-how-to-work-here) · [2. Scala](#2-scala) · 
   `kit/`, the sample handlers and the coverage fixture are Scala 2.13 and differ (below).
 - Order imports: libraries and `replay.*`, a blank line, then `java.*` and `scala.*`
   ([Replays.scala](../tool/src/main/scala/replay/tool/replays/Replays.scala#L3)). scalafmt does not sort them.
-- Write code that compiles under `-Wunused:all -Wvalue-discard -Werror` ([build.sbt](../build.sbt#L9)). Discard a
+- Write code that compiles under `-Wunused:all -Wvalue-discard -Werror`
+  ([replay.scala3-module.gradle.kts](../build-logic/src/main/kotlin/replay.scala3-module.gradle.kts#L16)). Discard a
   result on purpose with `val _ = ...`, or `.void` in `IO`. There is no separate Scala linter.
+- Format with `./gradlew format`. It runs the scalafmt of the version `.scalafmt.conf` names over the Scala sources of
+  every module and of `kit-consumers/gradle`. `format` and `formatCheck` are tasks of every module, so
+  `./gradlew :tool:format` formats one module. The `formatCheck` of a module is up to date while its sources and
+  `.scalafmt.conf` are unchanged. The build files (`*.kts`) are not formatted.
 
 ### Scala 2.13 (`kit/`, the sample handlers and the coverage fixture)
 
@@ -320,11 +350,17 @@ file, names, `private[kit]`, scaladoc, no recorded value in a message) except wh
 - In `kit`'s main code, avoid what Scala 2.12 lacks where that costs nothing: no `scala.jdk`, no `Regex.matches`, no
   `Option.when`. Why: a 2.12 build can then be added. Nothing compiles the kit on 2.12 today.
 - Write code that compiles under `-Wunused -Wvalue-discard -deprecation -feature -Werror -release 17`
-  ([build.sbt](../build.sbt#L145)). Discard a result on purpose with `val _ = ...`, as in Scala 3.
+  ([replay.scala213-module.gradle.kts](../build-logic/src/main/kotlin/replay.scala213-module.gradle.kts#L17)). Discard
+  a result on purpose with `val _ = ...`, as in Scala 3.
+- Keep the scaladoc of `kit` free of warnings. A broken `[[link]]` or any other scaladoc warning fails
+  `./gradlew publishKit`, which packs the pages into the documentation jar
+  ([StrictScaladoc.kt](../build-logic/src/main/kotlin/replay/build/StrictScaladoc.kt#L22)). `./gradlew test` does not
+  run scaladoc: check with `./gradlew :kit:scaladoc`.
 - Write a test as `test("...") { ... }` and a table of cases as `for ((what, ...) <- cases) test(s"...") { ... }`
   ([FakeSpec.scala](../kit/src/test/scala/replay/kit/FakeSpec.scala#L375)). The rules of section 4 hold.
-- Write what a coverage test measures in [tool/src/test/coverage-fixture](../tool/src/test/coverage-fixture), a build
-  project of its own. Why: the tests of `tool` are Scala 3, whose compiler writes other class files than a handler's.
+- Write what a coverage test measures in [tool/src/test/coverage-fixture](../tool/src/test/coverage-fixture), a
+  module of its own (`coverage-fixture` in `settings.gradle.kts`). Why: the tests of `tool` are Scala 3, whose
+  compiler writes other class files than a handler's.
 - Format with the same commands. [.scalafmt.conf](../.scalafmt.conf) overrides these folders: dialect `scala213`,
   and the two rewrites to Scala 3 syntax off. Columns and alignment are as everywhere.
 
@@ -492,7 +528,8 @@ its API), where `e2e/` names every constant in camelCase. Follow the package you
   [RollingDeploySpec.scala](../tool/src/test/scala/replay/tool/database/RollingDeploySpec.scala#L14).
   Why: it runs the suite on a schema where every table gained two columns.
 - Never commit `.ignore`, `.only` or a skipped test. Make a test that takes minutes opt-in with `munitIgnore` and a
-  system property, give it a make target, and write the command in its scaladoc
+  system property that the build sets from a Gradle property (`-Pvolume` in `tool/build.gradle.kts`), give it a make
+  target, and write the command in its scaladoc
   ([FinalizeVolumeSpec.scala](../tool/src/test/scala/replay/tool/report/FinalizeVolumeSpec.scala#L16)).
 
 ### A pure test
@@ -689,7 +726,7 @@ Rules:
   |---|---|
   | `docs/api.md` | `ApiDocumentSpec`: every sample in `contract/` and every error word |
   | `docs/settings.md` | hand, with `SettingsSpec` holding defaults and limits |
-  | `docs/adapter.md` | hand, with `make test-kit-consumers` building the dependency lines of step 1 |
+  | `docs/adapter.md` | hand, with `make test-kit-consumers` building the Gradle dependency lines of step 1 |
   | `docs/measurements.md` | `make bench` rewrites the table between the markers; never edit that table by hand |
   | every other document | hand |
 
@@ -706,7 +743,8 @@ Rules:
 - No edit to an existing migration; no rename, drop or type change of a column; no new fixed word written in the
   release that first reads it.
 - No write to the bucket outside `mock-data`.
-- No dependency of `tool` on `engine` or `adapter-api`; no cats-effect outside `tool`.
+- No dependency of `tool` on `engine` or `adapter-api`, which the build check `noEngineInTool` refuses; no
+  cats-effect outside `tool`.
 - No JSON library in `kit`, and no Scala 3 syntax in `kit/` or the sample handlers.
 - No trait with a single implementation, no persistence layer, no `Impl`/`Service`/`Manager`/`Repository` names.
 - No `SELECT *`, no bare `.start`, no `unsafeRun*` in production code.

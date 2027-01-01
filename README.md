@@ -17,7 +17,10 @@ You need:
 
 - Docker with Compose: [colima](https://github.com/abiosoft/colima) (`colima start --cpu 8 --memory 12`) or Docker
   Desktop, with at least 8 GB for the containers
-- JDK 21 and [sbt](https://www.scala-sbt.org), to build the sample images and the mock data on the host
+- JDK 21, to build the sample images and the mock data on the host. The build is Gradle, run through its wrapper
+  (`./gradlew`), which downloads Gradle the first time. Every module is compiled, tested and run with JDK 21,
+  whatever JDK starts Gradle. Gradle does not download a JDK: without a JDK 21 on the machine the build stops and
+  says so
 - Node 22.12 or newer, for the web checks and the end-to-end tests only
 - `make` and `bash`
 
@@ -32,7 +35,7 @@ make demo
 | Step | Does | Takes |
 |---|---|---|
 | `make up` | builds the tool's image and starts the playground, then waits until every service is healthy | a few minutes the first time, seconds after that |
-| `make images` | pushes the sample handler as `PR-1` (v1, what production ran), `PR-2` (v2, the rewrite) and `PR-3` (v2 with its rounding rule approved) | seconds, after sbt has compiled the build once |
+| `make images` | pushes the sample handler as `PR-1` (v1, what production ran), `PR-2` (v2, the rewrite) and `PR-3` (v2 with its rounding rule approved) | seconds, after Gradle has compiled the build once |
 | `make data` | loads 3 days of mock recorded runs, 2026-12-01 to 2026-12-03, about 340,000 runs, into the bucket and the warehouse | half a minute |
 
 Then, in the browser:
@@ -106,11 +109,15 @@ make test
 
 runs, in this order, and stops at the first failure:
 
-1. the format check and every Scala test (`sbt scalafmtCheckAll scalafmtSbtCheck test`). The integration tests start
-   Postgres, MySQL, MinIO and a registry through Testcontainers, so Docker must be running
-2. the kit consumers (`make test-kit-consumers`): `sbt publishKit` publishes the kit and the contract to
-   `target/kit-repo`, then `kit-consumers/sbt` and `kit-consumers/gradle` build and test an adapter against those
-   jars. It needs a JDK and no Docker; the first run downloads Gradle through the wrapper
+1. the format check (`./gradlew formatCheck`), the tests of the build's own code (`./gradlew :build-logic:check`) and
+   every Scala test (`./gradlew test --continue`: a failed test in one module does not keep the other modules from
+   running theirs). The integration tests start Postgres, MySQL, MinIO and a registry through Testcontainers, so
+   Docker must be running. The build ends with the number of tests that passed, failed and were skipped, for each
+   module and in all. One is skipped: the volume test of the report, which has a target of its own below. The tests
+   of the build's own code are not among the counts
+2. the kit consumer (`make test-kit-consumers`): `./gradlew publishKit checkPublishedJars` publishes the kit and the
+   contract to `build/kit-repo` and checks the names and the dependencies they are published with, then
+   `kit-consumers/gradle` builds and tests an adapter against those jars. It needs no Docker
 3. the web checks: lint, type check, unit tests, build
 4. the end-to-end tests in `e2e/`: lint, type check, then Playwright against a stack of their own
 
@@ -141,11 +148,20 @@ figures are then for that many.
 To run one Scala module or one suite:
 
 ```
-sbt kit/test
-sbt tool/test
-sbt "tool/testOnly replay.tool.queue.*"
+./gradlew :kit:test
+./gradlew :tool:test
+./gradlew :tool:test --tests "replay.tool.queue.*"
 npm --prefix web test
 ```
+
+Gradle does not run a module's tests again when nothing they depend on changed: it prints the counts of their last
+run, also when Docker is not running. `--rerun` after the task runs them again: `./gradlew :tool:test --rerun`.
+
+With `--tests` the skipped column of the counts shows `-`: munit reports every test a filter leaves out as skipped,
+and nothing tells those from ignored tests. A filter that leaves a module no test to run fails its test task, so name
+the module before `--tests`. A module whose test task failed although no test did, for example because its JVM died, is
+listed as `not counted: the task failed, and not by a test`, and the last line is then `total of the others`. When the
+JVM dies after a test failed, the counts are those up to that moment.
 
 To run the end-to-end tests by themselves, install what `make test` installs for them, once:
 
@@ -161,19 +177,20 @@ npm --prefix e2e test
 A handler is connected by one adapter class next to it, registered in
 `META-INF/services/replay.adapter.ReplayAdapter`, plus its rules. A handler written in Scala 2.13 writes that class
 with the kit; a handler in another language implements the Java contract directly. The guide is steps 1 to 5 of
-[docs/adapter.md](docs/adapter.md). `kit-consumers/sbt` and `kit-consumers/gradle` are complete builds to copy into
-a handler repository; `sample-handler-v2` is a larger adapter, with rules.
+[docs/adapter.md](docs/adapter.md). `kit-consumers/gradle` is a complete build to copy into a handler repository;
+`sample-handler-v2` is a larger adapter, with rules.
 
 A handler repository needs three things from this one:
 
 | What | Is | How it gets there |
 |---|---|---|
-| The contract jar | `io.replay:replay-adapter-api`, to compile the adapter against, as `provided` | `sbt publishKit` publishes it, in Maven layout, to `target/kit-repo` (step 1) |
+| The contract jar | `io.replay:replay-adapter-api`, to compile the adapter against, as `provided` | `./gradlew publishKit` publishes it, in Maven layout, to `build/kit-repo` (step 1) |
 | The kit | `io.replay:replay-kit` for Scala 2.13, a normal dependency that goes into the image. An adapter written against the contract does not need it | the same command (step 1) |
 | The image-build command | what the handler's CI runs after its jars are built: it checks the adapters, builds the image and pushes it | `docker build --target image-build -t replay-image-build .`; the command line and its options are step 5 |
 
 - A shared repository for the jars and a registry for the container need an address and credentials that are the
-  owner's to give: for the jars, change `publishTo` in `publishedForHandlers` of `build.sbt`.
+  owner's to give: for the jars, name the repository under `publishing.repositories` in
+  `build-logic/src/main/kotlin/replay.published-for-handlers.gradle.kts`.
 - The adapters are asked to describe themselves inside the image-build command, so their code can read its
   `REGISTRY_PASSWORD`: give it a user who can push to this one repository and to nothing else.
 - The tool replays the handler from the registry and repository named by its `REGISTRY_URL` and
@@ -200,14 +217,17 @@ A handler repository needs three things from this one:
 | `web/` | the pages (React, TypeScript) |
 | `e2e/` | end-to-end tests against a compose stack of their own (Playwright) |
 | `sample-handler-v1/`, `-v2/`, `-v2-approved/` | the handler under test with its adapter, written with the kit in Scala 2.13; stands in for another repository |
-| `kit-consumers/` | two builds outside the sbt build, one sbt and one Gradle, that take the kit and the contract as published jars; the starting point for a handler repository |
+| `kit-consumers/` | a build outside this Gradle build, with a wrapper of its own, that takes the kit and the contract as published jars; the starting point for a handler repository |
 | `mock-data/` | the generator of mock recorded runs |
 | `contract/` | one sample per API body, checked by the Scala codecs and by the pages |
 | `design/` | the mock-ups the pages started from. Not a specification: [docs/measurements.md](docs/measurements.md) lists where the pages differ. The pages' own tokens and components are in `web/src/design` |
+| `settings.gradle.kts`, `build.gradle.kts` | the modules of the Gradle build, and its tasks `stage`, `publishKit` and `checkPublishedJars` |
+| `build-logic/` | the Gradle conventions the modules share: the JDK, Scala version and compiler flags, test settings, publishing, the format tasks, the build checks; and the tests of that code |
+| `gradle/` | the version of every library (`libs.versions.toml`) and the Gradle wrapper |
 | `Dockerfile` | the tool's image, and the image-build command's |
 | `docker-compose.yml`, `compose/` | the playground, and what its services start with |
 | `scripts/` | what the `make` targets run |
 | `docs/` | the documents; [docs/README.md](docs/README.md) lists them |
 
-`sbt stage` lays out what the images copy: `target/stage/tool/`, `target/stage/engine/`,
-`target/stage/image-build/` and `target/stage/jacocoagent.jar`.
+`./gradlew stage` lays out what the images copy: `build/stage/tool/`, `build/stage/engine/`,
+`build/stage/image-build/` and `build/stage/jacocoagent.jar`.

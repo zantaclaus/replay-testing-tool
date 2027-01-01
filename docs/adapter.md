@@ -66,45 +66,25 @@ replay runs the handler on the tool's JDK, which is 21, with none of the handler
 ## Step 1. Add the kit to the build
 
 - The kit is a normal dependency and goes into the image with the handler.
-- The contract is `provided`: the replay JVM supplies it, and a copy in the image is ignored.
+- The contract is compile-only (`compileOnly` in Gradle, `provided` in a pom): the replay JVM supplies it, and a copy
+  in the image is ignored.
 - The kit is built for Scala 2.13 only, with Scala 2.13.18, and brings the Scala library and nothing else. It brings
   no JSON library: the adapter hands it the handler's own.
-- A handler build on an older 2.13 gets that Scala library through the kit. sbt 1.10 and later refuse a Scala library
-  newer than `scalaVersion`: raise `scalaVersion` to 2.13.18 or set `allowUnsafeScalaLibUpgrade := true`.
+- A handler build on an older 2.13 gets that Scala library through the kit.
 - A method of a client trait with several arguments needs their names in the class file. scalac writes them; javac
   writes them only with `-parameters`.
 
-The tool's repository publishes both jars with `sbt publishKit`, in Maven layout, to its `target/kit-repo`. Point the
-handler's build at that folder, or upload its contents to the artifact store the handler repository uses. A shared
-repository is named in the tool's `build.sbt`, by `publishTo` in `publishedForHandlers`.
-
-sbt (`kit-consumers/sbt/build.sbt`):
-
-```scala
-scalaVersion := "2.13.18"
-// The kit and the contract are Java 17 class files, so this build needs a JDK 17 or later, and says so.
-scalacOptions ++= Seq("-release", "17")
-
-// In a handler repository this is the address of its artifact store.
-resolvers += "kit-repo" at (baseDirectory.value / ".." / ".." / "target" / "kit-repo").toURI.toString
-
-libraryDependencies ++= Seq(
-  // The kit goes into the image with the handler. The contract does not: the replay JVM supplies it.
-  "io.replay" %% "replay-kit" % "1.0.0",
-  "io.replay" % "replay-adapter-api" % "1.0.0" % Provided,
-  // The handler's own JSON library; the kit brings none.
-  "io.circe" %% "circe-generic" % "0.14.17",
-  "io.circe" %% "circe-parser" % "0.14.17",
-  "org.scalameta" %% "munit" % "1.3.7" % Test
-)
-```
+The tool's repository publishes both jars with `./gradlew publishKit`, in Maven layout, to its `build/kit-repo`. Point
+the handler's build at that folder, or upload its contents to the artifact store the handler repository uses. A
+shared repository is named in the tool's build, under `publishing.repositories` in
+`build-logic/src/main/kotlin/replay.published-for-handlers.gradle.kts`.
 
 Gradle, Kotlin DSL, with the `scala` plugin (`kit-consumers/gradle/build.gradle.kts`):
 
 ```kotlin
 repositories {
     // In a handler repository this is the address of its artifact store.
-    maven { url = uri(layout.projectDirectory.dir("../../target/kit-repo")) }
+    maven { url = uri(layout.projectDirectory.dir("../../build/kit-repo")) }
     mavenCentral()
 }
 
@@ -134,11 +114,30 @@ tasks.test {
 }
 ```
 
-- `kit-consumers/sbt` and `kit-consumers/gradle` are complete builds to copy: a handler with one client trait, its
-  adapter with one method written by hand, the registration and the unit tests. Neither is part of the tool's sbt build.
-- `make test-kit-consumers`, a step of `make test`, publishes the two jars and builds and tests both.
-- In Gradle, `compileOnly` does not reach the tests, so the contract is named a second time as `testImplementation`.
-  A test task needs `useJUnit()` to run munit suites.
+- `kit-consumers/gradle` is a complete build to copy: a handler with one client trait, its adapter with one method
+  written by hand, the registration and the unit tests. It is not part of the tool's build.
+- `make test-kit-consumers`, a step of `make test`, publishes the two jars, checks the names and the dependencies
+  they are published with (`./gradlew checkPublishedJars`, a task of the tool's build), then builds and tests
+  `kit-consumers/gradle` against them.
+- `compileOnly` does not reach the tests, so the contract is named a second time as `testImplementation`. A test task
+  needs `useJUnit()` to run munit suites.
+
+sbt reads the same two jars by their poms. The lines below are expected to work; no build here tests them.
+
+```scala
+scalaVersion := "2.13.18"
+scalacOptions ++= Seq("-release", "17")
+
+resolvers += "kit-repo" at "<the address of the artifact store>"
+
+libraryDependencies ++= Seq(
+  "io.replay" %% "replay-kit" % "1.0.0",
+  "io.replay" % "replay-adapter-api" % "1.0.0" % Provided
+)
+```
+
+- sbt 1.10 and later refuse a Scala library newer than `scalaVersion`: raise `scalaVersion` to 2.13.18 or set
+  `allowUnsafeScalaLibUpgrade := true`.
 
 ## Step 2. Write the adapter
 
@@ -298,7 +297,7 @@ codec writes it for a request and the recorded response read as a `StockLevel`.
 
 The engine is not needed. `RecordedCallList` is the recording of one run: list the calls production made, replay, and
 assert on the output and on what was asked. The smallest such tests, of a handler with one client, are in
-`kit-consumers/sbt/src/test/scala/com/example/allocation/AllocateOrderReplaySpec.scala`. These are from
+`kit-consumers/gradle/src/test/scala/com/example/allocation/AllocateOrderReplaySpec.scala`. These are from
 `sample-handler-v2/src/test/scala/com/example/allocation/AllocateOrderReplaySpec.scala` (the file has more tests, and
 three more imports for them):
 
@@ -389,7 +388,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
   --commit "$(git rev-parse HEAD)" \
   --built-at "$(git show -s --format=%cI HEAD)" \
   --class-path "$RUNTIME_CLASS_PATH" \
-  --test-jar target/orders-tests.jar \
+  --test-jar build/libs/orders-1.0.0-tests.jar \
   --source-root src/main/scala \
   --registry https://registry.example.com \
   --repository replay/orders \
@@ -400,9 +399,10 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
   Whoever runs the tool pushes it to a registry the CI can pull from.
 - The checkout is mounted at the container's working directory, so every path is relative to the repository root and
   every jar must lie under it.
-- Without Docker: `sbt stage` in the tool's repository lays the same jars out in `target/stage/image-build/`, and the
-  command is `java -cp 'target/stage/image-build/*' replay.imagebuild.Main` with the same options.
-- The sample handler's images are built this way by `sampleImage` in the tool's `build.sbt`.
+- Without Docker: `./gradlew stage` in the tool's repository lays the same jars out in `build/stage/image-build/`, and
+  the command is `java -cp 'build/stage/image-build/*' replay.imagebuild.Main` with the same options.
+- The sample handler's images are built this way by the task `pushSampleImages` of the tool's build
+  (`image-build/build.gradle.kts`).
 
 | Option | |
 |---|---|
@@ -415,28 +415,51 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" \
 | `--built-at` | optional; the time the image says it was built at. Default: now |
 | `REGISTRY_USER`, `REGISTRY_PASSWORD` | environment, optional, both or neither: the user to push as. Never read from the command line and never printed |
 
-**The class path.** Build tools print class folders by default, which are refused. Ask for jars, and copy the
-libraries under the checkout in the same order:
+**The class path.** Build tools give class folders by default, which are refused. Ask for jars, and copy the
+libraries under the checkout in the same order. Two tasks in the handler's `build.gradle.kts` do it:
+
+```kotlin
+// The test classes as a jar, for --test-jar: build/libs/<name>-<version>-tests.jar.
+tasks.register<Jar>("testJar") {
+    archiveClassifier = "tests"
+    from(sourceSets.test.map { it.output })
+}
+
+// Copies the jars of the image under the checkout and writes them down as a class path, in loading order.
+tasks.register("replayClassPath") {
+    val contract = configurations.compileClasspath.map { classPath ->
+        classPath.filter { jar -> jar.name.startsWith("replay-adapter-api") }
+    }
+    val jars = files(tasks.jar, configurations.runtimeClasspath, contract)
+    val folder = layout.buildDirectory.dir("replay-jars")
+    val written = layout.buildDirectory.file("replay-class-path.txt")
+    val root = rootDir
+    inputs.files(jars)
+    outputs.dir(folder)
+    outputs.file(written)
+    doLast {
+        val copies = jars.map { jar -> jar.copyTo(folder.get().asFile.resolve(jar.name), overwrite = true) }
+        written.get().asFile.writeText(copies.joinToString(":") { it.relativeTo(root).path })
+    }
+}
+```
 
 ```
-sbt Test/package                                           # the jar for --test-jar
-mkdir -p target/replay-jars
-RUNTIME_CLASS_PATH=""
-RUNTIME_JARS=$(sbt -batch -error 'export Runtime/fullClasspathAsJars' | tr ':' ' ')
-CONTRACT_JAR=$(sbt -batch -error 'export Compile/externalDependencyClasspath' | tr ':' '\n' | grep replay-adapter-api)
-for jar in $RUNTIME_JARS $CONTRACT_JAR; do
-  cp "$jar" target/replay-jars/
-  RUNTIME_CLASS_PATH="$RUNTIME_CLASS_PATH:target/replay-jars/$(basename "$jar")"
-done
+./gradlew testJar replayClassPath
+RUNTIME_CLASS_PATH=$(cat build/replay-class-path.txt)
 ```
 
-- The recipe is for sbt. A Gradle build lists its own jar, the jars of its `runtimeClasspath` and the
-  `replay-adapter-api` jar of its `compileClasspath` the same way: jar files, copied under the checkout, in loading
-  order. The builds under `kit-consumers/` stop at the unit test and build no image.
+- The two tasks are a recipe to adapt: the build under `kit-consumers/` stops at the unit test and builds no image,
+  so no build here runs them. The tool's own build hands the same jars to the command for the sample handlers
+  (`image-build/build.gradle.kts`).
+- An sbt build lists the same jars: `Test/package` for the test jar, `export Runtime/fullClasspathAsJars` for its own
+  jar and the jars it runs with, and the `replay-adapter-api` jar of `export Compile/externalDependencyClasspath`.
+  Jar files, copied under the checkout, in loading order. No build here runs that either.
 - The kit's jar and the Scala library must be on `--class-path`: the replay JVM supplies the contract and nothing
-  else. `Runtime/fullClasspathAsJars` lists both.
-- The contract is `provided`, so it is not among the run-time jars and is added by name. The image records the version
-  that jar states, which is how a tool that is too old refuses the image. The jar itself is left out of the image.
+  else. `runtimeClasspath` holds both.
+- The contract is compile-only, so it is not among the run-time jars and is added by name. The image records the
+  version that jar states, which is how a tool that is too old refuses the image. The jar itself is left out of the
+  image.
 - Pass the commit's time as `--built-at`, as above, and a re-run of the same commit pushes the same image digest.
 
 **Exit status.** `0` pushed; the tags and the image digest are printed. `64` the command line is wrong. `1` not
@@ -525,7 +548,7 @@ its cause, and makes the run a `new-path error` named by its class unless the ha
 
 When a method of a client trait cannot be derived, extend the trait and `replay.kit.HandWritten` in a trait of your
 own, write that method there, and declare the fake of your trait. Every other method stays derived and checked. From
-`kit-consumers/sbt`, whose `InventoryClient` has a method that returns `Future[Int]`:
+`kit-consumers/gradle`, whose `InventoryClient` has a method that returns `Future[Int]`:
 
 ```scala
 trait InventoryClient {
